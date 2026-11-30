@@ -33,7 +33,7 @@ export function usePendingItems(
     const role = activeRole === 'Admin' ? null : activeRole
 
     // --- From Inquiries (by workflow_stage) ---
-    // Multi-container inquiries are split: one work item per container.
+    // One work item per inquiry — multi-container inquiries are combined.
     for (const inq of inquiries) {
       if (inq.status === 'completed' || !inq.workflow_stage) continue
       const stage = WORKFLOW_STAGES.find(s => s.id === inq.workflow_stage)
@@ -68,74 +68,75 @@ export function usePendingItems(
               containerIdx: 0,
             }]
 
-      for (const { container: cont, containerIdx: ci } of containerEntries) {
-        const dest = cont.destination || inq.destination
-        const containerLabel = `${cont.quantity}x ${cont.containerType}`
-        const routeLabel = `${inq.origin} → ${dest}`
+      // One work item per inquiry — all containers combined into a single label.
+      const allContainers = containerEntries.map(e => e.container)
+      const combinedLabel = allContainers.map(c => `${c.quantity}x ${c.containerType}`).join(', ')
+      const dest = allContainers[0]?.destination || inq.destination
+      const routeLabel = `${inq.origin} → ${dest}`
 
-        let title = ''
-        let actionKind = 'advance-workflow'
-        let actionLabel = `Push to ${stageRoleLabel(resolvedNextStage)}`
+      let title = ''
+      let actionKind = 'advance-workflow'
+      let actionLabel = `Push to ${stageRoleLabel(resolvedNextStage)}`
 
-        switch (inq.workflow_stage) {
-          case 'rate-check':
-            title = `Rate check: ${routeLabel} · ${containerLabel}`
-            actionKind = 'check-rates'
-            actionLabel = 'Check Rates (Database + Spot + INTTRA)'
-            break
-          case 'procurement-request':
-            title = `Procurement escalation: ${routeLabel} · ${containerLabel}`
-            actionKind = 'check-inttra-rates'
-            actionLabel = 'Check Rates'
-            break
-          case 'quotation-prep':
-            title = `Prepare quotation for ${inq.customer_name} · ${containerLabel}`
-            actionKind = 'prepare-quotation'
-            actionLabel = 'Prepare Quotation'
-            break
-          case 'quotation-sent':
-            title = `Send quotation to ${inq.customer_name}`
-            actionKind = 'send-to-customer'
-            actionLabel = 'Send to Customer'
-            break
-          case 'customer-response':
-            title = `Awaiting response from ${inq.customer_name}`
-            actionKind = 'customer-response'
-            actionLabel = 'Record Response'
-            break
-          case 'booking-request':
-            title = `Create booking for ${inq.customer_name} · ${containerLabel}`
-            actionKind = 'booking-request'
-            actionLabel = 'Create Booking'
-            break
-          default:                    title = `${stage.label} — ${inq.customer_name}`
-        }
-
-        // Attach saved rate request data for quotation-prep and send-to-customer work items
-        const rateRequest = (inq.workflow_stage === 'quotation-prep' || inq.workflow_stage === 'quotation-sent') && inq.inq_id
-          ? completedRateRequests.find(rr => rr.inq_id === inq.inq_id)
-          : undefined
-
-        // Only show quotation-prep items that have a completed rate request
-        // (the backend's completed-for-quoting endpoint already filters by emp_id)
-        if (inq.workflow_stage === 'quotation-prep' && !rateRequest) continue
-
-        pending.push({
-          type: 'inquiry',
-          refId: inq.id,
-          customerName: inq.customer_name,
-          title,
-          subtitle: `${inq.request} · ${routeLabel} · ${containerLabel} · ${inq.delivery_type === 'door-to-door' ? 'Door-to-Door' : 'Port-to-Port'}`,
-          urgentFlag: isSpotInquiry(inq.inquiry_text ?? ''),
-          createdAt: inq.created_at,
-          previousContext: findContext(activityLog, inq.id),
-          actionLabel,
-          actionKind,
-          sourceData: { inquiry: inq, nextStage: resolvedNextStage.id, container: cont, containerIdx: ci, customer: cust, rateRequest },
-          kycIncomplete: inq.kyc_completed === false,
-          rfqRef: inq.rfq_ref,
-        })
+      switch (inq.workflow_stage) {
+        case 'rate-check':
+          title = `Rate check: ${routeLabel} · ${combinedLabel}`
+          actionKind = 'check-rates'
+          actionLabel = 'Check Rates (Database + Spot + INTTRA)'
+          break
+        case 'procurement-request':
+          title = `Procurement escalation: ${routeLabel} · ${combinedLabel}`
+          actionKind = 'check-inttra-rates'
+          actionLabel = 'Check Rates'
+          break
+        case 'quotation-prep':
+          title = `Prepare quotation for ${inq.customer_name} · ${combinedLabel}`
+          actionKind = 'prepare-quotation'
+          actionLabel = 'Prepare Quotation'
+          break
+        case 'quotation-sent':
+          title = `Send quotation to ${inq.customer_name}`
+          actionKind = 'send-to-customer'
+          actionLabel = 'Send to Customer'
+          break
+        case 'customer-response':
+          title = `Awaiting response from ${inq.customer_name}`
+          actionKind = 'customer-response'
+          actionLabel = 'Record Response'
+          break
+        case 'booking-request':
+          title = `Create booking for ${inq.customer_name} · ${combinedLabel}`
+          actionKind = 'booking-request'
+          actionLabel = 'Create Booking'
+          break
+        default:
+          title = `${stage.label} — ${inq.customer_name}`
       }
+
+      // Attach saved rate request data for quotation-prep and send-to-customer work items
+      const rateRequest = (inq.workflow_stage === 'quotation-prep' || inq.workflow_stage === 'quotation-sent') && inq.inq_id
+        ? completedRateRequests.find(rr => rr.inq_id === inq.inq_id)
+        : undefined
+
+      // Only show quotation-prep items that have a completed rate request
+      // (the backend's completed-for-quoting endpoint already filters by emp_id)
+      if (inq.workflow_stage === 'quotation-prep' && !rateRequest) continue
+
+      pending.push({
+        type: 'inquiry',
+        refId: inq.id,
+        customerName: inq.customer_name,
+        title,
+        subtitle: `${inq.request} · ${routeLabel} · ${combinedLabel} · ${inq.delivery_type === 'door-to-door' ? 'Door-to-Door' : 'Port-to-Port'}`,
+        urgentFlag: isSpotInquiry(inq.inquiry_text ?? ''),
+        createdAt: inq.created_at,
+        previousContext: findContext(activityLog, inq.id),
+        actionLabel,
+        actionKind,
+        sourceData: { inquiry: inq, nextStage: resolvedNextStage.id, container: allContainers[0], containerIdx: 0, customer: cust, rateRequest },
+        kycIncomplete: inq.kyc_completed === false,
+        rfqRef: inq.rfq_ref,
+      })
     }
 
     // --- From Bookings (by status) ---

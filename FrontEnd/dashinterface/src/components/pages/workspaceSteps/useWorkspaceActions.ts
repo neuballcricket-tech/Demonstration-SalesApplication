@@ -23,7 +23,7 @@ import {
   type QuotationOptionPayload, type QuotationOptionRow,
 } from '../../../api'
 import type { WorkspaceItem, StepDef, BlContainerRow, MblContainerRow, QuotationOptionOverride } from './types'
-import { buildRateSection, buildQuotationHtml, generateQuotationPdfBlob, generateReleaseOrderDraft, openMailto, empName } from './utils'
+import { buildRateSection, buildQuotationHtml, generateQuotationPdfBlob, generateReleaseOrderDraft, openMailto, empName, quotationContainerLabel } from './utils'
 import { NVOCC_LINES } from './constants'
 import { EXPECTED_HAULAGE, expectedPaymentUnloc, routeFromForm, formatTemperature } from './inttraValidation'
 
@@ -717,7 +717,7 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
 
         // Container / route details
         const dest = qCont?.destination || qInq.destination
-        const containerLabel = qCont ? `${qCont.quantity}× ${qCont.containerType}` : ''
+        const containerLabel = quotationContainerLabel(qInq, qCont)
         const commodityLabel = qCont?.commodityType ? ` · ${qCont.commodityType}` : qInq.commodity_type ? ` · ${qInq.commodity_type}` : ''
         const today = new Date().toISOString().slice(0, 10)
 
@@ -801,7 +801,7 @@ CLSynergy (Pvt) Ltd`
           const allOptIds = stcRr.options.filter(o => o.rate).map(o => o.option_id)
           const rateSection = buildRateSection(stcRr, allOptIds, allOptIds[0] ?? null, linerList, item.previousContext)
           const dest = qCont?.destination || qInq.destination
-          const containerLabel = qCont ? `${qCont.quantity}× ${qCont.containerType}` : ''
+          const containerLabel = quotationContainerLabel(qInq, qCont)
           const commodityLabel = qCont?.commodityType ? ` · ${qCont.commodityType}` : qInq.commodity_type ? ` · ${qInq.commodity_type}` : ''
           const today = new Date().toISOString().slice(0, 10)
           setQuotationContent(

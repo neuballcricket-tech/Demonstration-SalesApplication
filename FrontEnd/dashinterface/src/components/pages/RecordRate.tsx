@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { ArrowLeft, Check, DollarSign, FileText, FileSpreadsheet, Plus, Upload, X } from 'lucide-react'
+import { ArrowLeft, Check, DollarSign, FileDown, FileText, FileSpreadsheet, Plus, Upload, X } from 'lucide-react'
 import {
   RATE_SOURCE_COLORS, portOptions, linerDisplay,
   type PortRecord, type LinerRecord, type TradeLaneRecord, type EmployeeRecord, type ClientRecord,
@@ -8,6 +8,13 @@ import {
 import { apiGetPorts, apiGetTradeLanes, apiGetEmployeesDb, apiGetClientsDb, apiCreateTariffRate, apiCreateContractedRate, apiCreateNacRate, apiPreviewBulkTariffRates, apiBulkCreateTariffRates, type BulkTariffPreviewRow } from '../../api'
 import TagInput from '../shared/TagInput'
 import { FIELD_LABEL, INPUT_STYLE } from './pageStyles'
+
+// Liners whose Excel tariff template is supported for bulk upload.
+// Matched by SCAC (ONE, PIL, LAEC) or by name (Standardized format).
+const BULK_SUPPORTED_SCACS = new Set(['ONEY', 'PILU', 'LAEC'])
+const BULK_SUPPORTED_NAMES = new Set(['Standardized'])
+const isBulkSupported = (l: { scac?: string | null; name: string }) =>
+  BULK_SUPPORTED_SCACS.has(l.scac?.toUpperCase() ?? '') || BULK_SUPPORTED_NAMES.has(l.name)
 
 interface TariffContainerRate {
   containerType: string
@@ -354,11 +361,11 @@ export default function RecordRate({ onFlash, onGoBack, linerList }: RecordRateP
                 <select style={{ ...INPUT_STYLE, padding: '10px 12px', fontSize: 13, borderRadius: 8 }}
                         value={bulkLinerId} onChange={e => setBulkLinerId(e.target.value === '' ? '' : Number(e.target.value))}>
                   <option value="">— Select liner —</option>
-                  <optgroup label="Supported formats">
-                    {linerList.filter(l => ['ONE', 'PIL', 'LAEC'].includes(l.name)).map(l => <option key={l.lin_id} value={l.lin_id}>{linerDisplay(l)}{l.is_on_intra ? ' (INTTRA)' : ''}{l.has_portal ? ' (Portal)' : ''}</option>)}
+                  <optgroup label="Supported formats (ONE, PIL, Standard)">
+                    {linerList.filter(isBulkSupported).map(l => <option key={l.lin_id} value={l.lin_id}>{linerDisplay(l)}{l.is_on_intra ? ' (INTTRA)' : ''}{l.has_portal ? ' (Portal)' : ''}</option>)}
                   </optgroup>
                   <optgroup label="Other liners (template may not match)">
-                    {linerList.filter(l => !['ONE', 'PIL', 'LAEC'].includes(l.name)).map(l => <option key={l.lin_id} value={l.lin_id}>{linerDisplay(l)}{l.is_on_intra ? ' (INTTRA)' : ''}{l.has_portal ? ' (Portal)' : ''}</option>)}
+                    {linerList.filter(l => !isBulkSupported(l)).map(l => <option key={l.lin_id} value={l.lin_id}>{linerDisplay(l)}{l.is_on_intra ? ' (INTTRA)' : ''}{l.has_portal ? ' (Portal)' : ''}</option>)}
                   </optgroup>
                 </select>
               </div>
@@ -408,7 +415,16 @@ export default function RecordRate({ onFlash, onGoBack, linerList }: RecordRateP
               {bulkUploading && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Reading...</span>}
               {bulkNote && <span style={{ fontSize: 12, color: '#0d9488' }}>{bulkNote}</span>}
             </div>
-            {bulkLinerId === '' && <div style={{ fontSize: 11, color: '#d97706', marginTop: -10, marginBottom: 12 }}>Select a liner first to enable file upload</div>}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: -10, marginBottom: 12, flexWrap: 'wrap' }}>
+              {bulkLinerId === '' && <span style={{ fontSize: 11, color: '#d97706' }}>Select a liner first to enable file upload</span>}
+              <a
+                href="/tar_rates.xlsx"
+                download="tariff_rates_template.xlsx"
+                style={{ fontSize: 11, color: '#0f8fa8', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}
+              >
+                <FileDown size={12} /> Download standard template
+              </a>
+            </div>
 
             {/* Preview table */}
             {bulkRows.length > 0 && (

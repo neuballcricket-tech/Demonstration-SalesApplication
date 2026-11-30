@@ -15,7 +15,7 @@ import { apiGetQuotationFile, type KycPendingClient, type QuotationOptionRow, ty
 import type { CompletedRateRequest } from "../../../types"
 import { EXPECTED_HAULAGE, INCOTERM_TERMS, UNLOC_RE, expectedPaymentUnloc, incotermPaymentTerm, routeFromForm, computeAdvisories, parseBackendErrors, backendFieldToFormKey, mergeValidationIssues, type BackendValidationResult } from "./inttraValidation"
 import type { WorkspaceItem, BlContainerRow, MblContainerRow, QuotationOptionOverride } from "./types"
-import { empName, openMailto, buildRateSection, generateQuotationPdf } from "./utils"
+import { empName, openMailto, buildRateSection, generateQuotationPdf, quotationContainerLabel } from "./utils"
 import { lookupQuotationId } from "./useWorkspaceActions"
 import PortCombobox from "../../shared/PortCombobox"
 
@@ -443,8 +443,9 @@ export default function InlineStepForms({
     return raw.filter(o => { if (seen.has(o.option_id)) return false; seen.add(o.option_id); return true })
   })()
   const pqDest = pqCont?.destination || pqInq.destination
-  const pqContainerLabel = pqCont ? `${pqCont.quantity}× ${pqCont.containerType}` : ''
+  const pqContainerLabel = quotationContainerLabel(pqInq, pqCont)
   const pqCommodity = pqCont?.commodityType || pqInq.commodity_type || ''
+  const rateOptionColumns = '36px minmax(100px, 1fr) 110px 88px 80px 100px 80px minmax(95px, 1fr)'
 
   const computeFinal = (optId: number, baseRate: number) => {
     const ovr = optionOverrides[optId]
@@ -503,11 +504,13 @@ export default function InlineStepForms({
         </div>
 
         {/* Rate options table header */}
+        <div style={{ overflowX: 'auto' }}>
         {pqOptions.length > 0 && (
-          <div style={{ display: 'grid', gridTemplateColumns: '36px 1fr 110px 80px 100px 80px 1fr', borderBottom: '1px solid var(--border)', background: 'var(--bg-card)' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: rateOptionColumns, minWidth: 689, borderBottom: '1px solid var(--border)', background: 'var(--bg-card)' }}>
             <div style={{ padding: '6px 4px', fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textAlign: 'center' }}></div>
             <div style={{ padding: '6px 8px', fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', borderRight: '1px solid var(--border)' }}>LINER / VESSEL</div>
             <div style={{ padding: '6px 8px', fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textAlign: 'center', borderRight: '1px solid var(--border)' }}>SCHEDULE</div>
+            <div style={{ padding: '6px 8px', fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textAlign: 'center', borderRight: '1px solid var(--border)' }}>CONTAINER TYPE</div>
             <div style={{ padding: '6px 8px', fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textAlign: 'right', borderRight: '1px solid var(--border)' }}>RATE</div>
             <div style={{ padding: '6px 8px', fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textAlign: 'center', borderRight: '1px solid var(--border)' }}>MARGIN</div>
             <div style={{ padding: '6px 8px', fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textAlign: 'right', borderRight: '1px solid var(--border)' }}>FINAL</div>
@@ -533,7 +536,8 @@ export default function InlineStepForms({
           return (
             <div key={opt.option_id} style={{
               display: 'grid',
-              gridTemplateColumns: '36px 1fr 110px 80px 100px 80px 1fr',
+              gridTemplateColumns: rateOptionColumns,
+              minWidth: 689,
               borderBottom: isLast ? undefined : '1px solid var(--border)',
               opacity: isSelected ? 1 : 0.4,
               background: isBest ? 'rgba(22,163,74,0.04)' : undefined,
@@ -574,6 +578,11 @@ export default function InlineStepForms({
                 </>) : (
                   <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{r.transit ? `${r.transit}d transit` : '—'}</span>
                 )}
+              </div>
+
+              {/* Container type */}
+              <div style={{ padding: '6px 8px', borderRight: '1px solid var(--border)', display: 'grid', placeItems: 'center', fontSize: 12, color: 'var(--text)' }}>
+                {r.container_type || '—'}
               </div>
 
               {/* Base rate */}
@@ -619,6 +628,7 @@ export default function InlineStepForms({
             </div>
           )
         })}
+        </div>
 
         {pqOptions.length === 0 && (
           <div style={{ padding: '16px 12px', fontSize: 12, color: 'var(--text-muted)', textAlign: 'center' }}>
