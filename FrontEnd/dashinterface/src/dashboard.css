@@ -667,6 +667,15 @@
 .lt-toast-action:hover {
   background: rgba(15,143,168,0.1); text-decoration: underline;
 }
+.lt-toast-error {
+  border-color: rgba(220,38,38,0.35); background: #fef2f2;
+}
+.lt-toast-dismiss {
+  background: none; border: none; color: var(--text-secondary);
+  font-size: 18px; line-height: 1; cursor: pointer; padding: 0 4px;
+  margin-left: 2px; transition: color 0.15s; font-family: var(--font);
+}
+.lt-toast-dismiss:hover { color: #dc2626; }
 
 .lt-icon-btn {
   width: 26px; height: 26px; border-radius: 6px;

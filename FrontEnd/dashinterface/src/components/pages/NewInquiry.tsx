@@ -1,14 +1,13 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { ArrowLeft, Plus, Save, X } from 'lucide-react'
 import {
   SBUS, INQUIRY_PRIORITIES, COMMODITY_TYPES, CONTAINER_TYPES, CONTAINER_TYPE_LABELS,
   emptyContainerLine, linerDisplay,
-  type Inquiry, type LinerRecord, type ContainerLine,
+  type Inquiry, type ContainerLine,
   type ClientRecord, type ContactPersonRecord,
   type SBU, type DeliveryType,
   type InquiryPriority, type CommodityType, type ContainerType,
 } from '../../types'
-import { apiGetLiners } from '../../api'
 import TagInput from '../shared/TagInput'
 import PortCombobox from '../shared/PortCombobox'
 import SearchCombobox from '../shared/SearchCombobox'
@@ -16,13 +15,14 @@ import SearchCombobox from '../shared/SearchCombobox'
 interface NewInquiryProps {
   clientList: ClientRecord[]
   contactPersonList: ContactPersonRecord[]
+  linerList: import('../../types').LinerRecord[]
   activeEmployee: { id: number; name: string }
   onCreateInquiry: (data: Omit<Inquiry, 'id' | 'created_at' | 'status' | 'completed_at' | 'followup_note' | 'inquiry_text'>) => Inquiry
   onFlash: (msg: string, action?: { label: string; onClick: () => void }) => void
   onGoBack: () => void
 }
 
-export default function NewInquiry({ clientList, contactPersonList, activeEmployee, onCreateInquiry, onFlash, onGoBack }: NewInquiryProps) {
+export default function NewInquiry({ clientList, contactPersonList, linerList, activeEmployee, onCreateInquiry, onFlash, onGoBack }: NewInquiryProps) {
   // Inquiry-level state
   const [niCustomer, setNiCustomer] = useState('')
   const [niOrigin, setNiOrigin] = useState('')
@@ -41,13 +41,6 @@ export default function NewInquiry({ clientList, contactPersonList, activeEmploy
 
   // Multi-container state
   const [containers, setContainers] = useState<ContainerLine[]>([emptyContainerLine()])
-
-  // Reference data — liners fetched locally; clients/contacts come from app-level cache via props
-  const [linerList, setLinerList] = useState<LinerRecord[]>([])
-
-  useEffect(() => {
-    apiGetLiners().then(setLinerList).catch(() => {})
-  }, [])
 
   const formatLinerLabel = (name: string) => {
     const l = linerList.find(x => x.name === name)

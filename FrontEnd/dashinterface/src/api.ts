@@ -21,28 +21,69 @@ const BASE = import.meta.env.VITE_API_BASE || '/api'
 // Helpers
 // ---------------------------------------------------------------------------
 
-async function get<T>(path: string): Promise<T> {
-  const res = await fetch(`${BASE}${path}`)
-  if (!res.ok) throw new Error(`GET ${path} failed: ${res.status}`)
+/**
+ * Parse a backend error response into a user-friendly message.
+ *
+ * The backend sends three shapes:
+ *  1. Pydantic validation (422)  — { detail: [{ loc, msg, type }, …] }
+ *  2. DB constraint violation (422) — { detail: { error:"constraint_violation", constraint, message } }
+ *  3. Database unavailable (503)  — { detail: { error:"database_unavailable", message } }
+ */
+function formatBackendError(status: number, body: unknown): string {
+  if (!body || typeof body !== 'object') return `Server error (${status})`
+  const detail = (body as Record<string, unknown>).detail
+
+  // Shape 1 — Pydantic validation: detail is an array of field errors
+  if (Array.isArray(detail) && detail.length > 0) {
+    const msgs = detail.map((e: Record<string, unknown>) => {
+      const loc = Array.isArray(e.loc) ? e.loc.slice(1).join('.') : '' // drop "body" prefix
+      return loc ? `${loc}: ${e.msg}` : String(e.msg)
+    })
+    return `Validation error — ${msgs.join('; ')}`
+  }
+
+  // Shape 2 & 3 — object with error key
+  if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
+    const d = detail as Record<string, unknown>
+    if (d.error === 'database_unavailable') {
+      return 'Database unavailable — please try again later'
+    }
+    if (d.error === 'constraint_violation') {
+      const constraint = String(d.constraint ?? '')
+      if (constraint.includes('unique')) return `Duplicate entry — this record already exists`
+      return `Constraint violation — ${d.message ?? constraint}`
+    }
+    // Unknown object shape — use message if available
+    if (typeof d.message === 'string') return d.message
+  }
+
+  // Fallback — detail is a plain string
+  if (typeof detail === 'string') return detail
+
+  return `Server error (${status})`
+}
+
+/** Shared error handler for all HTTP helpers. */
+async function throwApiError(method: string, path: string, res: Response): Promise<never> {
+  const body = await res.json().catch(() => null)
+  console.error(`${method} ${path} failed ${res.status}:`, body)
+  throw new Error(formatBackendError(res.status, body))
+}
+
+async function get<T>(path: string, timeoutMs = 15_000): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, { signal: AbortSignal.timeout(timeoutMs) })
+  if (!res.ok) await throwApiError('GET', path, res)
   return res.json()
 }
 
-async function post<T>(path: string, body: unknown): Promise<T> {
+async function post<T>(path: string, body: unknown, timeoutMs = 15_000): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
   })
-  if (!res.ok) {
-    const detail = await res.json().catch(() => null)
-    console.error(`POST ${path} failed ${res.status}:`, detail)
-    // Surface FastAPI validation detail in the error message
-    let msg = `POST ${path} failed: ${res.status}`
-    if (detail) {
-      msg += ' — ' + JSON.stringify(detail)
-    }
-    throw new Error(msg)
-  }
+  if (!res.ok) await throwApiError('POST', path, res)
   return res.json()
 }
 
@@ -51,14 +92,15 @@ async function patch<T>(path: string, body?: unknown): Promise<T> {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(15_000),
   })
-  if (!res.ok) throw new Error(`PATCH ${path} failed: ${res.status}`)
+  if (!res.ok) await throwApiError('PATCH', path, res)
   return res.json()
 }
 
 async function del<T>(path: string): Promise<T> {
   const res = await fetch(`${BASE}${path}`, { method: 'DELETE' })
-  if (!res.ok) throw new Error(`DELETE ${path} failed: ${res.status}`)
+  if (!res.ok) await throwApiError('DELETE', path, res)
   return res.json()
 }
 
@@ -70,10 +112,7 @@ async function postFile<T>(path: string, file: File): Promise<T> {
     headers: { ...authHeaders() },   // NO Content-Type — the browser sets it with the boundary
     body: form,
   })
-  if (!res.ok) {
-    const detail = await res.json().catch(() => null)
-    throw new Error(`POST ${path} failed: ${res.status}${detail ? ' — ' + JSON.stringify(detail) : ''}`)
-  }
+  if (!res.ok) await throwApiError('POST', path, res)
   return res.json()
 }
 
@@ -1214,7 +1253,7 @@ export function apiSearchSchedules(params: {
   if (params.weeksOut != null) qs.set('weeksOut', String(params.weeksOut))
   if (params.directOnly != null) qs.set('directOnly', String(params.directOnly))
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return get<any[]>(`/inquiries/schedules?${qs.toString()}`).then(rows => rows.map(mapSchedule))
+  return get<any[]>(`/inquiries/schedules?${qs.toString()}`, 90_000).then(rows => rows.map(mapSchedule))
 }
 
 /** Fetch all schedules already stored in the database. */
@@ -1260,7 +1299,7 @@ export function apiSearchSchedulesBulk(params: {
     searchDateType: 'ByDepartureDate',
     weeksOut: params.weeksOut,
     directOnly: params.directOnly ?? false,
-  }).then(pairs => {
+  }, 90_000).then(pairs => {  // 90s — INTTRA external API can be slow
     const all: OceanSchedule[] = []
     for (const pair of pairs) {
       // Backend returns flat schedule objects directly in pair.schedules
@@ -1322,8 +1361,7 @@ export function apiSaveSchedules(schedules: OceanSchedule[]): Promise<number[]> 
 // Adhoc Rates
 // ---------------------------------------------------------------------------
 
-export interface AdhocRatePayload {
-  schedule_id: number
+export interface AdhocRateFields {
   rate: number
   valid_from: string
   valid_to: string
@@ -1331,17 +1369,69 @@ export interface AdhocRatePayload {
   remark?: string
 }
 
-export interface AdhocRateRow extends AdhocRatePayload {
+export interface AdhocRateRow extends AdhocRateFields {
   adhoc_id: number
+  schedule_id: number
 }
 
-/** Create a new adhoc rate linked to an ocean schedule. */
-export function apiCreateAdhocRate(data: AdhocRatePayload): Promise<{ adhoc_id: number }> {
-  return post<{ adhoc_id: number }>('/rates/adhoc-rates', data)
+/**
+ * Create a new adhoc rate together with its ocean schedule in a single transaction.
+ * The backend inserts both atomically — if the adhoc rate insert fails the schedule
+ * is rolled back as well.
+ */
+export function apiCreateAdhocRate(
+  schedule: OceanSchedule & { linId?: number | null },
+  adhocRate: AdhocRateFields,
+): Promise<{ adhoc_id: number; schedule_id: number }> {
+  const schedulePayload: Record<string, unknown> = {
+    scac: schedule.scac,
+    lin_id: schedule.linId ?? null,
+    origin_unloc: schedule.originUnloc,
+    destination_unloc: schedule.destinationUnloc,
+    vessel_name: schedule.vesselName ?? null,
+    voyage_number: schedule.voyageNumber ?? null,
+    origin_departure_date: schedule.originDepartureDate ?? null,
+    destination_arrival_date: schedule.destinationArrivalDate ?? null,
+    total_duration: schedule.totalDuration ?? null,
+    schedule_type: schedule.scheduleType ?? null,
+    service_name: schedule.serviceName ?? null,
+    imo_number: schedule.imoNumber ?? null,
+    origin_country: schedule.originCountry ?? null,
+    origin_city_name: schedule.originCityName ?? null,
+    origin_subdivision: schedule.originSubdivision ?? null,
+    origin_terminal: schedule.originTerminal ?? null,
+    destination_country: schedule.destinationCountry ?? null,
+    destination_city_name: schedule.destinationCityName ?? null,
+    destination_subdivision: schedule.destinationSubdivision ?? null,
+    destination_terminal: schedule.destinationTerminal ?? null,
+    estimated_terminal_cutoff: schedule.estimatedTerminalCutoff ?? null,
+    terminal_cutoff: schedule.terminalCutoff ?? null,
+    bk_cutoff: schedule.bkCutoff ?? null,
+    si_cutoff: schedule.siCutoff ?? null,
+    haz_bk_cutoff: schedule.hazBkCutoff ?? null,
+    vgm_cutoff: schedule.vgmCutoff ?? null,
+    reefer_cutoff: schedule.reeferCutoff ?? null,
+    allows_roro: schedule.allowsRORO ?? null,
+    allows_breakbulk: schedule.allowsBreakbulk ?? null,
+    schedule_source: schedule.scheduleSource ?? null,
+    legs: schedule.legs ?? null,
+  }
+  // Strip null values to keep payload lean (backend treats missing = null)
+  for (const key of Object.keys(schedulePayload)) {
+    if (schedulePayload[key] == null) delete schedulePayload[key]
+  }
+  // Always include required fields even if null-ish (scac, origin_unloc, destination_unloc are required)
+  schedulePayload.scac = schedule.scac
+  schedulePayload.origin_unloc = schedule.originUnloc
+  schedulePayload.destination_unloc = schedule.destinationUnloc
+  if (schedule.linId != null) schedulePayload.lin_id = schedule.linId
+
+  const body = { schedule: schedulePayload, adhoc_rate: adhocRate }
+  return post<{ adhoc_id: number; schedule_id: number }>('/rates/adhoc-rates', body)
 }
 
 /** Update an existing adhoc rate. Accepts any subset of rate, valid_from, valid_to, teus, remark. */
-export function apiPatchAdhocRate(adhocId: number, data: Partial<Omit<AdhocRatePayload, 'schedule_id'>>): Promise<AdhocRateRow> {
+export function apiPatchAdhocRate(adhocId: number, data: Partial<AdhocRateFields>): Promise<AdhocRateRow> {
   return patch<AdhocRateRow>(`/rates/adhoc-rates/${adhocId}`, data)
 }
 
@@ -1495,23 +1585,20 @@ export function apiGetUnsentQuotations(): Promise<UnsentQuotation[]> {
 
 /** Flat row from GET /quotations/sent — one row per quotation+option combination. */
 export interface SentQuotationRow {
+  // ── quotation (q.*) ──
   quote_id: number
   inq_id: number
-  emp_id: number
+  emp_id: number | null
   status: string
   quote_date: string
   is_follow_up: boolean
   acceptance_deadline: string | null
-  sent_via: string
+  sent_via: string | null
   accepted_option: number | null
   body_json: Record<string, unknown> | null
   body_html: string | null
   s3_url: string | null
-  client_name: string
-  origin: string
-  destination: string
-  qty: number
-  container_type: string
+  // ── quotation_option (LEFT JOIN, all nullable) ──
   option_id: number | null
   rate_id: number | null
   vessel: string | null
@@ -1523,6 +1610,20 @@ export interface SentQuotationRow {
   final_amt: number | null
   option_currency: string | null
   option_inq_id: number | null
+  // ── rate_request_option (LEFT JOIN, all nullable) ──
+  rate_type: string | null
+  schedule_id: number | null
+  // ── ocean_schedule (LEFT JOIN, all nullable) ──
+  vessel_name: string | null
+  voyage_number: string | null
+  vessel_etd: string | null
+  lin_id: number | null
+  // ── client / inquiry / container (INNER JOIN) ──
+  client_name: string
+  origin: string
+  destination: string
+  qty: number | null
+  container_type: string | null
 }
 
 /** Fetch all quotations in approval_pending status (sent, awaiting customer response). */

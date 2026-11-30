@@ -14,10 +14,9 @@ import {
   findDuplicateCustomers, emptyContainerLine,
   type Inquiry, type Customer, type SBU, type CustomerTier, type PaymentTerms, type DeliveryType,
   type InquiryPriority, type CommodityType, type ContainerType, type CustomerType,
-  type LinerRecord, type ContainerLine,
+  type ContainerLine,
   linerDisplay,
 } from '../../types'
-import { apiGetLiners } from '../../api'
 import { useRole } from '../../RoleContext'
 import { useWebSocket } from '../../useWebSocket'
 
@@ -71,6 +70,7 @@ interface ReleaseBookingForm { bookingId: string; note: string }
 interface ChatAssistantProps {
   inquiries: Inquiry[]
   customers: Customer[]
+  linerList: import('../../types').LinerRecord[]
   onRefreshData?: () => void
 }
 
@@ -84,6 +84,7 @@ interface ChatMessage {
 
 export default function ChatAssistant({
   customers,
+  linerList,
   onRefreshData,
 }: ChatAssistantProps) {
   const { activeEmployee, activeRole } = useRole()
@@ -122,8 +123,6 @@ export default function ChatAssistant({
   const [releaseBkgForm, setReleaseBkgForm] = useState<ReleaseBookingForm>({ bookingId: '', note: '' })
 
   const customerNames = customers.map(c => c.name)
-  const [linerList, setLinerList] = useState<LinerRecord[]>([])
-  useEffect(() => { apiGetLiners().then(setLinerList).catch(() => {}) }, [])
   const formatLinerLabel = (name: string) => {
     const l = linerList.find(x => x.name === name)
     return l ? linerDisplay(l) : name
