@@ -5,7 +5,8 @@ import {
   type Shipment, type ShipmentStatus, type ShipmentLeg, type Booking, type BookingStatus,
 } from '../../types'
 import { useRole } from '../../RoleContext'
-import { PAGE_WRAPPER, PAGE_TITLE_ROW, PAGE_TITLE_ICON, PAGE_TITLE_H2, CARD, SECTION_LABEL, FIELD_LABEL, INPUT_STYLE } from './pageStyles'
+import { Badge, Button, EmptyState, Field, Input, Select, Tooltip, type BadgeProps, type Option } from '../ui'
+import { cn } from '../../lib/cn'
 
 interface ShipmentsProps {
   shipments: Shipment[]
@@ -14,14 +15,25 @@ interface ShipmentsProps {
   onRecordPOD: (shipmentId: string) => void
 }
 
-const STATUS_BADGE: Record<ShipmentStatus, string> = {
-  'Booked':           'db-badge muted',
-  'In Transit':       'db-badge accent',
-  'At Transshipment': 'db-badge warning',
-  'Out for Delivery': 'db-badge purple',
-  'Delivered':        'db-badge success',
-  'Delayed':          'db-badge danger',
+type Tone = BadgeProps['tone']
+
+const STATUS_TONE: Record<ShipmentStatus, Tone> = {
+  'Booked':           'neutral',
+  'In Transit':       'info',
+  'At Transshipment': 'warning',
+  'Out for Delivery': 'orange',
+  'Delivered':        'success',
+  'Delayed':          'danger',
 }
+
+const STATUS_FILTER_OPTIONS: Option[] = [
+  { value: 'all', label: 'All' },
+  ...(['Booked', 'In Transit', 'At Transshipment', 'Out for Delivery', 'Delivered', 'Delayed'] as ShipmentStatus[]).map(s => ({ value: s, label: s })),
+]
+
+const CARD = 'rounded-card border border-line-soft bg-surface p-4'
+const SECTION_TITLE = 'm-0 mb-1 text-label font-bold uppercase tracking-label text-fg-label'
+const SECTION_HINT = 'text-label text-fg-muted'
 
 const LEG_ICON = ({ type }: { type: ShipmentLeg['type'] }) => {
   if (type === 'Origin') return <Anchor size={14} />
@@ -29,19 +41,28 @@ const LEG_ICON = ({ type }: { type: ShipmentLeg['type'] }) => {
   return <MapPin size={14} />
 }
 
-const LEG_STATUS_COLOR: Record<ShipmentLeg['status'], string> = {
-  Pending: 'var(--text-muted)',
-  Arrived: '#d97706',
-  Departed: '#16a34a',
-  Delayed: '#dc2626',
+const LEG_STATUS_CLASS: Record<ShipmentLeg['status'], string> = {
+  Pending: 'text-fg-muted',
+  Arrived: 'text-warning',
+  Departed: 'text-success',
+  Delayed: 'text-danger',
 }
 
-const BOOKING_STATUS_BADGE: Record<BookingStatus, string> = {
-  'Pending Liner':  'db-badge warning',
-  'RA Assigned':    'db-badge orange',
-  'Liner Confirmed':'db-badge accent',
-  'Released':       'db-badge success',
-  'Cancelled':      'db-badge danger',
+const BOOKING_STATUS_TONE: Record<BookingStatus, Tone> = {
+  'Pending Liner':  'warning',
+  'RA Assigned':    'orange',
+  'Liner Confirmed':'info',
+  'Released':       'success',
+  'Cancelled':      'danger',
+}
+
+/** Leg advance button. A disabled button cannot be hovered or focused, so it keeps a native title instead of the Tooltip. */
+function AdvanceLegButton({ allowed, label, port, onClick }: { allowed: boolean; label: string; port: string; onClick: () => void }) {
+  const button = (
+    <Button size="sm" className="w-7 px-0" icon={<ChevronRight size={14} aria-hidden="true" />}
+      aria-label={allowed ? `${label} at ${port}` : label} title={allowed ? undefined : label} disabled={!allowed} onClick={onClick} />
+  )
+  return allowed ? <Tooltip content={label}>{button}</Tooltip> : button
 }
 
 export default function Shipments({ shipments, bookings, onAdvanceLeg, onRecordPOD }: ShipmentsProps) {
@@ -66,37 +87,37 @@ export default function Shipments({ shipments, bookings, onAdvanceLeg, onRecordP
   const stuckAtTransshipment = shipments.filter(s => s.status === 'At Transshipment')
 
   return (
-    <div style={PAGE_WRAPPER}>
-      <div style={{ ...PAGE_TITLE_ROW, flexWrap: 'wrap' }}>
-        <Ship size={18} style={PAGE_TITLE_ICON} />
-        <h2 style={PAGE_TITLE_H2}>Shipments</h2>
-        <span style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 8 }}>
+    <div className="mx-auto max-w-[1200px] p-6">
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <Ship size={18} aria-hidden="true" className="text-primary" />
+        <h2 className="m-0 text-title font-bold text-fg">Shipments</h2>
+        <span className="ml-2 text-label text-fg-muted">
           {shipments.length} active · {counts['Delivered'] ?? 0} delivered · {counts['At Transshipment'] ?? 0} at transshipment
         </span>
       </div>
 
       {/* Critical-watch banner - meeting flagged transshipment monitoring as a key gap */}
       {stuckAtTransshipment.length > 0 && (
-        <div style={{ ...CARD, marginBottom: 18, borderColor: 'rgba(217,119,6,0.25)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Clock size={15} style={{ color: '#d97706' }} />
+        <div className={cn(CARD, 'mb-4 border-warning-line')}>
+          <div className="mb-3.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Clock size={15} aria-hidden="true" className="text-warning" />
               <div>
-                <div style={SECTION_LABEL}>Critical Watch - At Transshipment</div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Verify connection to onward leg · we're liable until POD</div>
+                <h3 className={SECTION_TITLE}>Critical Watch - At Transshipment</h3>
+                <div className={SECTION_HINT}>Verify connection to onward leg · we're liable until POD</div>
               </div>
             </div>
-            <span className="lt-pill due-today">{stuckAtTransshipment.length} shipment{stuckAtTransshipment.length === 1 ? '' : 's'}</span>
+            <Badge tone="info">{stuckAtTransshipment.length} shipment{stuckAtTransshipment.length === 1 ? '' : 's'}</Badge>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div className="flex flex-col gap-1.5">
             {stuckAtTransshipment.map(s => {
               const transshipLeg = s.legs.find(l => l.type === 'Transshipment' && l.status === 'Arrived')
               return (
-                <div key={s.id} style={{ fontSize: 12, color: 'var(--text-secondary)', padding: '6px 0' }}>
-                  <span style={{ color: 'var(--text)', fontWeight: 700 }}>{s.id}</span>
+                <div key={s.id} className="py-1.5 text-control text-fg-label">
+                  <span className="font-bold text-fg">{s.id}</span>
                   {' · '}{s.customer_name}
                   {' · '}{s.origin} → {s.destination}
-                  {' · via '}<strong style={{ color: '#d97706' }}>{transshipLeg?.port ?? '-'}</strong>
+                  {' · via '}<strong className="text-warning">{transshipLeg?.port ?? '-'}</strong>
                   {transshipLeg?.actual_at && <> · arrived {transshipLeg.actual_at}</>}
                 </div>
               )
@@ -107,47 +128,45 @@ export default function Shipments({ shipments, bookings, onAdvanceLeg, onRecordP
 
       {/* Bookings Pipeline */}
       {bookings.length > 0 && (
-        <div style={{ ...CARD, marginBottom: 18 }}>
-          <div style={{ marginBottom: 14 }}>
-            <div style={SECTION_LABEL}>Bookings Pipeline</div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+        <div className={cn(CARD, 'mb-4')}>
+          <div className="mb-3.5">
+            <h3 className={SECTION_TITLE}>Bookings Pipeline</h3>
+            <div className={SECTION_HINT}>
                 {bookings.filter(b => b.status === 'Pending Liner').length} pending liner
                 {' · '}{bookings.filter(b => b.status === 'Liner Confirmed').length} confirmed
                 {' · '}{bookings.filter(b => b.status === 'Released').length} released
                 {bookings.some(b => b.is_urgent && !b.procurement_notified) && (
-                  <span style={{ color: '#dc2626', fontWeight: 700 }}>
+                  <span className="font-bold text-danger">
                     {' · '}{bookings.filter(b => b.is_urgent && !b.procurement_notified).length} urgent - procurement not notified
                   </span>
                 )}
               </div>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div className="flex flex-col gap-2">
             {bookings.map(b => {
               const bookedByName = EMPLOYEES.find(e => e.id === b.booked_by)?.name ?? '-'
               const confirmedByName = b.confirmed_by ? (EMPLOYEES.find(e => e.id === b.confirmed_by)?.name ?? '-') : null
               return (
-                <div key={b.id} style={{ padding: '12px 14px', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-                    <Anchor size={14} style={{ color: 'var(--accent-light)' }} />
-                    <span style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-muted)' }}>{b.id}</span>
-                    <span style={{ color: 'var(--text)', fontWeight: 700, fontSize: 13 }}>{b.customer_name}</span>
-                    <span className={BOOKING_STATUS_BADGE[b.status]}>{b.status}</span>
+                <div key={b.id} className="rounded-card border border-line-soft bg-surface px-3.5 py-3">
+                  <div className="mb-1.5 flex flex-wrap items-center gap-2">
+                    <Anchor size={14} aria-hidden="true" className="text-primary-hover" />
+                    <span className="font-mono text-label text-fg-muted">{b.id}</span>
+                    <span className="text-control font-bold text-fg">{b.customer_name}</span>
+                    <Badge tone={BOOKING_STATUS_TONE[b.status]}>{b.status}</Badge>
                     {b.is_urgent && (
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, color: '#dc2626', fontWeight: 700 }}>
-                        <AlertTriangle size={11} /> URGENT
+                      <span className="inline-flex items-center gap-1 text-label font-bold text-danger">
+                        <AlertTriangle size={12} aria-hidden="true" /> URGENT
                       </span>
                     )}
                     {b.is_urgent && !b.procurement_notified && (
-                      <span style={{ fontSize: 11, color: '#dc2626', background: 'rgba(220,38,38,0.08)', padding: '2px 6px', borderRadius: 4 }}>
-                        Procurement not notified
-                      </span>
+                      <Badge tone="danger">Procurement not notified</Badge>
                     )}
                   </div>
-                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                  <div className="text-control text-fg-label">
                     {b.origin} → {b.destination} · {b.shipping_line} · {b.container_type} × {b.quantity}
-                    {' · quote '}<span style={{ fontFamily: 'monospace' }}>{b.quote_id}</span>
+                    {' · quote '}<span className="font-mono">{b.quote_id}</span>
                   </div>
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
+                  <div className="mt-1 text-label text-fg-muted">
                     Booked by {bookedByName} on {b.created_at}
                     {confirmedByName && <> · confirmed by {confirmedByName} on {b.confirmed_at}</>}
                     {b.released_at && <> · released {b.released_at}</>}
@@ -155,7 +174,7 @@ export default function Shipments({ shipments, bookings, onAdvanceLeg, onRecordP
                     {b.voyage_number && <> ({b.voyage_number})</>}
                   </div>
                   {/* Workflow progress indicator */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 0, marginTop: 10 }}>
+                  <div className="mt-2.5 flex items-center">
                     {(['Pending Liner', 'Liner Confirmed', 'Released'] as BookingStatus[]).map((step, idx) => {
                       const statuses: BookingStatus[] = ['Pending Liner', 'Liner Confirmed', 'Released']
                       const currentIdx = statuses.indexOf(b.status)
@@ -164,33 +183,23 @@ export default function Shipments({ shipments, bookings, onAdvanceLeg, onRecordP
                       const active = stepIdx === currentIdx && b.status !== 'Cancelled'
                       const labels = ['CS Created', 'Liner Confirmed', 'Released to Customer']
                       return (
-                        <div key={step} style={{ display: 'flex', alignItems: 'center', flex: 1, minWidth: 0 }}>
-                          <div style={{
-                            flex: 1,
-                            padding: '6px 10px',
-                            borderRadius: 6,
-                            fontSize: 11,
-                            fontWeight: active ? 700 : 500,
-                            color: done ? '#fff' : 'var(--text-muted)',
-                            background: done
-                              ? (active ? 'var(--accent)' : 'rgba(44,44,130,0.5)')
-                              : 'rgba(0,0,0,0.04)',
-                            textAlign: 'center',
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                          }}>
+                        <div key={step} className="flex min-w-0 flex-1 items-center">
+                          <div className={cn(
+                            'flex-1 truncate rounded-card px-2.5 py-1.5 text-center text-label',
+                            active ? 'font-bold' : 'font-medium',
+                            done ? (active ? 'bg-primary text-white' : 'bg-primary/50 text-white') : 'bg-canvas text-fg-muted',
+                          )}>
                             {labels[idx]}
                           </div>
                           {idx < 2 && (
-                            <ChevronRight size={12} style={{ color: 'var(--text-muted)', opacity: 0.4, flexShrink: 0 }} />
+                            <ChevronRight size={12} aria-hidden="true" className="shrink-0 text-fg-muted opacity-40" />
                           )}
                         </div>
                       )
                     })}
                   </div>
                   {b.notes && (
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 6, fontStyle: 'italic' }}>
+                    <div className="mt-1.5 text-label italic text-fg-muted">
                       {b.notes}
                     </div>
                   )}
@@ -202,108 +211,84 @@ export default function Shipments({ shipments, bookings, onAdvanceLeg, onRecordP
       )}
 
       {/* Filters */}
-      <div style={{ ...CARD, marginBottom: 18 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-          <div>
-            <label style={FIELD_LABEL}>By Customer</label>
-            <input
-              value={customerFilter}
-              onChange={e => setCustomerFilter(e.target.value)}
-              placeholder="Search customer name..."
-              style={INPUT_STYLE}
-            />
-          </div>
-          <div>
-            <label style={FIELD_LABEL}>By Status</label>
-            <select
-              value={statusFilter}
-              onChange={e => setStatusFilter(e.target.value as ShipmentStatus | 'all')}
-              style={INPUT_STYLE}
-            >
-              <option value="all">All</option>
-              {(['Booked', 'In Transit', 'At Transshipment', 'Out for Delivery', 'Delivered', 'Delayed'] as ShipmentStatus[]).map(s =>
-                <option key={s} value={s}>{s}</option>,
-              )}
-            </select>
-          </div>
+      <div className={cn(CARD, 'mb-4')}>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="By Customer">
+            {ids => <Input {...ids} value={customerFilter} onChange={e => setCustomerFilter(e.target.value)} placeholder="Search customer name..." />}
+          </Field>
+          <Field label="By Status">
+            {ids => <Select {...ids} value={statusFilter} onChange={v => setStatusFilter(v as ShipmentStatus | 'all')} options={STATUS_FILTER_OPTIONS} />}
+          </Field>
         </div>
       </div>
 
       {/* Shipment cards with timeline */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="flex flex-col gap-3.5">
         {filtered.map(s => (
-          <div key={s.id} style={CARD}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16, gap: 12 }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                  <Ship size={16} style={{ color: 'var(--accent-light)' }} />
-                  <span style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-muted)' }}>{s.id}</span>
-                  <span style={{ color: 'var(--text)', fontWeight: 700, fontSize: 14 }}>{s.customer_name}</span>
-                  <span className={STATUS_BADGE[s.status]}>{s.status}</span>
+          <div key={s.id} className={CARD}>
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="mb-1 flex flex-wrap items-center gap-2">
+                  <Ship size={16} aria-hidden="true" className="text-primary-hover" />
+                  <span className="font-mono text-label text-fg-muted">{s.id}</span>
+                  <span className="text-body font-bold text-fg">{s.customer_name}</span>
+                  <Badge tone={STATUS_TONE[s.status]}>{s.status}</Badge>
                 </div>
-                <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                  {s.origin} → {s.destination} · via {s.shipping_line} · linked to <span style={{ fontFamily: 'monospace' }}>{s.quote_id}</span>
+                <div className="text-control text-fg-label">
+                  {s.origin} → {s.destination} · via {s.shipping_line} · linked to <span className="font-mono">{s.quote_id}</span>
                 </div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
+                <div className="mt-1 text-label text-fg-muted">
                   Booked {s.booked_at} · ETA {s.expected_delivery}
                   {s.pod_received && <> · POD {s.pod_received}</>}
                 </div>
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {s.status !== 'Delivered' && (
-                  <button
-                    className="db-btn primary"
-                    onClick={() => canRecordPOD && onRecordPOD(s.id)}
-                    disabled={!canRecordPOD}
-                    title={canRecordPOD ? 'Record proof of delivery' : 'Restricted - requires Admin role'}
-                    style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, whiteSpace: 'nowrap', opacity: canRecordPOD ? 1 : 0.4, cursor: canRecordPOD ? 'pointer' : 'not-allowed' }}
-                  >
-                    <Package size={11} /> Record POD
-                  </button>
-                )}
-              </div>
+              {s.status !== 'Delivered' && (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={() => canRecordPOD && onRecordPOD(s.id)}
+                  disabled={!canRecordPOD}
+                  title={canRecordPOD ? 'Record proof of delivery' : 'Restricted - requires Admin role'}
+                  icon={<Package size={14} aria-hidden="true" />}
+                >
+                  Record POD
+                </Button>
+              )}
             </div>
 
             {/* Timeline */}
-            <div style={{ display: 'flex', alignItems: 'stretch', gap: 0 }}>
+            <div className="flex items-stretch">
               {s.legs.map((leg, idx) => {
                 const last = idx === s.legs.length - 1
-                const color = LEG_STATUS_COLOR[leg.status]
+                const color = LEG_STATUS_CLASS[leg.status]
+                const actionLabel = canAdvanceLeg ? (leg.status === 'Pending' ? 'Mark Arrived' : 'Mark Departed') : 'Restricted - requires Admin role'
                 return (
-                  <div key={leg.id} style={{ display: 'flex', alignItems: 'stretch', flex: 1, minWidth: 0 }}>
-                    <div style={{ flex: 1, padding: '10px 12px', background: '#ffffff', border: '1px solid var(--border)', borderRadius: 8, minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                        <span style={{ color, display: 'inline-flex', alignItems: 'center' }}>
+                  <div key={leg.id} className="flex min-w-0 flex-1 items-stretch">
+                    <div className="min-w-0 flex-1 rounded-card border border-line-soft bg-surface px-3 py-2.5">
+                      <div className="mb-1 flex items-center gap-1.5">
+                        <span className={cn('inline-flex items-center', color)}>
                           <LEG_ICON type={leg.type} />
                         </span>
-                        <span style={{ color: 'var(--text)', fontWeight: 700, fontSize: 12 }}>{leg.port}</span>
-                        <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{leg.type}</span>
+                        <span className="text-control font-bold text-fg">{leg.port}</span>
+                        <span className="text-label uppercase tracking-label text-fg-muted">{leg.type}</span>
                       </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      <div className="text-label text-fg-muted">
                         ETA {leg.expected_at}
                         {leg.actual_at && <> · actual {leg.actual_at}</>}
                       </div>
-                      <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
-                        <span style={{ fontSize: 11, color, fontWeight: 700, textTransform: 'uppercase' }}>
-                          {leg.status === 'Arrived' && <CheckCircle2 size={10} style={{ display: 'inline', marginRight: 3, marginBottom: -1 }} />}
+                      <div className="mt-1.5 flex min-h-7 items-center justify-between gap-1">
+                        <span className={cn('inline-flex items-center gap-1 text-label font-bold uppercase', color)}>
+                          {leg.status === 'Arrived' && <CheckCircle2 size={12} aria-hidden="true" />}
                           {leg.status}
                         </span>
                         {leg.status !== 'Departed' && (leg.type !== 'Destination' || leg.status !== 'Arrived') && (
-                          <button
-                            className="lt-icon-btn"
-                            title={canAdvanceLeg ? (leg.status === 'Pending' ? 'Mark Arrived' : 'Mark Departed') : 'Restricted - requires Admin role'}
-                            onClick={() => canAdvanceLeg && onAdvanceLeg(s.id, leg.id)}
-                            disabled={!canAdvanceLeg}
-                            style={{ padding: '2px 6px', height: 20, width: 'auto', fontSize: 11, gap: 2, opacity: canAdvanceLeg ? 1 : 0.4, cursor: canAdvanceLeg ? 'pointer' : 'not-allowed' }}
-                          >
-                            <ChevronRight size={10} />
-                          </button>
+                          <AdvanceLegButton allowed={canAdvanceLeg} label={actionLabel} port={leg.port} onClick={() => canAdvanceLeg && onAdvanceLeg(s.id, leg.id)} />
                         )}
                       </div>
                     </div>
                     {!last && (
-                      <div style={{ width: 16, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <ChevronRight size={14} style={{ color: 'var(--text-muted)', opacity: 0.5 }} />
+                      <div className="flex w-4 items-center justify-center">
+                        <ChevronRight size={14} aria-hidden="true" className="text-fg-muted opacity-50" />
                       </div>
                     )}
                   </div>
@@ -313,8 +298,8 @@ export default function Shipments({ shipments, bookings, onAdvanceLeg, onRecordP
           </div>
         ))}
         {filtered.length === 0 && (
-          <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 10 }}>
-            No shipments match these filters.
+          <div className={cn(CARD, 'p-0')}>
+            <EmptyState title="No shipments match these filters." />
           </div>
         )}
       </div>
