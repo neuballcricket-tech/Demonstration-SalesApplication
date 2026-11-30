@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import './dashboard.css'
 import TopBar from './components/layout/TopBar'
 import Sidebar from './components/layout/Sidebar'
@@ -31,7 +31,7 @@ import {
   type Quote, type QuoteStatus, type Shipment, type ShipmentStatus, type Booking,
   type MissingItem, type UserRole, type WorkflowStage, type ActivityEntry, type ContainerLine,
   type ClientRecord, type ContactPersonRecord, type ReleaseOrderFields, type VesselSchedule,
-  type BackendReleaseOrderPayload, type LinerRecord,
+  type BackendReleaseOrderPayload, type LinerRecord, type CompletedRateRequest,
 } from './types'
 import { RoleContext, type RoleContextValue } from './RoleContext'
 // Mock data removed — all state is now driven by the backend API
@@ -51,7 +51,9 @@ import {
   apiCreateBookingRequest, apiPatchBookingRequest, apiReviewBookingRequest,
   apiConfirmBookingRequest, apiCreateReleaseOrder, apiPatchReleaseOrder,
   apiGetBookingRequests, apiFetchPendingReleaseOrders, apiGetLiners,
+  apiFetchCompletedRateRequests, apiGetUnsentQuotations, apiGetSentQuotations, apiGetAcceptedQuotations,
   type BackendBookingRecord, type BackendReleaseOrderRecord,
+  type UnsentQuotation, type SentQuotationRow, type AcceptedQuotationRow,
 } from './api'
 
 // crypto.randomUUID() requires HTTPS (secure context). Fall back for plain HTTP deployments.
@@ -270,6 +272,7 @@ export default function App() {
     Promise.all([apiGetClientsDb(), apiGetLiners()])
       .then(([cl, liners]) => {
         setClientList(cl)
+        setLinerList(liners)
         setCustomers(cl.map(r => ({
           id:            String(r.cli_id),
           name:          r.name,
@@ -306,6 +309,21 @@ export default function App() {
       .then(rows => setInquiries(mapInquiryRows(rows)))
       .catch(() => console.warn('[loadAppData] Could not load inquiries'))
       .finally(() => setInitState('ready'))
+
+    // Workspace-independent data — fetched here (after apiSwitchUser) so the
+    // backend has the correct user context for employee-scoped endpoints.
+    apiFetchCompletedRateRequests()
+      .then(res => setCompletedRateRequests(res.requests))
+      .catch(() => console.warn('[loadAppData] Could not load completed rate requests'))
+    apiGetUnsentQuotations()
+      .then(setUnsentQuotations)
+      .catch(() => console.warn('[loadAppData] Could not load unsent quotations'))
+    apiGetSentQuotations()
+      .then(setSentQuotations)
+      .catch(() => console.warn('[loadAppData] Could not load sent quotations'))
+    apiGetAcceptedQuotations()
+      .then(setAcceptedQuotations)
+      .catch(() => console.warn('[loadAppData] Could not load accepted quotations'))
   }
 
   const handleLogin = (empId: number) => {
@@ -401,6 +419,7 @@ export default function App() {
     flash(`${inquiryId} → ${stageLabel}`)
   }
 
+  const [linerList, setLinerList] = useState<LinerRecord[]>([])
   const [inquiries, setInquiries] = useState<Inquiry[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
   const [missingItems, _setMissingItems] = useState<MissingItem[]>([])
@@ -417,10 +436,16 @@ export default function App() {
   const [kycPendingClients, setKycPendingClients] = useState<KycPendingClient[]>([])
   const [kycRequests, setKycRequests] = useState<KycRequestRecord[]>([])
   const [initState, setInitState] = useState<'loading' | 'ready' | 'error'>('loading')
+  // Independent workspace data — fetched after apiSwitchUser so the backend has the right user context
+  const [completedRateRequests, setCompletedRateRequests] = useState<CompletedRateRequest[]>([])
+  const [unsentQuotations, setUnsentQuotations] = useState<UnsentQuotation[]>([])
+  const [sentQuotations, setSentQuotations] = useState<SentQuotationRow[]>([])
+  const [acceptedQuotations, setAcceptedQuotations] = useState<AcceptedQuotationRow[]>([])
   // Lets the chat tell the Quotations page to open its builder pre-filled with a customer.
   const [quotePrefillCustomer, setQuotePrefillCustomer] = useState<string | null>(null)
   const [rateCheckContext, setRateCheckContext] = useState<{ inquiry: Inquiry; container?: ContainerLine; variant: 'procurement' | 'cs-sales' } | null>(null)
-  const [toast, setToast] = useState<{ message: string; action?: { label: string; onClick: () => void } } | null>(null)
+  const [toast, setToast] = useState<{ message: string; action?: { label: string; onClick: () => void }; isError?: boolean } | null>(null)
+  const toastIdRef = useRef(0)
 
   // ---- Initialise app state ----
   useEffect(() => {
@@ -450,6 +475,20 @@ export default function App() {
         })
         .catch(() => console.warn('[refreshData] Failed to fetch bookings'))
     }
+
+    // Refresh workspace-independent data
+    apiFetchCompletedRateRequests()
+      .then(res => setCompletedRateRequests(res.requests))
+      .catch(() => console.warn('[refreshData] Failed to fetch completed rate requests'))
+    apiGetUnsentQuotations()
+      .then(setUnsentQuotations)
+      .catch(() => console.warn('[refreshData] Failed to fetch unsent quotations'))
+    apiGetSentQuotations()
+      .then(setSentQuotations)
+      .catch(() => console.warn('[refreshData] Failed to fetch sent quotations'))
+    apiGetAcceptedQuotations()
+      .then(setAcceptedQuotations)
+      .catch(() => console.warn('[refreshData] Failed to fetch accepted quotations'))
   }
 
   const handlePatchInquiry = (
@@ -478,8 +517,12 @@ export default function App() {
   }
 
   const flash = (msg: string, action?: { label: string; onClick: () => void }) => {
-    setToast({ message: msg, action })
-    setTimeout(() => setToast(null), action ? 8000 : 3500)
+    const isError = /error|failed|could not|cannot|unavailable|violation|duplicate|denied/i.test(msg)
+    const id = ++toastIdRef.current
+    setToast({ message: msg, action, isError })
+    if (!isError) {
+      setTimeout(() => { if (toastIdRef.current === id) setToast(null) }, action ? 8000 : 3500)
+    }
   }
 
   const addFollowup = (
@@ -1136,6 +1179,7 @@ export default function App() {
           <ChatAssistant
             inquiries={inquiries}
             customers={customers}
+            linerList={linerList}
             onRefreshData={refreshData}
           />
         )
@@ -1167,6 +1211,7 @@ export default function App() {
             inquiries={inquiries}
             followups={followups}
             customers={customers}
+            linerList={linerList}
             quotes={quotes}
             onCompleteById={completeInquiryById}
             onAdvanceWorkflow={advanceWorkflow}
@@ -1178,7 +1223,7 @@ export default function App() {
           />
         )
       case 'rate-list':
-        return <RateList />
+        return <RateList linerList={linerList} />
       case 'booking-list':
         return <BookingList bookings={bookings} activityLog={activityLog} />
       case 'followups':
@@ -1198,7 +1243,7 @@ export default function App() {
       case 'kyc':
         return <KYCForm customers={customers} onFlash={flash} />
       case 'schedules':
-        return <Schedules onFlash={flash} />
+        return <Schedules onFlash={flash} linerList={linerList} />
       case 'tracking':
         return <TrackAndTrace onFlash={flash} />
       case 'workspace':
@@ -1209,6 +1254,7 @@ export default function App() {
             quotes={quotes}
             customers={customers}
             clientList={clientList}
+            linerList={linerList}
             activityLog={activityLog}
             onGoTo={navigateTo}
             onAdvanceWorkflow={advanceWorkflow}
@@ -1249,6 +1295,20 @@ export default function App() {
             onRefreshKycRequests={() =>
               apiGetKycRequests().then(setKycRequests).catch(() => {})
             }
+            completedRateRequests={completedRateRequests}
+            unsentQuotations={unsentQuotations}
+            sentQuotations={sentQuotations}
+            acceptedQuotations={acceptedQuotations}
+            onRefreshWorkspaceData={() => {
+              apiFetchCompletedRateRequests()
+                .then(res => setCompletedRateRequests(res.requests)).catch(() => {})
+              apiGetUnsentQuotations()
+                .then(setUnsentQuotations).catch(() => {})
+              apiGetSentQuotations()
+                .then(setSentQuotations).catch(() => {})
+              apiGetAcceptedQuotations()
+                .then(setAcceptedQuotations).catch(() => {})
+            }}
             initialStep={workspaceInitialStep ?? undefined}
           />
         )
@@ -1256,6 +1316,7 @@ export default function App() {
         return (
           <NewInquiry
             clientList={clientList}
+            linerList={linerList}
             contactPersonList={contactPersonList}
             activeEmployee={activeEmployee}
             onCreateInquiry={addInquiry}
@@ -1274,6 +1335,7 @@ export default function App() {
       case 'record-rate':
         return (
           <RecordRate
+            linerList={linerList}
             onFlash={flash}
             onGoBack={() => navigateTo('workspace')}
           />
@@ -1284,6 +1346,7 @@ export default function App() {
             inquiry={rateCheckContext.inquiry}
             container={rateCheckContext.container}
             customers={customers}
+            linerList={linerList}
             variant={rateCheckContext.variant}
             onAdvanceWorkflow={advanceWorkflow}
             onLogActivity={logActivity}
@@ -1358,7 +1421,7 @@ export default function App() {
         </div>
 
         {toast && (
-          <div className="lt-toast">
+          <div className={`lt-toast${toast.isError ? ' lt-toast-error' : ''}`}>
             {toast.message}
             {toast.action && (
               <button
@@ -1366,6 +1429,11 @@ export default function App() {
                 onClick={() => { toast.action!.onClick(); setToast(null) }}
               >
                 {toast.action.label} &rarr;
+              </button>
+            )}
+            {toast.isError && (
+              <button className="lt-toast-dismiss" onClick={() => setToast(null)} aria-label="Dismiss">
+                &times;
               </button>
             )}
           </div>

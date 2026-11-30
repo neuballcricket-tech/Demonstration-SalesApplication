@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { Search, Loader2, Globe, Ship, Filter, X, Plus, ArrowRight } from 'lucide-react'
-import { apiGetEnrichedScheduleRates, apiGetLiners, apiSearchSchedulesBulk, apiSaveSchedules, apiCreateAdhocRate, apiPatchAdhocRate, apiDeleteAdhocRate } from '../../api'
+import { apiGetEnrichedScheduleRates, apiSearchSchedulesBulk, apiSaveSchedules, apiCreateAdhocRate, apiPatchAdhocRate, apiDeleteAdhocRate } from '../../api'
 import type { AggregateScheduleRatesResponse, AggregateRate, LinerRecord, OceanSchedule } from '../../types'
 import { linerDisplay } from '../../types'
 import PortCombobox from '../shared/PortCombobox'
@@ -470,25 +470,8 @@ function ScheduleSearchTable({ data, linerList, onFlash }: { data: OceanSchedule
     }
   }
 
-  // Open the adhoc rate modal — first ensure the schedule is saved to DB
-  const openAdhocModal = async (idx: number) => {
-    if (!savedScheduleIds.has(idx)) {
-      // Save this single schedule first
-      const s = sorted[idx]
-      const withLinId = {
-        ...s,
-        linId: s.linId ?? (s.scac ? scacToLinId.get(s.scac.toUpperCase()) ?? null : null),
-      }
-      try {
-        const ids = await apiSaveSchedules([withLinId])
-        if (ids[0] != null) {
-          setSavedScheduleIds(prev => new Map(prev).set(idx, ids[0]))
-        }
-      } catch {
-        onFlash('Failed to save schedule — cannot input rate')
-        return
-      }
-    }
+  // Open the adhoc rate modal
+  const openAdhocModal = (idx: number) => {
     // Pre-fill form if editing an existing rate, otherwise reset
     const existing = savedAdhocData.get(idx)
     if (existing) {
@@ -509,8 +492,6 @@ function ScheduleSearchTable({ data, linerList, onFlash }: { data: OceanSchedule
 
   const handleSaveAdhocRate = async () => {
     if (modalIdx === null) return
-    const scheduleId = savedScheduleIds.get(modalIdx)
-    if (!scheduleId) { onFlash('Schedule not saved yet'); return }
     const rateVal = parseFloat(adhocRate)
     if (isNaN(rateVal) || !adhocValidFrom || !adhocValidTo) return
     if (adhocValidTo < adhocValidFrom) { onFlash('Valid To must be on or after Valid From'); return }
@@ -526,13 +507,20 @@ function ScheduleSearchTable({ data, linerList, onFlash }: { data: OceanSchedule
       }
       let adhocId: number
       if (existingAdhocId) {
-        // PATCH existing
+        // PATCH existing adhoc rate
         await apiPatchAdhocRate(existingAdhocId, rateData)
         adhocId = existingAdhocId
       } else {
-        // POST new
-        const res = await apiCreateAdhocRate({ schedule_id: scheduleId, ...rateData })
+        // POST new — schedule + adhoc_rate in a single transaction
+        const s = sorted[modalIdx]
+        const scheduleWithLinId = {
+          ...s,
+          linId: s.linId ?? (s.scac ? scacToLinId.get(s.scac.toUpperCase()) ?? null : null),
+        }
+        const res = await apiCreateAdhocRate(scheduleWithLinId, rateData)
         adhocId = res.adhoc_id
+        // Track the schedule_id returned by the backend
+        setSavedScheduleIds(prev => new Map(prev).set(modalIdx, res.schedule_id))
       }
       setSavedAdhocIds(prev => new Map(prev).set(modalIdx, adhocId))
       setSavedAdhocData(prev => new Map(prev).set(modalIdx, rateData))
@@ -877,14 +865,11 @@ function ScheduleSearchTable({ data, linerList, onFlash }: { data: OceanSchedule
 
 interface SchedulesProps {
   onFlash: (msg: string) => void
+  linerList: import('../../types').LinerRecord[]
 }
 
-export default function Schedules({ onFlash }: SchedulesProps) {
+export default function Schedules({ onFlash, linerList }: SchedulesProps) {
   const [activeTab, setActiveTab] = useState<'rates' | 'search'>('rates')
-
-  // ── Shared: liner list ──
-  const [linerList, setLinerList] = useState<LinerRecord[]>([])
-  useEffect(() => { apiGetLiners().then(setLinerList).catch(() => {}) }, [])
 
   // ====================================================================
   // TAB 1 — Schedule Rates (enriched)
@@ -951,10 +936,10 @@ export default function Schedules({ onFlash }: SchedulesProps) {
   const updateSearchPair = (idx: number, field: 'origin' | 'destination', value: string) =>
     setSearchPairs(prev => prev.map((p, i) => i === idx ? { ...p, [field]: value } : p))
 
-  // SCAC selection (store SCAC codes, display "Name – SCAC")
+  // Carrier selection — store SCACs directly, display liner names via formatLabel
   const [selectedScacs, setSelectedScacs] = useState<string[]>([])
   const scacLiners = useMemo(() => linerList.filter(l => l.scac), [linerList])
-  const scacSuggestions = useMemo(() => scacLiners.map(l => l.scac!), [scacLiners])
+  const scacSuggestions = useMemo(() => [...new Set(scacLiners.map(l => l.scac!))], [scacLiners])
   const formatScacLabel = (scac: string) => {
     const l = scacLiners.find(x => x.scac === scac)
     return l ? `${l.name} \u2013 ${scac}` : scac
@@ -1203,11 +1188,13 @@ export default function Schedules({ onFlash }: SchedulesProps) {
               values={selectedScacs}
               onChange={setSelectedScacs}
               suggestions={scacSuggestions}
-              placeholder="Type carrier name or SCAC code..."
+              placeholder="Type carrier name or SCAC..."
               formatLabel={formatScacLabel}
             />
             <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4 }}>
-              Select one or more carriers to search their schedules.
+              {scacSuggestions.length === 0
+                ? <span style={{ color: '#dc2626' }}>No liners with SCAC codes found. Populate SCAC codes in the liners table.</span>
+                : `Select one or more carriers to search their schedules.${selectedScacs.length > 0 ? ` SCACs: ${selectedScacs.join(', ')}` : ''}`}
             </div>
           </div>
 

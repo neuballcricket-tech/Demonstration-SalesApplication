@@ -536,11 +536,19 @@ export function usePendingItems(
     }
 
     // --- From KYC Pending Queue (GET /kyc/kyc-requests/pending) ---
-    // CS and Sales see clients awaiting KYC initiation regardless of inquiry workflow stage
+    // CS and Sales see clients awaiting KYC initiation regardless of inquiry workflow stage.
+    // Exclude clients that already have a KYC request beyond kyc_uninitiated
+    // (i.e. kyc_pending, documents_submitted, or kyc_completed).
     if (!role || role === 'CS' || role === 'Sales') {
+      const advancedKycCliIds = new Set(
+        kycRequests
+          .filter(r => r.kyc_stage && r.kyc_stage !== 'kyc_uninitiated')
+          .map(r => r.cli_id)
+      )
       const seenCliIds = new Set<number>()
       for (const client of kycPendingClients) {
         if (seenCliIds.has(client.cli_id)) continue
+        if (advancedKycCliIds.has(client.cli_id)) continue
         seenCliIds.add(client.cli_id)
         pending.push({
           type: 'inquiry',

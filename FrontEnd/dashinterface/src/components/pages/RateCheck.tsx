@@ -10,7 +10,8 @@ import {
 } from '../../types'
 import { useRole } from '../../RoleContext'
 import { FIELD_LABEL, INPUT_STYLE } from './pageStyles'
-import { apiFetchAllRates, apiGetPorts, apiGetLiners, apiGetTradeLanes, apiGetEmployeesDb, apiGetAuthEmployees, apiCreateVesselRate, apiCreateFakRate, apiCreateSpecialRate, apiCreateRateRequest, apiPatchRateRequestCs, apiPatchRateRequestProc, apiAddRateRequestOption, apiGetIncomingRateRequests, apiGetAggregateScheduleRates, apiGetEnrichedScheduleRates } from '../../api'
+import PortCombobox from '../shared/PortCombobox'
+import { apiFetchAllRates, apiGetPorts, apiGetTradeLanes, apiGetEmployeesDb, apiGetAuthEmployees, apiCreateVesselRate, apiCreateFakRate, apiCreateSpecialRate, apiCreateRateRequest, apiPatchRateRequestCs, apiPatchRateRequestProc, apiAddRateRequestOption, apiGetIncomingRateRequests, apiGetAggregateScheduleRates, apiGetEnrichedScheduleRates } from '../../api'
 
 type ManualRateTab = 'vessel-spot' | 'fak' | 'special'
 const MR_TAB_LABELS: Record<ManualRateTab, string> = { 'vessel-spot': 'Spot Rate', fak: 'FAK', special: 'Special Rate' }
@@ -610,6 +611,7 @@ interface RateCheckProps {
   container?: ContainerLine
   customers: Customer[]
   variant: 'procurement' | 'cs-sales'
+  linerList: import('../../types').LinerRecord[]
   onAdvanceWorkflow: (inquiryId: string, nextStage: WorkflowStage, skipApi?: boolean) => void
   onLogActivity: (entry: Omit<ActivityEntry, 'id' | 'timestamp'>) => void
   onFlash: (msg: string, action?: { label: string; onClick: () => void }) => void
@@ -619,7 +621,7 @@ interface RateCheckProps {
 }
 
 export default function RateCheck({
-  inquiry, container, customers, variant,
+  inquiry, container, customers, variant, linerList,
   onAdvanceWorkflow, onLogActivity, onFlash, onGoBack, onGoToQuotations,
 }: RateCheckProps) {
   const { activeEmployee, activeRole } = useRole()
@@ -640,10 +642,10 @@ export default function RateCheck({
 
   // ID of the rate request created on mount — used to PATCH it on submit
   const [rateRequestId, setRateRequestId] = useState<number | null>(null)
+  const [escalating, setEscalating] = useState(false)
 
   // Reference data
   const [portList, setPortList] = useState<PortRecord[]>([])
-  const [linerList, setLinerList] = useState<LinerRecord[]>([])
   const [tradeLaneList, setTradeLaneList] = useState<TradeLaneRecord[]>([])
   const [employeeList, setEmployeeList] = useState<EmployeeRecord[]>([])
   const [procurementEmployees, setProcurementEmployees] = useState<EmployeeRecord[]>([])
@@ -727,9 +729,14 @@ export default function RateCheck({
   const dest = container?.destination || inquiry.destination
   const contType = container?.containerType || inquiry.container_type
   const custData = customers.find(c => c.name.toLowerCase() === inquiry.customer_name.toLowerCase())
+  // Case-insensitive liner match (name or SCAC)
+  const linerMatch = (name: string) => {
+    const n = name.trim().toLowerCase()
+    return linerList.some(l => l.name.toLowerCase() === n || l.scac?.toLowerCase() === n)
+  }
   const vesselFieldsReady = mrTab !== 'vessel-spot' || !!(mrVesselName.trim() && mrVoyage.trim() && mrVesselEta && mrVesselEtd && mrFclOpenDate && mrFclCutDate)
-  const fakFieldsReady = mrTab !== 'fak' || !!(mrValidFrom && mrValidTo && linerList.some(l => l.name === mrLiner))
-  const specialFieldsReady = mrTab !== 'special' || !!(mrValidFrom && mrValidTo && linerList.some(l => l.name === mrLiner) && inquiry.com_ids?.length)
+  const fakFieldsReady = mrTab !== 'fak' || !!(mrValidFrom && mrValidTo && linerMatch(mrLiner))
+  const specialFieldsReady = mrTab !== 'special' || !!(mrValidFrom && mrValidTo && linerMatch(mrLiner))
   const canAddEntry = isProcurement && !!(mrLiner.trim() && mrContainers.some(c => c.rate.trim()) && vesselFieldsReady && fakFieldsReady && specialFieldsReady)
   const hasManualEntries = manualEntries.length > 0
   const hasDbSelections = selectedIds.size > 0
@@ -858,7 +865,6 @@ export default function RateCheck({
   useEffect(() => {
     if (!isProcurement) return
     apiGetPorts().then(setPortList).catch(() => {})
-    apiGetLiners().then(setLinerList).catch(() => {})
     apiGetTradeLanes().then(setTradeLaneList).catch(() => {})
     apiGetEmployeesDb().then(emps => {
       setEmployeeList(emps)
@@ -937,7 +943,17 @@ export default function RateCheck({
     }])
 
     // Persist to backend — one POST per filled container row
-    const linId  = linerList.find(l => l.name === mrLiner)?.lin_id
+    // Resolve liner ID: exact match → case-insensitive name → SCAC match
+    const linerNorm = mrLiner.trim().toLowerCase()
+    const linId  = (
+      linerList.find(l => l.name === mrLiner)
+      ?? linerList.find(l => l.name.toLowerCase() === linerNorm)
+      ?? linerList.find(l => l.scac?.toLowerCase() === linerNorm)
+    )?.lin_id
+    if (!linId) {
+      onFlash(`Liner "${mrLiner}" not found in liner list — cannot save rate`)
+      return
+    }
     const trLnId = 1
     const inqId  = inquiry.inq_id
     const filledContainers = mrContainers.filter(c => c.rate.trim())
@@ -1122,7 +1138,7 @@ export default function RateCheck({
       emp_id_requested: 6, // beta: backend hardcodes emp_id 6
       is_given: isGiven,
       remark,
-      selected_schedules: schedules,
+      selected_schedules: schedules ?? [],
     })
   }
 
@@ -1130,10 +1146,16 @@ export default function RateCheck({
   const handleSubmit = async () => {
     // Non-procurement branches: create rate request at submit time (includes schedules)
     if (!isProcurement && skipProcurement) {
-      createCsRateRequest(
-        `Procurement escalation skipped. CS/Sales proceeding directly to quotation for ${inquiry.inq_id}. ${inquiry.origin} → ${dest ?? ''}. ${formNote || ''}`.trim(),
-        true,
-      ).catch(err => console.error('[RateCheck] rate request create failed:', err))
+      try {
+        await createCsRateRequest(
+          `Procurement escalation skipped. CS/Sales proceeding directly to quotation for ${inquiry.inq_id}. ${inquiry.origin} → ${dest ?? ''}. ${formNote || ''}`.trim(),
+          true,
+        )
+      } catch (err) {
+        console.error('[RateCheck] rate request create failed:', err)
+        onFlash('Failed to create rate request — submit aborted')
+        return
+      }
       onAdvanceWorkflow(inquiry.id, 'quotation-prep')
       onLogActivity({
         actor_role: activeRole,
@@ -1155,7 +1177,11 @@ export default function RateCheck({
           `No suitable rates found. Escalating to Procurement for rate sourcing. ${inquiry.inq_id}: ${inquiry.origin} → ${dest ?? ''}. ${formNote || ''}`.trim(),
           false,
         )
-      } catch (err) { console.error('[RateCheck] rate request create failed:', err) }
+      } catch (err) {
+        console.error('[RateCheck] rate request create failed:', err)
+        onFlash('Failed to create rate request — escalation aborted')
+        return
+      }
       onAdvanceWorkflow(inquiry.id, 'procurement-request')
       onLogActivity({
         actor_role: activeRole,
@@ -1210,11 +1236,9 @@ export default function RateCheck({
     const optionPromises: Promise<unknown>[] = []
 
     if (isProcurement) {
-      // Procurement: PATCH the existing incoming rate request
-      if (rateRequestId) {
-        await apiPatchRateRequestProc(rateRequestId, { is_given: true, remark: briefRemark })
-          .catch(err => console.error('[RateCheck] rate request patch failed:', err))
-      }
+      // Procurement: single atomic PATCH with all options bundled.
+      // The PATCH endpoint deletes existing options then re-inserts from payload,
+      // so we must NOT use separate POST option calls — they'd be wiped.
     } else {
       // CS/Sales: create rate request now, then link enriched rate options
       try {
@@ -1258,15 +1282,30 @@ export default function RateCheck({
       }
     }
 
-    // Procurement: link options using existing rateRequestId
-    if (isProcurement && rateRequestId) {
-      for (const mr of createdManualRateIds) {
-        optionPromises.push(
-          apiAddRateRequestOption(rateRequestId, { request_id: rateRequestId, rate_type: mr.rateType, rate_id: mr.rateId, schedule_id: mr.scheduleId })
-            .catch(err => console.error('[RateCheck] add manual rate request option failed:', err))
-        )
+    // Procurement: single atomic PATCH — bundles is_given + remark + all options.
+    // If rateRequestId is null (CS rate request was never created / failed), create one first.
+    if (isProcurement) {
+      let effectiveReqId = rateRequestId
+      if (!effectiveReqId) {
+        try {
+          const created = await apiCreateRateRequest({
+            inq_id: inquiry.inq_id!,
+            emp_id_requested: 6,
+            is_given: false,
+            remark: `Auto-created by Procurement (CS rate request was missing). ${briefRemark}`,
+          })
+          effectiveReqId = created.request_id
+          console.log('[RateCheck] procurement: auto-created missing rate request:', effectiveReqId)
+        } catch (err) {
+          console.error('[RateCheck] procurement: failed to create rate request:', err)
+          onFlash('Failed to create rate request — cannot submit rate brief')
+          return
+        }
       }
-      // Link aggregate schedule rate selections (key = "schedule_id:rate_type:rate_id")
+      const procOptions: { rate_type: string; rate_id: number; schedule_id?: number }[] = []
+      for (const mr of createdManualRateIds) {
+        procOptions.push({ rate_type: mr.rateType, rate_id: mr.rateId, schedule_id: mr.scheduleId })
+      }
       for (const aggKey of selectedAggregateRateIds) {
         const parts = aggKey.split(':')
         if (parts.length < 3) continue
@@ -1274,20 +1313,18 @@ export default function RateCheck({
         const rateType = parts.slice(1, -1).join(':')
         const rateId = Number(parts[parts.length - 1])
         if (!isNaN(rateId) && !isNaN(scheduleId)) {
-          optionPromises.push(
-            apiAddRateRequestOption(rateRequestId, { request_id: rateRequestId, rate_type: rateType, rate_id: rateId, schedule_id: scheduleId })
-              .catch(err => console.error('[RateCheck] add aggregate rate request option failed:', err))
-          )
+          procOptions.push({ rate_type: rateType, rate_id: rateId, schedule_id: scheduleId })
         }
       }
+      await apiPatchRateRequestProc(effectiveReqId, { is_given: true, remark: briefRemark, options: procOptions })
     }
 
-    // Wait for all options to be persisted before advancing workflow / navigating
-    if (optionPromises.length > 0) {
+    // CS/Sales: wait for individual option POST calls to complete
+    if (!isProcurement && optionPromises.length > 0) {
       await Promise.all(optionPromises)
     }
 
-    // Advance local state (backend may already have auto-advanced via options above — idempotent)
+    // Advance local state (backend may already have auto-advanced via PATCH/options — idempotent)
     onAdvanceWorkflow(inquiry.id, 'quotation-prep')
 
     const notesParts = [`Customer: ${inquiry.customer_name} (${custData?.tier ?? 'N/A'})`, `Route: ${inquiry.origin} → ${dest}`]
@@ -1315,6 +1352,8 @@ export default function RateCheck({
 
   // Direct escalation to procurement (cs-sales, always available)
   const handleEscalate = async () => {
+    if (escalating) return
+    setEscalating(true)
     const schedPayloads = getEnrichedSchedulePayloads()
     const schedCount = schedPayloads?.length ?? 0
     const schedNote = schedCount > 0
@@ -1328,6 +1367,9 @@ export default function RateCheck({
       console.log('[RateCheck] escalation rate request created:', res)
     } catch (err) {
       console.error('[RateCheck] rate request create failed:', err)
+      onFlash(`Failed to create rate request — escalation aborted. ${err instanceof Error ? err.message : String(err)}`)
+      setEscalating(false)
+      return
     }
     onAdvanceWorkflow(inquiry.id, 'procurement-request')
     onLogActivity({
@@ -1927,13 +1969,17 @@ export default function RateCheck({
                       display: 'flex', alignItems: 'center', gap: 5, fontSize: 12,
                       marginRight: 'auto',
                       background: 'rgba(15,143,168,0.06)', borderColor: '#0f8fa8', color: '#0f8fa8',
+                      opacity: escalating ? 0.6 : 1,
                     }}
                     onClick={handleEscalate}
+                    disabled={escalating}
                   >
-                    <ChevronRight size={12} />
-                    {hasScheduleSelections
-                      ? `Request Rates (${selectedScheduleIds.size} schedule${selectedScheduleIds.size !== 1 ? 's' : ''})`
-                      : 'Escalate to Procurement'}
+                    {escalating ? <Loader2 size={12} className="spin" /> : <ChevronRight size={12} />}
+                    {escalating
+                      ? 'Escalating…'
+                      : hasScheduleSelections
+                        ? `Request Rates (${selectedScheduleIds.size} schedule${selectedScheduleIds.size !== 1 ? 's' : ''})`
+                        : 'Escalate to Procurement'}
                   </button>
                 )}
                 <button className="db-btn" style={{ fontSize: 12 }} onClick={onGoBack}>Back to Workspace</button>
@@ -2224,10 +2270,7 @@ export default function RateCheck({
                         {linkedSchedule ? (
                           <input style={{ ...INPUT_STYLE, opacity: 0.7, background: 'var(--bg)' }} value={mrOrigin} readOnly />
                         ) : (
-                          <>
-                            <input list="mr-ports-o" style={INPUT_STYLE} value={mrOrigin} onChange={e => setMrOrigin(e.target.value)} placeholder="e.g. Colombo/Sri Lanka or LKCMB" />
-                            <datalist id="mr-ports-o">{portOptions(portList).map((o, i) => <option key={i} value={o.value} label={o.label} />)}</datalist>
-                          </>
+                          <PortCombobox value={mrOrigin} onChange={setMrOrigin} placeholder="Origin port" />
                         )}
                       </div>
                       <div>
@@ -2235,10 +2278,7 @@ export default function RateCheck({
                         {linkedSchedule ? (
                           <input style={{ ...INPUT_STYLE, opacity: 0.7, background: 'var(--bg)' }} value={mrDestination} readOnly />
                         ) : (
-                          <>
-                            <input list="mr-ports-d" style={INPUT_STYLE} value={mrDestination} onChange={e => setMrDestination(e.target.value)} placeholder="e.g. Hamburg/Germany or DEHAM" />
-                            <datalist id="mr-ports-d">{portOptions(portList).map((o, i) => <option key={i} value={o.value} label={o.label} />)}</datalist>
-                          </>
+                          <PortCombobox value={mrDestination} onChange={setMrDestination} placeholder="Destination port" />
                         )}
                       </div>
                       <div>

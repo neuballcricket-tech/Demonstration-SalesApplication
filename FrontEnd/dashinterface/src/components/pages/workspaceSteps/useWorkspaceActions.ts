@@ -851,7 +851,16 @@ CLSynergy (Pvt) Ltd`
         setSelectedOptionRateId(null)
         setQuotationOptionsLoading(false)
         // Use pre-loaded options from sentQuotations (passed via sourceData)
-        const sentOpts = item.sourceData?.sentOptions as Array<{ option_id: number | null; rate_id: number | null; vessel: string | null; voyage: string | null; amt: number | null; remark: string | null; margin: number | null; is_percentage: boolean | null; final_amt: number | null; option_currency: string | null }> | undefined
+        const sentOpts = item.sourceData?.sentOptions as Array<{
+          option_id: number | null; rate_id: number | null
+          vessel: string | null; voyage: string | null
+          amt: number | null; remark: string | null
+          margin: number | null; is_percentage: boolean | null
+          final_amt: number | null; option_currency: string | null
+          rate_type: string | null; schedule_id: number | null
+          vessel_name: string | null; voyage_number: string | null
+          vessel_etd: string | null; lin_id: number | null
+        }> | undefined
         if (sentOpts && sentOpts.length > 0) {
           // Map sentQuotation rows into the shape expected by quotationOptions
           const opts = sentOpts
@@ -859,14 +868,18 @@ CLSynergy (Pvt) Ltd`
             .map(o => ({
               option_id: o.option_id!,
               rate_id: o.rate_id,
-              vessel: o.vessel,
-              voyage: o.voyage,
+              vessel: o.vessel ?? o.vessel_name,
+              voyage: o.voyage ?? o.voyage_number,
               amt: o.amt,
               remark: o.remark,
               margin: o.margin,
               is_percentage: o.is_percentage,
               final_amt: o.final_amt,
               currency: o.option_currency,
+              rate_type: o.rate_type,
+              schedule_id: o.schedule_id,
+              vessel_etd: o.vessel_etd,
+              lin_id: o.lin_id,
             }))
           setQuotationOptions(opts as any)
           if (opts.length === 1) setSelectedOptionRateId(opts[0].rate_id)

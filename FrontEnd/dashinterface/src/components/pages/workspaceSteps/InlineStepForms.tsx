@@ -752,8 +752,12 @@ export default function InlineStepForms({
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
-              {quotationOptions.map(opt => {
+              {quotationOptions.map((opt: any) => {
                 const isSelected = selectedOptionRateId === opt.rate_id
+                const rateLabel: Record<string, string> = { fak_rates: 'FAK', nac: 'NAC', contracted_rates: 'Contracted', tariff_rates: 'Tariff', special_rate: 'Special', vessel_by_vessel_rate: 'Spot' }
+                const vesselDisplay = opt.vessel || `Option ${opt.option_id}`
+                const voyageDisplay = opt.voyage ? ` / ${opt.voyage}` : ''
+                const etdDisplay = opt.vessel_etd ? new Date(opt.vessel_etd).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : null
                 return (
                   <button
                     key={opt.option_id}
@@ -773,11 +777,17 @@ export default function InlineStepForms({
                       background: 'var(--bg)',
                     }} />
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)' }}>
-                        {opt.vessel ? `${opt.vessel}${opt.voyage ? ` / ${opt.voyage}` : ''}` : `Option ${opt.option_id}`}
+                      <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                        {vesselDisplay}{voyageDisplay}
+                        {opt.rate_type && (
+                          <span style={{ fontSize: 10, fontWeight: 600, padding: '1px 5px', borderRadius: 4, background: 'rgba(100,116,139,0.1)', color: 'var(--text-secondary)' }}>
+                            {rateLabel[opt.rate_type] ?? opt.rate_type}
+                          </span>
+                        )}
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>
-                        {opt.option_currency ?? 'USD'} {opt.final_amt != null ? Number(opt.final_amt).toLocaleString(undefined, { minimumFractionDigits: 2 }) : opt.amt != null ? Number(opt.amt).toLocaleString(undefined, { minimumFractionDigits: 2 }) : '—'}
+                        {(opt as any).currency ?? opt.option_currency ?? 'USD'} {opt.final_amt != null ? Number(opt.final_amt).toLocaleString(undefined, { minimumFractionDigits: 2 }) : opt.amt != null ? Number(opt.amt).toLocaleString(undefined, { minimumFractionDigits: 2 }) : '—'}
+                        {etdDisplay && <span style={{ marginLeft: 8 }}>ETD {etdDisplay}</span>}
                         {opt.rate_id != null && <span style={{ marginLeft: 8, color: 'var(--text-muted)' }}>Rate #{opt.rate_id}</span>}
                       </div>
                     </div>

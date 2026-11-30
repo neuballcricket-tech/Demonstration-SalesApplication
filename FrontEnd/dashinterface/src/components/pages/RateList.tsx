@@ -5,7 +5,7 @@ import {
   type UnifiedRate, type RateSourceType,
   type LinerRecord, type TradeLaneRecord,
 } from '../../types'
-import { apiFetchAllRates, apiUpdateRate, apiGetLiners, apiGetTradeLanes } from '../../api'
+import { apiFetchAllRates, apiUpdateRate, apiGetTradeLanes } from '../../api'
 import { useRole } from '../../RoleContext'
 import { PAGE_WRAPPER, PAGE_TITLE_ROW, PAGE_TITLE_ICON, PAGE_TITLE_H2, CARD, SECTION_LABEL, FIELD_LABEL, INPUT_STYLE } from './pageStyles'
 
@@ -241,7 +241,11 @@ function detailFields(r: UnifiedRate): [string, string][] {
 // Component
 // ---------------------------------------------------------------------------
 
-export default function RateList() {
+interface RateListProps {
+  linerList: LinerRecord[]
+}
+
+export default function RateList({ linerList }: RateListProps) {
   const { activeRole } = useRole()
   const isRestrictedRole = activeRole === 'CS' || activeRole === 'Sales'
 
@@ -250,7 +254,7 @@ export default function RateList() {
   const [loading, setLoading] = useState(false)
   const [loaded, setLoaded] = useState(false)
 
-  const [liners, setLiners] = useState<LinerRecord[]>([])
+  const liners = linerList
   const [tradeLanes, setTradeLanes] = useState<TradeLaneRecord[]>([])
 
   // ---- Filter state ----
@@ -352,7 +356,6 @@ export default function RateList() {
 
   // ---- Fetch reference data on mount ----
   useEffect(() => {
-    apiGetLiners().then(setLiners).catch(() => {})
     apiGetTradeLanes().then(setTradeLanes).catch(() => {})
     loadRates()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps

@@ -5,7 +5,7 @@ import {
   type PortRecord, type LinerRecord, type TradeLaneRecord, type EmployeeRecord, type ClientRecord,
   type RateSourceType,
 } from '../../types'
-import { apiGetPorts, apiGetLiners, apiGetTradeLanes, apiGetEmployeesDb, apiGetClientsDb, apiCreateTariffRate, apiCreateContractedRate, apiCreateNacRate, apiPreviewBulkTariffRates, apiBulkCreateTariffRates, type BulkTariffPreviewRow } from '../../api'
+import { apiGetPorts, apiGetTradeLanes, apiGetEmployeesDb, apiGetClientsDb, apiCreateTariffRate, apiCreateContractedRate, apiCreateNacRate, apiPreviewBulkTariffRates, apiBulkCreateTariffRates, type BulkTariffPreviewRow } from '../../api'
 import TagInput from '../shared/TagInput'
 import { FIELD_LABEL, INPUT_STYLE } from './pageStyles'
 
@@ -29,9 +29,10 @@ const emptyContractedContainer = (): ContractedContainerRate => ({ containerType
 interface RecordRateProps {
   onFlash: (msg: string, action?: { label: string; onClick: () => void }) => void
   onGoBack: () => void
+  linerList: import('../../types').LinerRecord[]
 }
 
-export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
+export default function RecordRate({ onFlash, onGoBack, linerList }: RecordRateProps) {
   // Mode: edit form or review summary
   const [mode, setMode] = useState<'edit' | 'review'>('edit')
   // Rate type
@@ -82,14 +83,12 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
 
   // Reference data
   const [portList, setPortList] = useState<PortRecord[]>([])
-  const [linerList, setLinerList] = useState<LinerRecord[]>([])
   const [tradeLaneList, setTradeLaneList] = useState<TradeLaneRecord[]>([])
   const [dbEmployeeList, setDbEmployeeList] = useState<EmployeeRecord[]>([])
   const [dbClientList, setDbClientList] = useState<ClientRecord[]>([])
 
   useEffect(() => {
     apiGetPorts().then(setPortList).catch(() => {})
-    apiGetLiners().then(setLinerList).catch(() => {})
     apiGetTradeLanes().then(setTradeLaneList).catch(() => {})
     apiGetEmployeesDb().then(setDbEmployeeList).catch(() => {})
     apiGetClientsDb().then(setDbClientList).catch(() => {})
@@ -355,7 +354,12 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
                 <select style={{ ...INPUT_STYLE, padding: '10px 12px', fontSize: 13, borderRadius: 8 }}
                         value={bulkLinerId} onChange={e => setBulkLinerId(e.target.value === '' ? '' : Number(e.target.value))}>
                   <option value="">— Select liner —</option>
-                  {linerList.filter(l => ['ONE', 'PIL', 'LAEC', 'Standardized'].includes(l.name)).map(l => <option key={l.lin_id} value={l.lin_id}>{linerDisplay(l)}{l.is_on_inttra ? ' (INTTRA)' : ''}{l.has_portal ? ' (Portal)' : ''}</option>)}
+                  <optgroup label="Supported formats">
+                    {linerList.filter(l => ['ONE', 'PIL', 'LAEC'].includes(l.name)).map(l => <option key={l.lin_id} value={l.lin_id}>{linerDisplay(l)}{l.is_on_intra ? ' (INTTRA)' : ''}{l.has_portal ? ' (Portal)' : ''}</option>)}
+                  </optgroup>
+                  <optgroup label="Other liners (template may not match)">
+                    {linerList.filter(l => !['ONE', 'PIL', 'LAEC'].includes(l.name)).map(l => <option key={l.lin_id} value={l.lin_id}>{linerDisplay(l)}{l.is_on_intra ? ' (INTTRA)' : ''}{l.has_portal ? ' (Portal)' : ''}</option>)}
+                  </optgroup>
                 </select>
               </div>
               <div>
@@ -477,7 +481,7 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
               <label style={FIELD_LABEL}>Liner <span style={{ color: '#dc2626' }}>*</span></label>
               <select style={{ ...INPUT_STYLE, ...selectStyle }} value={rrLinerId} onChange={e => setRrLinerId(e.target.value === '' ? '' : Number(e.target.value))}>
                 <option value="">— Select liner —</option>
-                {linerList.map(l => <option key={l.lin_id} value={l.lin_id}>{linerDisplay(l)}{l.is_on_inttra ? ' (INTTRA)' : ''}{l.has_portal ? ' (Portal)' : ''}</option>)}
+                {linerList.map(l => <option key={l.lin_id} value={l.lin_id}>{linerDisplay(l)}{l.is_on_intra ? ' (INTTRA)' : ''}{l.has_portal ? ' (Portal)' : ''}</option>)}
               </select>
             </div>
             <div>
@@ -593,7 +597,7 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
               <label style={FIELD_LABEL}>Liner <span style={{ color: '#dc2626' }}>*</span></label>
               <select style={{ ...INPUT_STYLE, ...selectStyle }} value={rrLinerId} onChange={e => setRrLinerId(e.target.value === '' ? '' : Number(e.target.value))}>
                 <option value="">— Select liner —</option>
-                {linerList.map(l => <option key={l.lin_id} value={l.lin_id}>{linerDisplay(l)}{l.is_on_inttra ? ' (INTTRA)' : ''}{l.has_portal ? ' (Portal)' : ''}</option>)}
+                {linerList.map(l => <option key={l.lin_id} value={l.lin_id}>{linerDisplay(l)}{l.is_on_intra ? ' (INTTRA)' : ''}{l.has_portal ? ' (Portal)' : ''}</option>)}
               </select>
             </div>
             <div>
@@ -727,7 +731,7 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
               <label style={FIELD_LABEL}>Liner <span style={{ color: '#dc2626' }}>*</span></label>
               <select style={{ ...INPUT_STYLE, ...selectStyle }} value={rrLinerId} onChange={e => setRrLinerId(e.target.value === '' ? '' : Number(e.target.value))}>
                 <option value="">— Select liner —</option>
-                {linerList.map(l => <option key={l.lin_id} value={l.lin_id}>{linerDisplay(l)}{l.is_on_inttra ? ' (INTTRA)' : ''}{l.has_portal ? ' (Portal)' : ''}</option>)}
+                {linerList.map(l => <option key={l.lin_id} value={l.lin_id}>{linerDisplay(l)}{l.is_on_intra ? ' (INTTRA)' : ''}{l.has_portal ? ' (Portal)' : ''}</option>)}
               </select>
             </div>
             <div>
