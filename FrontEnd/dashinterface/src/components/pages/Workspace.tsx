@@ -16,7 +16,7 @@ import InlineStepForms from './workspaceSteps/InlineStepForms'
 import ModalStepForms from './workspaceSteps/ModalStepForms'
 import VesselCreatedPrompt from './workspaceSteps/VesselCreatedPrompt'
 import { useWorkspaceActions, buildInttraPayload } from './workspaceSteps/useWorkspaceActions'
-import { generateReleaseOrderDraft } from './workspaceSteps/utils'
+import { generateReleaseOrderDraft, quotationContainerLabel } from './workspaceSteps/utils'
 import type { BackendValidationResult } from './workspaceSteps/inttraValidation'
 
 // ---------------------------------------------------------------------------
@@ -466,9 +466,6 @@ export default function Workspace({
     const role = activeRole === 'Admin' ? null : activeRole
 
     // --- From Inquiries (by workflow_stage) ---
-    // Multi-container inquiries are split: one work item per container.
-    // Exception: procurement-request creates ONE item per inquiry (procurement
-    // handles the whole inquiry, not individual containers).
     for (const inq of inquiries) {
       if (inq.status === 'completed' || !inq.workflow_stage) continue
       if (!inq.inq_id) continue // skip locally-created inquiries not yet persisted to the backend
@@ -483,112 +480,86 @@ export default function Workspace({
 
       const cust = customers.find(c => c.name.toLowerCase() === inq.customer_name.toLowerCase())
 
-      // Build the list of containers to iterate over.
-      // If the inquiry has no containers array, create a single synthetic entry.
-      const containerEntries: { container: ContainerLine; containerIdx: number }[] =
-        inq.containers && inq.containers.length > 0
-          ? inq.containers.map((c, ci) => ({ container: c, containerIdx: ci }))
-          : [{
-              container: {
-                containerType: inq.container_type ?? '20GP',
-                quantity: inq.container_qty ?? 1,
-                weight: inq.cargo_weight ?? '',
-                commodityType: inq.commodity_type ?? 'Miscellaneous manufactured articles — furniture, toys',
-                commodityName: '',
-                destination: inq.destination,
-                isFcl: inq.is_fcl ?? true,
-                zipCode: '',
-                doorAgents: [],
-                freeTime: '',
-              },
-              containerIdx: 0,
-            }]
+      const containers: ContainerLine[] = inq.containers?.length
+        ? inq.containers
+        : [{
+          containerType: inq.container_type ?? '20GP',
+          quantity: inq.container_qty ?? 1,
+          weight: inq.cargo_weight ?? '',
+          commodityType: inq.commodity_type ?? 'Miscellaneous manufactured articles — furniture, toys',
+          commodityName: '',
+          destination: inq.destination,
+          isFcl: inq.is_fcl ?? true,
+          zipCode: '',
+          doorAgents: [],
+          freeTime: '',
+        }]
+      const [container] = containers
+      const containerLabel = containers.map(c => `${c.quantity}x ${c.containerType}`).join(', ')
+      const routeLabel = `${inq.origin} → ${container.destination || inq.destination}`
 
-      // For procurement-request: summarise ALL containers into a single work item.
-      if (inq.workflow_stage === 'procurement-request') {
-        const allContainerLabels = containerEntries.map(e => `${e.container.quantity}x ${e.container.containerType}`).join(', ')
-        const dest = containerEntries[0]?.container.destination || inq.destination
-        const routeLabel = `${inq.origin} → ${dest}`
-        pending.push({
-          type: 'inquiry',
-          refId: inq.id,
-          customerName: inq.customer_name,
-          title: `Procurement escalation: ${routeLabel} · ${allContainerLabels}`,
-          subtitle: `${inq.request ?? ''} · ${routeLabel} · ${allContainerLabels} · ${inq.delivery_type === 'door-to-door' ? 'Door-to-Door' : 'Port-to-Port'}`,
-          urgentFlag: isSpotInquiry(inq.inquiry_text ?? ''),
-          createdAt: inq.created_at,
-          previousContext: findContext(inq.id),
-          actionLabel: 'Check Rates',
-          actionKind: 'check-inttra-rates',
-          sourceData: { inquiry: inq, nextStage: resolvedNextStage.id, container: containerEntries[0]?.container, containerIdx: 0, customer: cust },
-          kycIncomplete: inq.kyc_completed === false,
-          rfqRef: inq.rfq_ref,
-        })
-        continue // skip the per-container loop below
-      }
+      let title = ''
+      let actionKind = 'advance-workflow'
+      let actionLabel = `Push to ${stageRoleLabel(resolvedNextStage)}`
 
-      for (const { container: cont, containerIdx: ci } of containerEntries) {
-        const dest = cont.destination || inq.destination
-        const containerLabel = `${cont.quantity}x ${cont.containerType}`
-        const routeLabel = `${inq.origin} → ${dest}`
-
-        let title = ''
-        let actionKind = 'advance-workflow'
-        let actionLabel = `Push to ${stageRoleLabel(resolvedNextStage)}`
-
-        switch (inq.workflow_stage) {
-          case 'rate-check':
-            title = `Rate check: ${routeLabel} · ${containerLabel}`
-            actionKind = 'check-rates'
-            actionLabel = 'Check Rates (Database + Spot + INTTRA)'
-            break
-          case 'quotation-prep':
-            title = `Prepare quotation for ${inq.customer_name} · ${containerLabel}`
-            actionKind = 'prepare-quotation'
-            actionLabel = 'Prepare Quotation'
-            break
-          case 'quotation-sent': {
-            // If this inquiry already appears in sentQuotations, skip — the
-            // sentQuotations loop below builds a richer "customer-response" item.
-            const alreadySent = sentQuotations.some(sq => sq.inq_id === inq.inq_id)
-            if (alreadySent) continue
-            title = `Send quotation to ${inq.customer_name}`
-            actionKind = 'send-to-customer'
-            actionLabel = 'Send to Customer'
-            break
-          }
-          case 'customer-response':
-            continue // customer-response items are built from GET /quotations/sent below
-          case 'booking-request':
-            continue // booking-request items are built from GET /quotations/accepted below
-          default:                    title = `${stage.label} — ${inq.customer_name}`
+      switch (inq.workflow_stage) {
+        case 'rate-check':
+          title = `Rate check: ${routeLabel} · ${containerLabel}`
+          actionKind = 'check-rates'
+          actionLabel = 'Check Rates (Database + Spot + INTTRA)'
+          break
+        case 'procurement-request':
+          title = `Procurement escalation: ${routeLabel} · ${containerLabel}`
+          actionKind = 'check-inttra-rates'
+          actionLabel = 'Check Rates'
+          break
+        case 'quotation-prep':
+          title = `Prepare quotation for ${inq.customer_name} · ${containerLabel}`
+          actionKind = 'prepare-quotation'
+          actionLabel = 'Prepare Quotation'
+          break
+        case 'quotation-sent': {
+          // If this inquiry already appears in sentQuotations, skip — the
+          // sentQuotations loop below builds a richer "customer-response" item.
+          const alreadySent = sentQuotations.some(sq => sq.inq_id === inq.inq_id)
+          if (alreadySent) continue
+          title = `Send quotation to ${inq.customer_name}`
+          actionKind = 'send-to-customer'
+          actionLabel = 'Send to Customer'
+          break
         }
-
-        // Attach saved rate request data for quotation-prep and quotation-sent work items
-        const rateRequest = (inq.workflow_stage === 'quotation-prep' || inq.workflow_stage === 'quotation-sent') && inq.inq_id
-          ? completedRateRequests.find(rr => rr.inq_id === inq.inq_id)
-          : undefined
-
-        // Only show quotation-prep items that have a completed rate request
-        // (the backend's completed-for-quoting endpoint already filters by emp_id)
-        if (inq.workflow_stage === 'quotation-prep' && !rateRequest) continue
-
-        pending.push({
-          type: 'inquiry',
-          refId: inq.id,
-          customerName: inq.customer_name,
-          title,
-          subtitle: `${inq.request} · ${routeLabel} · ${containerLabel} · ${inq.delivery_type === 'door-to-door' ? 'Door-to-Door' : 'Port-to-Port'}`,
-          urgentFlag: isSpotInquiry(inq.inquiry_text ?? ''),
-          createdAt: inq.created_at,
-          previousContext: findContext(inq.id),
-          actionLabel,
-          actionKind,
-          sourceData: { inquiry: inq, nextStage: resolvedNextStage.id, container: cont, containerIdx: ci, customer: cust, rateRequest },
-          kycIncomplete: inq.kyc_completed === false,
-          rfqRef: inq.rfq_ref,
-        })
+        case 'customer-response':
+          continue // customer-response items are built from GET /quotations/sent below
+        case 'booking-request':
+          continue // booking-request items are built from GET /quotations/accepted below
+        default:
+          title = `${stage.label} — ${inq.customer_name}`
       }
+
+      // Attach saved rate request data for quotation-prep and quotation-sent work items
+      const rateRequest = (inq.workflow_stage === 'quotation-prep' || inq.workflow_stage === 'quotation-sent') && inq.inq_id
+        ? completedRateRequests.find(rr => rr.inq_id === inq.inq_id)
+        : undefined
+
+      // Only show quotation-prep items that have a completed rate request
+      // (the backend's completed-for-quoting endpoint already filters by emp_id)
+      if (inq.workflow_stage === 'quotation-prep' && !rateRequest) continue
+
+      pending.push({
+        type: 'inquiry',
+        refId: inq.id,
+        customerName: inq.customer_name,
+        title,
+        subtitle: `${inq.request ?? ''} · ${routeLabel} · ${containerLabel} · ${inq.delivery_type === 'door-to-door' ? 'Door-to-Door' : 'Port-to-Port'}`,
+        urgentFlag: isSpotInquiry(inq.inquiry_text ?? ''),
+        createdAt: inq.created_at,
+        previousContext: findContext(inq.id),
+        actionLabel,
+        actionKind,
+        sourceData: { inquiry: inq, nextStage: resolvedNextStage.id, container, containerIdx: 0, customer: cust, rateRequest },
+        kycIncomplete: inq.kyc_completed === false,
+        rfqRef: inq.rfq_ref,
+      })
     }
 
     // --- From Sent Quotations (customer-response items) ---
@@ -608,7 +579,7 @@ export default function Workspace({
       const displayId = matchInq?.id ?? `INQ-${first.inq_id}`
       const customerName = first.client_name
       const routeLabel = `${first.origin} → ${first.destination}`
-      const containerLabel = `${first.qty}x ${first.container_type}`
+      const containerLabel = (matchInq && quotationContainerLabel(matchInq)) || `${first.qty}x ${first.container_type}`
 
       // Build quotation options array from flat sent-quotation rows
       const sentOptions = rows
@@ -664,7 +635,7 @@ export default function Workspace({
         seenAcceptedInqIds.add(aq.inq_id)
         const matchInq = inquiries.find(i => i.inq_id === aq.inq_id)
         const displayId = matchInq?.id ?? `INQ-${aq.inq_id}`
-        const containerLabel = `${aq.qty}x ${aq.container_type}`
+        const containerLabel = (matchInq && quotationContainerLabel(matchInq)) || `${aq.qty}x ${aq.container_type}`
         const routeLabel = `${aq.origin} → ${aq.destination}`
 
         pending.push({
@@ -1189,7 +1160,9 @@ export default function Workspace({
 
   const effectiveStep = useMemo(() => {
     if (activeStep && roleSteps.some(s => s.key === activeStep)) return activeStep
-    const firstWithItems = roleSteps.find(s => (stepCounts[s.key] ?? 0) > 0)
+    const firstWithItems = roleSteps.find(s =>
+      s.key !== 'cs-kyc' && s.key !== 'sales-kyc' && (stepCounts[s.key] ?? 0) > 0,
+    )
     return firstWithItems?.key ?? roleSteps[0]?.key ?? null
   }, [activeStep, roleSteps, stepCounts])
 

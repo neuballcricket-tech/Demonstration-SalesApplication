@@ -27,7 +27,7 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, a
   const [niCustomer, setNiCustomer] = useState('')
   const [niOrigin, setNiOrigin] = useState('')
   const [niChannel, setNiChannel] = useState<'WhatsApp' | 'Email' | 'Phone' | 'WeChat'>('Email')
-  const [niSbu, setNiSbu] = useState<SBU>('Ocean Imports')
+  const [niSbu, setNiSbu] = useState<SBU>('Ocean Exports')
   const [niDelivery, setNiDelivery] = useState<DeliveryType>('port-to-port')
   const [niPriority, setNiPriority] = useState<InquiryPriority>('Medium')
   const [niIncoterm, setNiIncoterm] = useState('')
@@ -41,6 +41,11 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, a
 
   // Multi-container state
   const [containers, setContainers] = useState<ContainerLine[]>([emptyContainerLine()])
+  const originCode = niOrigin.trim().toUpperCase()
+  const hasMatchingDestination = originCode !== '' && containers.some(
+    container => container.destination.trim().toUpperCase() === originCode,
+  )
+  const canSave = !!niCustomer.trim() && !hasMatchingDestination
 
   const formatLinerLabel = (name: string) => {
     const l = linerList.find(x => x.name === name)
@@ -68,7 +73,7 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, a
 
   const resetForm = () => {
     setNiCustomer(''); setNiOrigin('')
-    setNiChannel('Email'); setNiSbu('Ocean Imports'); setNiDelivery('port-to-port')
+    setNiChannel('Email'); setNiSbu('Ocean Exports'); setNiDelivery('port-to-port')
     setNiPriority('Medium'); setNiIncoterm(''); setNiCargoReadyDate(''); setNiPreferredRate('')
     setNiPreferredLiners([])
     setNiRemark('')
@@ -92,7 +97,7 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, a
 
   const handleSave = () => {
     const customerName = niCustomer.trim()
-    if (!customerName) return
+    if (!canSave) return
     const firstContainer = containers[0]
     const autoRequest = [
       firstContainer ? `${firstContainer.quantity}x ${firstContainer.containerType}` : '',
@@ -134,8 +139,6 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, a
     onFlash(`Inquiry created for ${created.customer_name}`)
     resetForm()
   }
-
-  const canSave = !!niCustomer.trim()
 
   // Style-guide tokens
   const labelCell: React.CSSProperties = { padding: '8px 12px', background: 'var(--bg-card)', borderRight: '1px solid var(--border)', fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center' }
@@ -361,6 +364,11 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, a
                 <div style={labelCell}>Destination <span style={{ color: '#dc2626', marginLeft: 2 }}>*</span></div>
                 <div style={valCellBR}>
                   <PortCombobox value={c.destination} onChange={dest => updateContainer(idx, { destination: dest })} placeholder="e.g. Hamburg/Germany" />
+                  {originCode !== '' && c.destination.trim().toUpperCase() === originCode && (
+                    <div role="alert" style={{ color: '#dc2626', fontSize: 11 }}>
+                      Destination must differ from origin.
+                    </div>
+                  )}
                 </div>
                 <div style={labelCellNarrow}>Container <span style={{ color: '#dc2626', marginLeft: 2 }}>*</span></div>
                 <div style={valCell}>

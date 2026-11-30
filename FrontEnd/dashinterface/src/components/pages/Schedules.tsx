@@ -860,7 +860,7 @@ function ScheduleSearchTable({ data, linerList, onFlash }: { data: OceanSchedule
 }
 
 // ---------------------------------------------------------------------------
-// Main Schedules page — tabbed: Schedule Rates | Search Schedules
+// Main Schedules page — tabbed: Schedules | Search Schedules
 // ---------------------------------------------------------------------------
 
 interface SchedulesProps {
@@ -1001,7 +1001,7 @@ export default function Schedules({ onFlash, linerList }: SchedulesProps) {
       {/* Tab bar */}
       <div style={{ display: 'flex', gap: 0, borderBottom: '2px solid var(--border)', marginBottom: 16 }}>
         <button onClick={() => setActiveTab('rates')} style={tabStyle(activeTab === 'rates')}>
-          Schedule Rates
+          Schedules
         </button>
         <button onClick={() => setActiveTab('search')} style={tabStyle(activeTab === 'search')}>
           Search Schedules
@@ -1009,7 +1009,7 @@ export default function Schedules({ onFlash, linerList }: SchedulesProps) {
       </div>
 
       {/* ================================================================
-          TAB 1 — Schedule Rates
+          TAB 1 — Schedules
           ================================================================ */}
       <div style={{ display: activeTab === 'rates' ? 'block' : 'none' }}>
         {/* Search form */}

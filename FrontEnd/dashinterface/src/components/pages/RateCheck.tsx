@@ -1328,7 +1328,7 @@ export default function RateCheck({
     onAdvanceWorkflow(inquiry.id, 'quotation-prep')
 
     const notesParts = [`Customer: ${inquiry.customer_name} (${custData?.tier ?? 'N/A'})`, `Route: ${inquiry.origin} → ${dest}`]
-    if (selectedAggregateRateIds.size) notesParts.push(`Schedule Rates: ${selectedAggregateRateIds.size} selected`)
+    if (selectedAggregateRateIds.size) notesParts.push(`Schedules: ${selectedAggregateRateIds.size} selected`)
     if (manualSummary) notesParts.push(`Manual Rates: ${manualSummary}`)
 
     onLogActivity({
@@ -1547,7 +1547,7 @@ export default function RateCheck({
           {/* Schedule-matched rates section */}
           {aggregateBriefItems.length > 0 && <>
             <div className="ws-doc-divider" />
-            <div className="ws-doc-section">Schedule Rates ({aggregateBriefItems.length})</div>
+            <div className="ws-doc-section">Schedules ({aggregateBriefItems.length})</div>
             {aggregateBriefItems.map(item => (
               <div key={`${item.rateType}:${item.rate.rate_id}`} style={{ padding: '6px 0', borderBottom: '1px dashed var(--border)' }}>
                 <div style={{ fontWeight: 700, fontSize: 12 }}>
