@@ -69,7 +69,8 @@ Use of colour:
 - Controls are 32px high. `sm` (28px) is for dense table rows and chips, `lg` (40px) only for Login.
 - All controls in one row have the same height and the same top. Use `items-end` when one of them has no label.
 - A card is `rounded-card border border-line-soft bg-surface p-4`. A field label is 11px, 600, uppercase (`labelClass` in `ui/controlStyles.ts`, which `Field` applies).
-- A `DatePicker` needs 141px. A filter row that gets narrower than that must go to fewer columns: `grid grid-cols-3 gap-3 xl:grid-cols-6`.
+- A `DatePicker` needs 141px, or 177px next to a clear button. A filter row goes to fewer columns before its date column gets narrower than that: `grid-cols-3 xl:grid-cols-6` without a clear button (`InquiryList.tsx`), `grid-cols-3 min-[1440px]:grid-cols-6` with one (`BookingList.tsx`).
+- A header and its rows that are separate grids need tracks that ignore their content: `minmax(0,1fr)` or a fixed width, not a bare `1fr`. Otherwise the labels drift from the controls.
 - Put a wide table in `overflow-x-auto`.
 - Check every change in the browser at 1440 and 1024 wide: nothing cut off, overlapping or outside its card.
 
@@ -106,7 +107,7 @@ const CARD = 'rounded-card border border-line-soft bg-surface'
 
 ## Icons and accessibility
 
-- Icons are from lucide-react only: 14px in buttons, 16px in icon-only controls, 18px in page headings, 12px in dense rows, `aria-hidden="true"` next to text. One icon per meaning.
+- Icons are from lucide-react only: 14px in buttons, icon-only ones included, 18px in page headings, 12px in dense rows, `aria-hidden="true"` next to text. One icon per meaning.
 - Anything clickable is a `<button>`. A table row may have a mouse shortcut (`is-clickable`) if a button in the row does the same.
 - A toggle has `aria-pressed`, a group of toggles `role="group"` and a label.
 - Every control has a name: `Field`, or `aria-label` in table rows.
