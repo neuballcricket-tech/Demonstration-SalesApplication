@@ -2,6 +2,7 @@ import js from '@eslint/js'
 import globals from 'globals'
 import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
+import betterTailwindcss from 'eslint-plugin-better-tailwindcss'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
@@ -70,5 +71,23 @@ export default defineConfig([
         patterns: [{ group: ['tailwind-variants', 'tailwind-variants/*'], message: 'Use the project `tv` from src/lib/cn (it knows the theme tokens).' }],
       }],
     },
+  },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/**/*.test.{ts,tsx}'], // tests pass made-up class names
+    plugins: { 'better-tailwindcss': betterTailwindcss },
+    settings: { 'better-tailwindcss': { entryPoint: 'src/styles/app.css', detectComponentClasses: true } },
+    rules: {
+      'better-tailwindcss/no-conflicting-classes': 'error',
+      // ui-*: unstyled hook classes on the shared components
+      'better-tailwindcss/no-unknown-classes': ['error', { ignore: ['^ui-'] }],
+      'better-tailwindcss/no-duplicate-classes': 'error',
+      'better-tailwindcss/enforce-consistent-class-order': 'warn',
+    },
+  },
+  {
+    // Unused component that still has its legacy class names
+    files: ['src/components/shared/WorkflowStepper.tsx'],
+    rules: { 'better-tailwindcss/no-unknown-classes': 'off' },
   },
 ])
