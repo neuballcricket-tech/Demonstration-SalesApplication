@@ -21,6 +21,8 @@ import { apiGetLiners } from '../../api'
 import { useRole } from '../../RoleContext'
 import { useWebSocket } from '../../useWebSocket'
 import { COLOR } from '../ui/tokens'
+import { Button, Textarea } from '../ui'
+import { cn } from '../../lib/cn'
 
 /* ------------------------------------------------------------------ */
 /*  Quick-command definitions                                          */
@@ -101,6 +103,7 @@ export default function ChatAssistant({
   }])
   const [draft, setDraft] = useState('')
   const scrollRef = useRef<HTMLDivElement | null>(null)
+  const composerRef = useRef<HTMLTextAreaElement | null>(null)
   const { connected: aiConnected, waiting: aiWaiting, sendMessage: aiSend } = useWebSocket()
 
   // Active quick-command form
@@ -664,40 +667,38 @@ export default function ChatAssistant({
   }
 
   return (
-    <>
-    <div className="ca-wrap">
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 24px 12px', borderBottom: '1px solid var(--border)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Sparkles size={18} style={{ color: COLOR.primary }} />
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex items-center justify-between border-0 border-b border-line-soft px-6 pt-4 pb-3">
+        <div className="flex items-center gap-2">
+          <Sparkles size={18} aria-hidden="true" className="text-primary" />
           <div>
-            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--text)' }}>Command Center</h2>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+            <h2 className="m-0 text-title font-bold text-fg">Command Center</h2>
+            <div className="mt-0.5 text-label text-fg-muted">
               AI-powered assistant - ask questions, look up data, create records, and manage your sales workflow.
             </div>
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }} title={aiConnected ? 'AI assistant connected' : 'AI assistant offline'}>
-            {aiConnected
-              ? <Wifi size={13} style={{ color: '#16a34a' }} />
-              : <WifiOff size={13} style={{ color: '#94a3b8' }} />}
-            <span style={{ fontSize: 11, color: aiConnected ? '#16a34a' : '#94a3b8' }}>
-              {aiWaiting ? 'AI thinking...' : aiConnected ? 'AI online' : 'AI offline'}
-            </span>
+        <div className="flex items-center gap-3">
+          <div
+            className={cn('flex items-center gap-1 text-label', aiConnected ? 'text-success' : 'text-fg-muted')}
+            title={aiConnected ? 'AI assistant connected' : 'AI assistant offline'}
+          >
+            {aiConnected ? <Wifi size={13} aria-hidden="true" /> : <WifiOff size={13} aria-hidden="true" />}
+            <span>{aiWaiting ? 'AI thinking...' : aiConnected ? 'AI online' : 'AI offline'}</span>
           </div>
           <span
-            className="db-topbar-role-pill"
-            style={{ background: roleColor + '12', color: roleColor, border: `1px solid ${roleColor}30` }}
+            className="inline-flex items-center rounded-full border px-2.5 py-0.5 text-label font-bold uppercase tracking-label"
+            style={{ background: roleColor + '12', color: roleColor, borderColor: roleColor + '30' }}
           >
             {activeEmployee.name} - {ROLE_LABELS[activeRole]}
           </span>
         </div>
       </div>
 
-      <div className="ca-layout">
+      <div className="flex min-h-0 flex-1 gap-4">
         {/* ---- Chat column ---- */}
-        <div className="ca-shell">
-          <div ref={scrollRef} className="ca-scroll">
+        <div className="relative flex min-h-[480px] flex-1 flex-col overflow-hidden rounded-card border border-line-soft bg-surface">
+          <div ref={scrollRef} className="flex flex-1 flex-col gap-4 overflow-y-auto px-6 py-5">
             {messages.map(m => (
               <ChatBubble key={m.id} message={m} />
             ))}
@@ -706,58 +707,66 @@ export default function ChatAssistant({
           {/* Active form overlay above the input */}
           {renderForm()}
 
-          <div className="ca-input-row">
-            <textarea
+          <div className="flex items-end gap-3 border-0 border-t border-line-soft bg-canvas px-4 py-3.5">
+            <Textarea
+              ref={composerRef}
+              aria-label="Message"
               value={draft}
               onChange={e => setDraft(e.target.value)}
               onKeyDown={onKeyDown}
               placeholder="Ask a question or give an instruction - or use a quick command on the right. Enter to send."
               rows={2}
-              className="ca-textarea"
+              className="max-h-40 min-h-8 flex-1 resize-none leading-normal"
             />
-            <button
-              className="db-btn primary ca-send-btn"
-              onClick={() => send()}
+            <Button
+              variant="primary"
+              className="px-4"
+              icon={<Send size={12} aria-hidden="true" />}
+              onClick={() => { send(); composerRef.current?.focus() }}
               disabled={!draft.trim() || aiWaiting}
-              style={{ opacity: draft.trim() && !aiWaiting ? 1 : 0.5, cursor: draft.trim() && !aiWaiting ? 'pointer' : 'not-allowed' }}
             >
-              <Send size={12} /> {aiWaiting ? 'Waiting...' : 'Send'}
-            </button>
+              {aiWaiting ? 'Waiting...' : 'Send'}
+            </Button>
           </div>
         </div>
 
         {/* ---- Quick Commands sidebar ---- */}
-        <div className="qc-sidebar">
-          <div className="qc-sidebar-header">
-            <ChevronRight size={13} />
+        <div className="flex w-[210px] shrink-0 flex-col overflow-hidden rounded-card border border-line-soft bg-surface max-[1080px]:hidden">
+          <div className="flex items-center gap-1.5 border-0 border-b border-line-soft px-3.5 py-3 text-label font-bold uppercase tracking-label text-fg-label">
+            <ChevronRight size={13} aria-hidden="true" />
             <span>Quick Commands</span>
           </div>
-          <div className="qc-sidebar-list">
+          <div className="flex flex-1 flex-col gap-1 overflow-y-auto p-2">
             {QUICK_COMMANDS.map(cmd => {
               const allowed = allowedCommands.includes(cmd.id)
+              const active = activeCmd === cmd.id
               return (
                 <button
                   key={cmd.id}
-                  className={`qc-cmd-btn${activeCmd === cmd.id ? ' active' : ''}${!allowed ? ' restricted' : ''}`}
+                  type="button"
+                  className={cn(
+                    'group flex w-full items-center gap-2 rounded-card border border-transparent bg-transparent px-2.5 py-2 text-left font-sans text-control transition-colors',
+                    allowed && 'hover:border-line-soft hover:bg-surface-hover',
+                    active && 'border-primary bg-primary-subtle hover:border-primary hover:bg-primary-subtle',
+                    !allowed && 'opacity-35',
+                  )}
                   onClick={() => allowed && openCommand(cmd.id)}
                   title={allowed ? cmd.description : `Restricted - requires different role`}
                   disabled={!allowed}
-                  style={{ opacity: allowed ? 1 : 0.35 }}
                 >
-                  <span className="qc-cmd-icon" style={{ color: cmd.color }}>{cmd.icon}</span>
-                  <span className="qc-cmd-label">{cmd.label}</span>
-                  {!allowed && <Lock size={9} style={{ marginLeft: 'auto', opacity: 0.6 }} />}
+                  <span className="flex size-5.5 shrink-0 items-center justify-center" style={{ color: cmd.color }} aria-hidden="true">{cmd.icon}</span>
+                  <span className={cn('font-mono font-semibold', active ? 'text-primary' : 'text-fg-label group-hover:text-fg')}>{cmd.label}</span>
+                  {!allowed && <Lock size={9} aria-hidden="true" className="ml-auto opacity-60" />}
                 </button>
               )
             })}
           </div>
-          <div className="qc-sidebar-hint">
+          <div className="border-0 border-t border-line-soft px-3.5 py-2.5 text-label leading-normal text-fg-muted">
             Click a command to open a structured form. The AI will process your input.
           </div>
         </div>
       </div>
     </div>
-    </>
   )
 }
 
@@ -775,21 +784,40 @@ function FormField({ label, required, children }: { label: string; required?: bo
   )
 }
 
+// Display only: messages (and the state they are stored in) keep their original punctuation.
+const displayText = (text: string) => text.replace(/\u2014/g, '-')
+
 function ChatBubble({ message }: { message: ChatMessage }) {
   const isUser = message.role === 'user'
-  const variantClass = message.variant ? ` ${message.variant}` : ''
   return (
-    <div className={`ca-row ${isUser ? 'me' : 'bot'}`}>
-      <div className={`ca-avatar ${isUser ? 'me' : 'bot'}`}>
+    <div className={cn('flex max-w-full items-start gap-3', isUser && 'justify-end')}>
+      <div
+        aria-hidden="true"
+        className={cn(
+          'flex size-8 shrink-0 items-center justify-center rounded-full border',
+          isUser ? 'order-2 border-transparent bg-primary text-white' : 'border-info-line bg-primary-subtle text-primary',
+        )}
+      >
         {isUser ? <UserIcon size={13} /> : <Sparkles size={13} />}
       </div>
-      <div className="ca-bubble-col">
-        <div className="ca-bubble-meta">
-          <span className="ca-bubble-name">{isUser ? 'You' : 'AI Assistant'}</span>
-          <span className="ca-bubble-ts">{message.ts}</span>
+      <div className={cn('flex max-w-[min(680px,78%)] flex-col gap-1', isUser && 'items-end')}>
+        <div className="flex items-center gap-2 text-label text-fg-muted">
+          <span className="font-bold text-fg-label">{isUser ? 'You' : 'AI Assistant'}</span>
+          <span>{message.ts}</span>
         </div>
-        <div className={`ca-bubble ${isUser ? 'me' : 'bot'}${variantClass}`}>
-          <div style={{ whiteSpace: 'pre-wrap' }}>{message.content}</div>
+        <div
+          className={cn(
+            'whitespace-pre-wrap rounded-card border px-3.5 py-2.5 text-control leading-relaxed',
+            isUser
+              ? 'border-transparent bg-primary text-white'
+              : message.variant === 'danger'
+                ? 'border-danger-line bg-danger-bg text-fg'
+                : message.variant === 'warning'
+                  ? 'border-warning-line bg-warning-bg text-fg'
+                  : 'border-line-soft bg-canvas text-fg',
+          )}
+        >
+          {displayText(message.content)}
         </div>
       </div>
     </div>
