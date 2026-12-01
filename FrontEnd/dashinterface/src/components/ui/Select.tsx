@@ -24,6 +24,7 @@ export interface SelectProps {
   /**
    * Include an option with `value: ''` (e.g. "All" or "- None -") to let users pick the empty value again.
    * Without one, `''` shows the `placeholder` and cannot be re-selected.
+   * A repeated value is listed once, with its first option (across groups).
    */
   options: Array<Option | OptionGroup>
   placeholder?: string
@@ -49,6 +50,22 @@ const EMPTY_KEY = '__ui-select-empty__'
 const toKey = (value: string) => (value === '' ? EMPTY_KEY : value)
 
 const isGroup = (o: Option | OptionGroup): o is OptionGroup => 'options' in o
+
+/** Keeps the first option of each value, as React Aria needs unique item keys. A group left with no option is dropped. */
+function dropRepeated(options: Array<Option | OptionGroup>) {
+  const seen = new Set<string>()
+  const isFirst = (o: Option) => !seen.has(o.value) && seen.add(o.value)
+  const out: Array<Option | OptionGroup> = []
+  for (const o of options) {
+    if (!isGroup(o)) {
+      if (isFirst(o)) out.push(o)
+      continue
+    }
+    const kept = o.options.filter(isFirst)
+    if (kept.length > 0) out.push({ ...o, options: kept })
+  }
+  return out
+}
 
 const itemClass =
   'flex items-center justify-between gap-2 rounded-option px-2 py-1.5 text-control text-fg focus:bg-primary-subtle disabled:text-fg-muted selected:font-semibold'
@@ -126,9 +143,9 @@ export function Select({
         className="w-(--trigger-width) rounded-card border border-line-popover bg-surface shadow-popover"
       >
         <ListBox className="max-h-70 overflow-auto p-1">
-          {options.map((o) =>
+          {dropRepeated(options).map((o, i) =>
             isGroup(o) ? (
-              <ListBoxSection key={o.label}>
+              <ListBoxSection key={`group-${i}`}>
                 <Header className="px-2 py-1 text-label font-semibold text-fg-muted">{o.label}</Header>
                 {o.options.map((x) => (
                   <Item key={x.value} option={x} />

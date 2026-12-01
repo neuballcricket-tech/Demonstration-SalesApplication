@@ -1,9 +1,9 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Field } from './Field'
-import { Select, type Option, type OptionGroup } from './Select'
+import { Select, type Option, type OptionGroup, type SelectProps } from './Select'
 
 const options: Option[] = [
   { value: 'air', label: 'Air Freight' },
@@ -194,5 +194,69 @@ describe('Select', () => {
   it('own label is uppercase and tracked', () => {
     render(<Select label="Service" value="" onChange={() => {}} options={options} />)
     expect(screen.getByText('Service')).toHaveClass('text-label', 'font-semibold', 'uppercase', 'tracking-label')
+  })
+
+  describe('repeated option values', () => {
+    const open = async (list: SelectProps['options'], value = '') => {
+      const user = userEvent.setup()
+      const onChange = vi.fn()
+      const view = render(<Select aria-label="S" value={value} onChange={onChange} options={list} placeholder="Pick…" />)
+      await user.click(screen.getByRole('button'))
+      return { user, onChange, ...view }
+    }
+    const labels = () => screen.getAllByRole('option').map((o) => o.textContent)
+    const consoleSpies = () => [vi.spyOn(console, 'error').mockImplementation(() => {}), vi.spyOn(console, 'warn').mockImplementation(() => {})]
+    const opt = (value: string, label = value): Option => ({ value, label })
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it('keeps the first of each, in order, without console noise', async () => {
+      const spies = consoleSpies()
+      const { user, onChange } = await open(['Asia', 'Europe', 'Africa', 'Asia', 'America', 'Europe'].map((v, i) => opt(v, `${v} ${i}`)))
+      expect(labels()).toEqual(['Asia 0', 'Europe 1', 'Africa 2', 'America 4'])
+      await user.click(screen.getByRole('option', { name: 'America 4' }))
+      expect(onChange).toHaveBeenCalledTimes(1)
+      expect(onChange).toHaveBeenCalledWith('America')
+      for (const spy of spies) expect(spy).not.toHaveBeenCalled()
+    })
+
+    it('shows the first label of a repeated selected value', async () => {
+      render(<Select aria-label="S" value="a" onChange={() => {}} options={[opt('a', 'First'), opt('a', 'Second')]} />)
+      expect(screen.getByRole('button')).toHaveTextContent('First')
+    })
+
+    it("keeps the first option with value ''", async () => {
+      await open([opt('', 'All'), opt('a', 'A'), opt('', 'None')])
+      expect(labels()).toEqual(['All', 'A'])
+    })
+
+    it('keeps the first across groups, drops a group left with nothing, and allows repeated group labels', async () => {
+      const spies = consoleSpies()
+      await open([
+        { label: 'Sea', options: [opt('fcl', 'FCL'), opt('lcl', 'LCL'), opt('fcl', 'FCL again')] },
+        opt('lcl', 'LCL alone'),
+        { label: 'Repeats', options: [opt('lcl', 'LCL again')] },
+        { label: 'Sea', options: [opt('fcl', 'FCL third'), opt('roro', 'RoRo')] },
+      ])
+      expect(labels()).toEqual(['FCL', 'LCL', 'RoRo'])
+      expect(screen.queryByText('Repeats')).not.toBeInTheDocument()
+      expect(screen.getAllByText('Sea')).toHaveLength(2)
+      for (const spy of spies) expect(spy).not.toHaveBeenCalled()
+    })
+
+    it('follows an option list that changes while open', async () => {
+      const spies = consoleSpies()
+      const { rerender } = await open([opt('a'), opt('b'), opt('a')])
+      const show = (list: SelectProps['options']) =>
+        rerender(<Select aria-label="S" value="" onChange={() => {}} options={list} placeholder="Pick…" />)
+      expect(labels()).toEqual(['a', 'b'])
+      show([opt('c'), opt('b'), opt('c'), opt('a'), opt('b')])
+      expect(labels()).toEqual(['c', 'b', 'a'])
+      show([{ label: 'G1', options: [opt('a')] }, { label: 'G2', options: [opt('a'), opt('d')] }])
+      expect(labels()).toEqual(['a', 'd'])
+      for (const spy of spies) expect(spy).not.toHaveBeenCalled()
+    })
   })
 })

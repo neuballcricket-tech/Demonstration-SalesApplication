@@ -12,6 +12,7 @@ import {
 } from 'react-aria-components'
 import { cn } from '../../lib/cn'
 import { control, controlModifier, labelClass } from './controlStyles'
+import { uniqueItems } from './uniqueItems'
 
 export type ComboBoxItem = { value: string; label?: string; description?: string }
 
@@ -20,6 +21,7 @@ export interface ComboBoxProps {
   value: string
   /** Called with the text on every keystroke, and with `item.value` when an item is picked. */
   onChange: (value: string) => void
+  /** A repeated value is listed once, with its first item. */
   items: ComboBoxItem[]
   /** Keep free text that matches no item. Defaults to true, like a datalist. */
   allowsCustomValue?: boolean
@@ -83,7 +85,7 @@ export function ComboBox({
   // Trimmed, so surrounding spaces don't change what matches.
   const needle = value.trim().toLowerCase()
   // Like a datalist, the typed text matches the value as well as the label and description.
-  const visible = items.filter((item) =>
+  const visible = uniqueItems(items).filter((item) =>
     filter
       ? filter(item, value)
       : `${item.value} ${item.label ?? ''} ${item.description ?? ''}`.toLowerCase().includes(needle),

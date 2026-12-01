@@ -346,7 +346,8 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
   // Options for the shared controls
   const linerOptions: Option[] = linerList.map(l => ({ value: String(l.lin_id), label: `${linerDisplay(l)}${l.is_on_inttra ? ' (INTTRA)' : ''}${l.has_portal ? ' (Portal)' : ''}` }))
   const bulkLinerOptions = linerOptions.filter((_, i) => ['ONE', 'PIL', 'LAEC', 'Standardized'].includes(linerList[i].name))
-  const tradeLaneOptions: Option[] = tradeLaneList.map(t => ({ value: String(t.trln_id), label: t.trln_name }))
+  // A lane without an id cannot be saved, so it is not offered
+  const tradeLaneOptions: Option[] = tradeLaneList.filter(t => t.trln_id != null).map(t => ({ value: String(t.trln_id), label: t.trln_name }))
   const salesOptions: Option[] = dbEmployeeList.map(e => ({ value: String(e.emp_id), label: `${e.name}${e.desig ? ` (${e.desig})` : ''}` }))
   // Optional salesperson: the empty choice stays selectable
   const optionalSalesOptions: Option[] = [{ value: '', label: '- Select salesperson -' }, ...salesOptions]

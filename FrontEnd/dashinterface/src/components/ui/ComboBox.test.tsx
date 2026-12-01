@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ComboBox } from './ComboBox'
 import { Field } from './Field'
 
@@ -354,5 +354,48 @@ describe('ComboBox', () => {
   it('marks invalid with isInvalid', () => {
     render(<ComboBox aria-label="Port" isInvalid items={items} value="" onChange={() => {}} />)
     expect(screen.getByRole('combobox')).toBeInvalid()
+  })
+
+  describe('repeated item values', () => {
+    const repeated = [
+      { value: 'CMB', label: 'Colombo' },
+      { value: 'HAM', label: 'Hamburg' },
+      { value: 'CMB', label: 'Colombo again' },
+      { value: 'HAM', label: 'Hamburg again' },
+      { value: 'SIN', label: 'Singapore' },
+    ]
+    const labels = () => screen.getAllByRole('option').map((o) => o.textContent)
+    const consoleSpies = () => [vi.spyOn(console, 'error').mockImplementation(() => {}), vi.spyOn(console, 'warn').mockImplementation(() => {})]
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it('keeps the first of each, in order, and still picks and filters', async () => {
+      const spies = consoleSpies()
+      const onChange = vi.fn()
+      const user = userEvent.setup()
+      render(<Harness items={repeated} menuTrigger="focus" onChange={onChange} />)
+      await user.click(screen.getByRole('combobox'))
+      expect(labels()).toEqual(['Colombo', 'Hamburg', 'Singapore'])
+      await user.type(screen.getByRole('combobox'), 'ham')
+      expect(labels()).toEqual(['Hamburg'])
+      onChange.mockClear()
+      await user.click(screen.getByRole('option', { name: 'Hamburg' }))
+      expect(onChange).toHaveBeenCalledTimes(1)
+      expect(onChange).toHaveBeenCalledWith('HAM')
+      for (const spy of spies) expect(spy).not.toHaveBeenCalled()
+    })
+
+    it('follows an item list that changes while open', async () => {
+      const spies = consoleSpies()
+      const user = userEvent.setup()
+      const { rerender } = render(<Harness items={repeated} menuTrigger="focus" />)
+      await user.click(screen.getByRole('combobox'))
+      expect(labels()).toEqual(['Colombo', 'Hamburg', 'Singapore'])
+      rerender(<Harness items={[{ value: 'SIN' }, { value: 'CMB' }, { value: 'SIN' }]} menuTrigger="focus" />)
+      expect(labels()).toEqual(['SIN', 'CMB'])
+      for (const spy of spies) expect(spy).not.toHaveBeenCalled()
+    })
   })
 })
