@@ -531,7 +531,7 @@ export default function RateList({ onFlash }: { onFlash: (msg: string) => void }
 
       {/* View modal */}
       {viewing && (
-        <Modal isOpen onClose={closeView} title={viewing.rate != null ? `$${viewing.rate.toLocaleString()}` : 'No rate'}>
+        <Modal isOpen onClose={closeView} isDismissable={!remarkSaving} title={viewing.rate != null ? `$${viewing.rate.toLocaleString()}` : 'No rate'}>
           <div className="flex items-center gap-2">
             <span className="font-mono text-label text-fg-muted">{viewing.id}</span>
             <TypePill type={viewing.source_type} />

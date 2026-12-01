@@ -144,6 +144,34 @@ describe('RateList dialogs', () => {
     expect(api.apiFetchAllRates).toHaveBeenCalledTimes(2)
   })
 
+  it('cannot be dismissed while a note is saving, so a late save cannot close another rate', async () => {
+    let settle!: { resolve: (v: { success: boolean }) => void; reject: (e: Error) => void }
+    api.apiUpdateRate.mockImplementation(() => new Promise((resolve, reject) => { settle = { resolve, reject } }))
+    const { user, onFlash } = renderList()
+    const row = await screen.findByRole('row', { name: /902/ })
+    await user.click(within(row).getByRole('button', { name: 'Add Note' }))
+    const note = await screen.findByRole('textbox', { name: 'Add Note' })
+    await user.type(note, 'Call first')
+    await user.click(screen.getByRole('button', { name: 'Save Note' }))
+
+    const dialog = screen.getByRole('dialog', { name: '$1,800' })
+    expect(within(dialog).queryByRole('button', { name: 'Close' })).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await user.click(document.body)
+    expect(screen.getByRole('dialog', { name: '$1,800' })).toBeInTheDocument()
+
+    // After a failure it stays open with its text and can be dismissed again
+    await act(async () => settle.reject(new Error('boom')))
+    expect(onFlash).toHaveBeenCalledWith('Failed to save remark')
+    expect(note).toHaveValue('Call first')
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Save Note' }))
+    await act(async () => settle.resolve({ success: true }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(api.apiUpdateRate.mock.calls).toEqual([['nac:902', { remark: 'Call first' }], ['nac:902', { remark: 'Call first' }]])
+  })
+
   it('sends the exact Spot payload, saves once on a double click and cannot be dismissed while saving', async () => {
     let resolve!: (v: { success: boolean }) => void
     api.apiUpdateRate.mockImplementation(() => new Promise(r => { resolve = r }))
