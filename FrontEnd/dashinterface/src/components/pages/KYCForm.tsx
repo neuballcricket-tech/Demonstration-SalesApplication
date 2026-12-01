@@ -10,12 +10,12 @@ import { cn } from '../../lib/cn'
 const CARD = 'rounded-card border border-line-soft bg-surface p-4'
 
 // Printable form
-const SECTION = 'border-0 border-b border-line-soft px-8 py-6'
-const SECTION_TITLE = 'm-0 mb-4 border-0 border-b border-line-soft pb-2.5 text-control font-bold tracking-label text-primary uppercase print:break-after-avoid'
-const FIELD_GRID = 'grid grid-cols-2 gap-x-5 gap-y-4 print:*:break-inside-avoid'
+const SECTION = 'border-0 border-b border-line-soft px-8 py-6 print:py-4'
+const SECTION_TITLE = 'm-0 mb-4 border-0 border-b border-line-soft pb-2.5 text-control font-bold tracking-label text-primary uppercase print:mb-3 print:break-after-avoid'
+const FIELD_GRID = 'grid grid-cols-2 gap-x-5 gap-y-4 print:gap-y-3 print:*:break-inside-avoid'
 const LABEL = 'mb-2 block text-label font-semibold tracking-label text-fg-label uppercase'
 const LINE = 'h-8 rounded-control border border-line bg-surface print:bg-transparent'
-const INSTRUCTIONS = 'border-0 border-b border-line-soft bg-warning-bg px-8 py-3.5 text-control leading-relaxed text-fg-label print:break-inside-avoid print:break-after-avoid'
+const INSTRUCTIONS = 'border-0 border-b border-line-soft bg-warning-bg px-8 py-3.5 text-control leading-relaxed text-fg-label print:break-inside-avoid print:break-after-avoid print:py-2'
 const OPTION_BOX = 'size-4 shrink-0 rounded-control border border-fg-muted'
 const OPTION_ITEM = 'flex items-center rounded-card border border-line-soft bg-canvas text-control text-fg-label print:break-inside-avoid print:bg-transparent'
 const REF_GRID = 'grid grid-cols-[36px_1fr_1fr_1fr] gap-3 px-3.5 py-2.5'
@@ -322,7 +322,7 @@ export default function KYCForm({ customers, onFlash }: KYCFormProps) {
         </div>
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-canvas px-8 py-4 text-label text-fg-muted print:break-before-avoid print:break-inside-avoid print:bg-transparent">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-canvas px-8 py-4 text-label text-fg-muted print:break-before-avoid print:break-inside-avoid print:bg-transparent print:py-2">
           <div>ABC Logistics (Pvt) Ltd - Confidential</div>
           <div>For internal use: Received by ____________ Date ____________ Verified by ____________</div>
         </div>
