@@ -1299,6 +1299,8 @@ export default function App() {
               // After rate-check, always go to Workspace.
               // For Sales/CS doing their own check, jump straight to the Prepare Quotation step.
               if (variant !== 'procurement') {
+                // Needs the Workspace file to be loaded already: the hint is cleared right after this switch. It always
+                // is, because Rate Check can only be opened from Workspace.
                 setWorkspaceInitialStep('sales-prep-quote')
               }
               navigateTo('workspace')
