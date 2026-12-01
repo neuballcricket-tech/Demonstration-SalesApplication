@@ -12,4 +12,5 @@ export { Select, type Option, type OptionGroup, type SelectProps } from './Selec
 export { EmptyState, ErrorState, LoadingState, type EmptyStateProps, type ErrorStateProps, type LoadingStateProps } from './States'
 export { TimeField, type TimeFieldProps } from './TimeField'
 export { Tooltip, type TooltipProps } from './Tooltip'
+export { uniqueItems } from './uniqueItems'
 export { todayISO } from '../../lib/date'

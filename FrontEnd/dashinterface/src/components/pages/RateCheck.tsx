@@ -11,7 +11,7 @@ import {
 import { useRole } from '../../RoleContext'
 import { apiFetchAllRates, apiGetPorts, apiGetLiners, apiGetTradeLanes, apiGetEmployeesDb, apiGetAuthEmployees, apiCreateVesselRate, apiCreateFakRate, apiCreateSpecialRate, apiCreateRateRequest, apiPatchRateRequestProc, apiAddRateRequestOption, apiGetIncomingRateRequests, apiGetAggregateScheduleRates, apiGetEnrichedScheduleRates, BACKEND_ACTOR_ID } from '../../api'
 import { COLOR } from '../ui/tokens'
-import { Badge, Button, Checkbox, ComboBox, DatePicker, EmptyState, Field, Input, LoadingState, NumberInput, Select, TimeField, Tooltip, type ComboBoxItem, type Option } from '../ui'
+import { Badge, Button, Checkbox, ComboBox, DatePicker, EmptyState, Field, Input, LoadingState, NumberInput, Select, TimeField, Tooltip, uniqueItems, type ComboBoxItem, type Option } from '../ui'
 import { labelClass } from '../ui/controlStyles'
 import { cn } from '../../lib/cn'
 
@@ -704,16 +704,6 @@ const CURRENCY_OPTIONS = toOptions(['USD', 'EUR', 'GBP', 'LKR', 'CNY'])
 const CONTAINER_TYPE_OPTIONS: Option[] = MR_VESSEL_CONTAINER_TYPES.map(c => ({ value: c, label: CONTAINER_TYPE_LABELS[c as keyof typeof CONTAINER_TYPE_LABELS] ?? c }))
 const SURCHARGE_ITEMS: ComboBoxItem[] = SURCHARGE_TYPES.map(value => ({ value }))
 const COMMODITY_ITEMS: ComboBoxItem[] = COMMODITY_TYPES.map(value => ({ value }))
-
-/** Drops empty and repeated values (ComboBox items are keyed by value). */
-const uniqueItems = (items: ComboBoxItem[]): ComboBoxItem[] => {
-  const seen = new Set<string>()
-  return items.filter(item => {
-    if (!item.value || seen.has(item.value)) return false
-    seen.add(item.value)
-    return true
-  })
-}
 
 function SectionTitle({ action, children }: { action?: ReactNode; children: ReactNode }) {
   return (

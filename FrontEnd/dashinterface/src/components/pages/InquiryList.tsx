@@ -10,8 +10,8 @@ import { apiGetLiners } from '../../api'
 import { useRole } from '../../RoleContext'
 import CustomerEditModal from '../shared/CustomerEditModal'
 import {
-  Badge, Button, ComboBox, DatePicker, EmptyState, Field, Input, Modal, NumberInput, Select, Textarea, Tooltip,
-  type BadgeProps, type ComboBoxItem, type Option,
+  Badge, Button, ComboBox, DatePicker, EmptyState, Field, Input, Modal, NumberInput, Select, Textarea, Tooltip, uniqueItems,
+  type BadgeProps, type Option,
 } from '../ui'
 import { cn } from '../../lib/cn'
 
@@ -88,15 +88,6 @@ const TH = 'border-0 border-b border-line px-2 py-2 text-left align-bottom text-
 const TD = 'px-2 py-3 align-middle'
 const TD_SMALL = 'px-2 py-3 align-middle text-label text-fg-label'
 const SECTION_HEAD = 'mb-2 text-label font-bold uppercase tracking-label text-fg-muted'
-
-const uniqueItems = (items: ComboBoxItem[]): ComboBoxItem[] => {
-  const seen = new Set<string>()
-  return items.filter(item => {
-    if (!item.value || seen.has(item.value)) return false
-    seen.add(item.value)
-    return true
-  })
-}
 
 /** Icon-only row action. A disabled button cannot be hovered or focused, so it keeps a native title instead of the Tooltip. */
 function IconAction({ label, icon, disabled, onClick, className }: { label: string; icon: ReactNode; disabled?: boolean; onClick: () => void; className?: string }) {

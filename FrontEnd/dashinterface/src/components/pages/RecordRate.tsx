@@ -7,19 +7,9 @@ import {
 } from '../../types'
 import { apiGetPorts, apiGetLiners, apiGetTradeLanes, apiGetEmployeesDb, apiGetClientsDb, apiCreateTariffRate, apiCreateContractedRate, apiCreateNacRate, apiPreviewBulkTariffRates, apiBulkCreateTariffRates, BACKEND_ACTOR_ID, type BulkTariffPreviewRow } from '../../api'
 import TagInput from '../shared/TagInput'
-import { Button, ComboBox, DatePicker, Field, FileButton, Input, NumberInput, Select, Tooltip, type ComboBoxItem, type Option } from '../ui'
+import { Button, ComboBox, DatePicker, Field, FileButton, Input, NumberInput, Select, Tooltip, uniqueItems, type Option } from '../ui'
 import { labelClass } from '../ui/controlStyles'
 import { cn } from '../../lib/cn'
-
-/** Drops empty and repeated values (ComboBox items are keyed by value). */
-const uniqueItems = (items: ComboBoxItem[]): ComboBoxItem[] => {
-  const seen = new Set<string>()
-  return items.filter(item => {
-    if (!item.value || seen.has(item.value)) return false
-    seen.add(item.value)
-    return true
-  })
-}
 
 const TARIFF_CONTAINER_OPTIONS: Option[] = ['20GP', '40GP', '40HC', '20 Reefer', '40 Reefer', '20 Flat Rack', '40 Flat Rack', '20 Open Tops', '40 Open Tops'].map(v => ({ value: v, label: v }))
 const CONTRACTED_CONTAINER_OPTIONS: Option[] = ['20GP', '40GP', '40HC'].map(v => ({ value: v, label: v }))

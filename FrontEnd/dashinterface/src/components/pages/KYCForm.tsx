@@ -3,7 +3,7 @@ import { FileCheck, Printer, Send, Loader2, ShieldCheck } from 'lucide-react'
 import type { Customer } from '../../types'
 import { useRole } from '../../RoleContext'
 import { apiSendKyc } from '../../api'
-import { Button, ComboBox, Field, Input, type ComboBoxItem } from '../ui'
+import { Button, ComboBox, Field, Input, uniqueItems } from '../ui'
 import { cn } from '../../lib/cn'
 
 // Screen-only controls: hidden when printing
@@ -20,15 +20,6 @@ const OPTION_BOX = 'size-4 shrink-0 rounded-control border border-fg-muted'
 const OPTION_ITEM = 'flex items-center rounded-card border border-line-soft bg-canvas text-control text-fg-label print:bg-transparent'
 const REF_GRID = 'grid grid-cols-[36px_1fr_1fr_1fr] gap-3 px-3.5 py-2.5'
 const SIG_LABEL = 'text-label font-semibold uppercase tracking-label text-fg-muted'
-
-const uniqueItems = (items: ComboBoxItem[]): ComboBoxItem[] => {
-  const seen = new Set<string>()
-  return items.filter(item => {
-    if (!item.value || seen.has(item.value)) return false
-    seen.add(item.value)
-    return true
-  })
-}
 
 interface KYCFormProps {
   customers: Customer[]

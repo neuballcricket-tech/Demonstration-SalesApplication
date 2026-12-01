@@ -7,7 +7,7 @@ import {
 } from '../../types'
 import { useRole } from '../../RoleContext'
 import {
-  Badge, Button, ComboBox, EmptyState, Field, Input, Modal, NumberInput, Select, Textarea, Tooltip,
+  Badge, Button, ComboBox, EmptyState, Field, Input, Modal, NumberInput, Select, Textarea, Tooltip, uniqueItems,
   type BadgeProps, type ComboBoxItem, type Option,
 } from '../ui'
 import { labelClass } from '../ui/controlStyles'
@@ -57,16 +57,6 @@ const TH = 'border-0 border-b border-line px-1.5 py-1.5 text-left text-label fon
 const TD = 'px-1.5 py-1.5 align-middle text-label'
 const BUILDER_TH = 'px-1 py-1.5 text-left text-label font-semibold uppercase tracking-label text-fg-label'
 const BUILDER_TD = 'px-1 py-1 align-middle'
-
-/** Unique, non-empty customer names for the ComboBox (item values are list keys). */
-const uniqueItems = (items: ComboBoxItem[]): ComboBoxItem[] => {
-  const seen = new Set<string>()
-  return items.filter(item => {
-    if (!item.value || seen.has(item.value)) return false
-    seen.add(item.value)
-    return true
-  })
-}
 
 /** Role-gated action: a locked action shows a lock icon and keeps its native title (a disabled button cannot show a Tooltip). */
 function GatedButton({ allowed, icon, title, variant = 'primary', onClick, children }: {

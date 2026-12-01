@@ -22,8 +22,8 @@ import { useRole } from '../../RoleContext'
 import { useWebSocket } from '../../useWebSocket'
 import { COLOR } from '../ui/tokens'
 import {
-  Button, Checkbox, ComboBox, DatePicker, Field, Input, NumberInput, Select, Textarea, Tooltip,
-  type ComboBoxItem, type FieldControlProps, type Option,
+  Button, Checkbox, ComboBox, DatePicker, Field, Input, NumberInput, Select, Textarea, Tooltip, uniqueItems,
+  type FieldControlProps, type Option,
 } from '../ui'
 import { cn } from '../../lib/cn'
 
@@ -79,15 +79,6 @@ const CREDIT_HOLD_ACTION_OPTIONS: Option[] = [{ value: 'add', label: 'Put on Cre
 
 // Two fields side by side
 const ROW = 'grid grid-cols-2 gap-x-4 gap-y-3'
-
-const uniqueItems = (items: ComboBoxItem[]): ComboBoxItem[] => {
-  const seen = new Set<string>()
-  return items.filter(item => {
-    if (!item.value || seen.has(item.value)) return false
-    seen.add(item.value)
-    return true
-  })
-}
 
 /* ------------------------------------------------------------------ */
 /*  Form state types                                                   */
