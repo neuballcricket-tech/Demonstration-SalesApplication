@@ -237,7 +237,7 @@ function countPivotRates(pivot: SelectablePivotResult): number {
 // ---------------------------------------------------------------------------
 
 // Header and body cell classes for the pivot table (dense 11px data grid)
-const PIVOT_TH = 'whitespace-nowrap border-l border-white/20 px-1 py-1.5 text-center text-label font-bold tracking-label text-white'
+const PIVOT_TH = 'border-l border-white/20 px-1 py-1.5 text-center text-label font-bold tracking-label whitespace-nowrap text-white'
 const PIVOT_TD = 'border-b border-l border-line-soft px-1 py-1.5 align-middle text-label text-fg'
 
 export function SelectablePivotRateTable({ pivot, selectedIds, selectedScheduleIds, onToggleGroup, onToggleSchedule, onAttachManualRate, emptyMessage }: {
@@ -545,7 +545,7 @@ export function SelectablePivotRateTable({ pivot, selectedIds, selectedScheduleI
 // ---- Rate brief document pieces ----
 
 const BRIEF_DIVIDER = 'my-2 border-t border-line'
-const BRIEF_SECTION = 'mb-1 text-label font-bold uppercase tracking-label text-fg-muted'
+const BRIEF_SECTION = 'mb-1 text-label font-bold tracking-label text-fg-muted uppercase'
 const BRIEF_ITEM = 'border-0 border-b border-dashed border-line py-1.5'
 const BRIEF_META = 'mt-px text-label text-fg-muted'
 
@@ -695,7 +695,7 @@ function RateSectionDivider({ title, selectedCount }: { title: string; selectedC
 const SELECTED_TOGGLE = 'border-primary bg-primary text-white hover:bg-primary-hover'
 const READ_ONLY = 'bg-canvas text-fg-muted'
 const CONTAINER_GRID = 'grid grid-cols-[1.1fr_0.7fr_0.9fr_0.9fr_0.8fr_32px] gap-2'
-const SIDEBAR_HEAD = 'mb-1.5 text-label font-bold uppercase tracking-label text-fg-muted'
+const SIDEBAR_HEAD = 'mb-1.5 text-label font-bold tracking-label text-fg-muted uppercase'
 const TYPE_PILL = 'rounded-control border px-1.5 py-px text-label font-semibold'
 
 const toOptions = (values: readonly string[]): Option[] => values.map(value => ({ value, label: value }))

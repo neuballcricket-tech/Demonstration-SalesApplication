@@ -125,9 +125,9 @@ const RATE_COLORS: Record<string, string> = {
 }
 
 // Header and body cell classes for the dense 11px data grids
-const GRID_TH = 'whitespace-nowrap border-l border-white/20 px-1 py-1.5 text-center text-label font-bold tracking-label text-white'
+const GRID_TH = 'border-l border-white/20 px-1 py-1.5 text-center text-label font-bold tracking-label whitespace-nowrap text-white'
 const GRID_TD = 'border-b border-l border-line-soft px-1 py-1.5 align-middle text-label text-fg'
-const SEARCH_TH = 'whitespace-nowrap border-l border-white/20 px-1.5 py-1.5 text-left text-label font-bold tracking-label text-white'
+const SEARCH_TH = 'border-l border-white/20 px-1.5 py-1.5 text-left text-label font-bold tracking-label whitespace-nowrap text-white'
 const SEARCH_TD = 'border-b border-l border-line-soft px-1.5 py-1.5 align-middle text-label text-fg'
 const CARD = 'mb-5 flex flex-col gap-3.5 rounded-card border border-line-soft bg-surface p-4'
 

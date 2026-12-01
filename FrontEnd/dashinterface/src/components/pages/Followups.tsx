@@ -11,9 +11,9 @@ import { cn } from '../../lib/cn'
 const EMPLOYEE_OPTIONS: Option[] = EMPLOYEES.map(e => ({ value: String(e.id), label: e.name }))
 
 const CARD = 'rounded-card border border-line-soft bg-surface p-4'
-const SECTION_TITLE = 'm-0 text-label font-bold uppercase tracking-label text-fg-label'
+const SECTION_TITLE = 'm-0 text-label font-bold tracking-label text-fg-label uppercase'
 const SECTION_HINT = 'text-label text-fg-muted'
-const TH = 'border-0 border-b border-line px-2 py-2 text-left align-bottom text-label font-semibold uppercase tracking-label text-fg-label'
+const TH = 'border-0 border-b border-line px-2 py-2 text-left align-bottom text-label font-semibold tracking-label text-fg-label uppercase'
 const TD = 'px-2 py-3 align-middle'
 const ROW = 'border-0 border-b border-line-soft'
 

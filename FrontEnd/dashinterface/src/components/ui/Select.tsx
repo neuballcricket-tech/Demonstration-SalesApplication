@@ -51,7 +51,7 @@ const toKey = (value: string) => (value === '' ? EMPTY_KEY : value)
 const isGroup = (o: Option | OptionGroup): o is OptionGroup => 'options' in o
 
 const itemClass =
-  'flex items-center justify-between gap-2 rounded-option px-2 py-1.5 text-control text-fg focus:bg-primary-subtle selected:font-semibold disabled:text-fg-muted'
+  'flex items-center justify-between gap-2 rounded-option px-2 py-1.5 text-control text-fg focus:bg-primary-subtle disabled:text-fg-muted selected:font-semibold'
 
 function Item({ option }: { option: Option }) {
   return (

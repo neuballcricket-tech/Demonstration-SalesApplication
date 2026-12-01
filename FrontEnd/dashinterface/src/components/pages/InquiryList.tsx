@@ -84,10 +84,10 @@ const COMMODITY_TYPE_OPTIONS: Option[] = COMMODITY_TYPES.map(t => ({ value: t, l
 const CONTAINER_TYPE_OPTIONS: Option[] = CONTAINER_TYPES.map(t => ({ value: t, label: CONTAINER_TYPE_LABELS[t] }))
 const LOAD_TYPE_OPTIONS: Option[] = [{ value: 'fcl', label: 'FCL' }, { value: 'lcl', label: 'LCL' }]
 
-const TH = 'border-0 border-b border-line px-2 py-2 text-left align-bottom text-label font-semibold uppercase tracking-label text-fg-label'
+const TH = 'border-0 border-b border-line px-2 py-2 text-left align-bottom text-label font-semibold tracking-label text-fg-label uppercase'
 const TD = 'px-2 py-3 align-middle'
 const TD_SMALL = 'px-2 py-3 align-middle text-label text-fg-label'
-const SECTION_HEAD = 'mb-2 text-label font-bold uppercase tracking-label text-fg-muted'
+const SECTION_HEAD = 'mb-2 text-label font-bold tracking-label text-fg-muted uppercase'
 
 /** Icon-only row action. A disabled button cannot be hovered or focused, so it keeps a native title instead of the Tooltip. */
 function IconAction({ label, icon, disabled, onClick, className }: { label: string; icon: ReactNode; disabled?: boolean; onClick: () => void; className?: string }) {

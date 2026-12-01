@@ -20,7 +20,7 @@ interface DashboardProps {
 const CARD = 'rounded-card border border-line-soft bg-surface p-4'
 const BAR_TRACK = 'h-1.5 overflow-hidden rounded-full bg-disabled'
 const LEGEND_DOT = 'size-2 shrink-0 rounded-option'
-const TH = 'border-0 border-b border-line px-2 py-2.5 text-left align-bottom text-label font-semibold uppercase tracking-label text-fg-label'
+const TH = 'border-0 border-b border-line px-2 py-2.5 text-left align-bottom text-label font-semibold tracking-label text-fg-label uppercase'
 const TD = 'px-2 py-3 align-middle'
 
 type TipProps = Partial<Pick<TooltipContentProps<number, string>, 'active' | 'payload' | 'label'>>

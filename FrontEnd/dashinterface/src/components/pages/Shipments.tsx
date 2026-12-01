@@ -32,7 +32,7 @@ const STATUS_FILTER_OPTIONS: Option[] = [
 ]
 
 const CARD = 'rounded-card border border-line-soft bg-surface p-4'
-const SECTION_TITLE = 'm-0 mb-1 text-label font-bold uppercase tracking-label text-fg-label'
+const SECTION_TITLE = 'm-0 mb-1 text-label font-bold tracking-label text-fg-label uppercase'
 const SECTION_HINT = 'text-label text-fg-muted'
 
 const LEG_ICON = ({ type }: { type: ShipmentLeg['type'] }) => {

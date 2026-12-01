@@ -3,6 +3,7 @@ import globals from 'globals'
 import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import betterTailwindcss from 'eslint-plugin-better-tailwindcss'
+import { getDefaultSelectors } from 'eslint-plugin-better-tailwindcss/defaults'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
@@ -11,6 +12,26 @@ const HOUSE_STYLE = [
   { selector: 'Literal[value=/—/]', message: 'Use a plain hyphen "-" (house style).' },
   { selector: 'TemplateElement[value.cooked=/—/]', message: 'Use a plain hyphen "-" (house style).' },
   { selector: 'JSXText[value=/—/]', message: 'Use a plain hyphen "-" (house style).' },
+]
+
+// Where Tailwind classes live besides className and cn()/tv(): constants, object maps and helper arguments.
+// Constants are found by name, so a new one needs one of these endings (or its own entry).
+const STRINGS = [{ type: 'strings' }]
+const OBJECT_VALUES = [{ type: 'objectValues' }]
+const CLASS_SELECTORS = [
+  {
+    kind: 'variable',
+    name: '^(?:[A-Z]+_)*(?:CARD|TH|TD|ROW|LINE|GRID|BOX|ITEM|CHIP|PILL|DOT|TRACK|ICON|DIVIDER|HEAD|TITLE|HINT|LABEL|VALUE|META|SECTION|INSTRUCTIONS|SMALL|TOGGLE|READ_ONLY|FOCUS_ON_DARK)$',
+    match: STRINGS,
+  },
+  { kind: 'variable', name: '^SELECTED_[A-Z]+$', match: STRINGS },
+  { kind: 'variable', name: '^.+(?:Class|Cell|Grid)$|^navButton$', match: STRINGS },
+  { kind: 'variable', name: '^.+(?:_CLASS|Class)$|^(?:urgencyCard|widths)$', match: OBJECT_VALUES },
+  { kind: 'variable', name: '^hblColumns$', match: [{ type: 'objectValues', path: '^.*width$' }] },
+  { kind: 'variable', name: '^chaseTone$', match: [{ type: 'anonymousFunctionReturn', match: OBJECT_VALUES }] },
+  { kind: 'callee', name: '^roGroup$', targetArgument: 1, match: STRINGS },
+  { kind: 'callee', name: '^hSection$', targetArgument: 3, match: STRINGS },
+  { kind: 'attribute', name: '^.+ClassName$', match: STRINGS },
 ]
 
 export default defineConfig([
@@ -76,7 +97,13 @@ export default defineConfig([
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['src/**/*.test.{ts,tsx}'], // tests pass made-up class names
     plugins: { 'better-tailwindcss': betterTailwindcss },
-    settings: { 'better-tailwindcss': { entryPoint: 'src/styles/app.css', detectComponentClasses: true } },
+    settings: {
+      'better-tailwindcss': {
+        entryPoint: 'src/styles/app.css',
+        detectComponentClasses: true,
+        selectors: [...getDefaultSelectors(), ...CLASS_SELECTORS],
+      },
+    },
     rules: {
       'better-tailwindcss/no-conflicting-classes': 'error',
       // ui-*: unstyled hook classes on the shared components

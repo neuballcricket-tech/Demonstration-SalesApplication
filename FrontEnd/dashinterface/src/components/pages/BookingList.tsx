@@ -28,9 +28,9 @@ const STATUS_FILTER_OPTIONS: Option[] = [
 ]
 
 const CARD = 'rounded-card border border-line-soft bg-surface'
-const TH = 'border-0 border-b border-line px-2 py-2.5 text-left align-bottom text-label font-semibold uppercase tracking-label text-fg-label'
+const TH = 'border-0 border-b border-line px-2 py-2.5 text-left align-bottom text-label font-semibold tracking-label text-fg-label uppercase'
 const TD = 'px-2 py-3 align-middle'
-const SECTION_HEAD = 'm-0 mb-2 text-label font-bold uppercase tracking-label text-fg-muted'
+const SECTION_HEAD = 'm-0 mb-2 text-label font-bold tracking-label text-fg-muted uppercase'
 const CUTOFF_CHIP = 'rounded-card border px-3 py-1.5 text-control'
 
 function Detail({ label, children }: { label: string; children: ReactNode }) {

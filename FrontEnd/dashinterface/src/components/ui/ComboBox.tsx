@@ -52,7 +52,7 @@ export interface ComboBoxProps {
 }
 
 const itemClass =
-  'flex flex-col rounded-option px-2 py-1.5 text-control text-fg focus:bg-primary-subtle selected:font-semibold disabled:text-fg-muted'
+  'flex flex-col rounded-option px-2 py-1.5 text-control text-fg focus:bg-primary-subtle disabled:text-fg-muted selected:font-semibold'
 
 export function ComboBox({
   value,

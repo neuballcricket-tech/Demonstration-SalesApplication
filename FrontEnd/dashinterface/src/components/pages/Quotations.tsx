@@ -52,10 +52,10 @@ const BIG_SCHEDULE_LINES = ['Maersk', 'CMA CGM', 'MSC', 'Hapag-Lloyd', 'ONE', 'E
 const BIG_SCHEDULE_ITEMS: ComboBoxItem[] = BIG_SCHEDULE_LINES.map(l => ({ value: l }))
 
 const CARD = 'rounded-card border border-line-soft bg-surface p-4'
-const SECTION_TITLE = 'm-0 mb-2.5 text-label font-bold uppercase tracking-label text-fg-label'
-const TH = 'border-0 border-b border-line px-1.5 py-1.5 text-left text-label font-semibold uppercase tracking-label text-fg-label'
+const SECTION_TITLE = 'm-0 mb-2.5 text-label font-bold tracking-label text-fg-label uppercase'
+const TH = 'border-0 border-b border-line px-1.5 py-1.5 text-left text-label font-semibold tracking-label text-fg-label uppercase'
 const TD = 'px-1.5 py-1.5 align-middle text-label'
-const BUILDER_TH = 'px-1 py-1.5 text-left text-label font-semibold uppercase tracking-label text-fg-label'
+const BUILDER_TH = 'px-1 py-1.5 text-left text-label font-semibold tracking-label text-fg-label uppercase'
 const BUILDER_TD = 'px-1 py-1 align-middle'
 
 /** Role-gated action: a locked action shows a lock icon and keeps its native title (a disabled button cannot show a Tooltip). */

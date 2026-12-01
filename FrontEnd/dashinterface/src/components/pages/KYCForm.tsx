@@ -11,15 +11,15 @@ const CARD = 'rounded-card border border-line-soft bg-surface p-4'
 
 // Printable form
 const SECTION = 'border-0 border-b border-line-soft px-8 py-6'
-const SECTION_TITLE = 'm-0 mb-4 border-0 border-b border-line-soft pb-2.5 text-control font-bold uppercase tracking-label text-primary'
+const SECTION_TITLE = 'm-0 mb-4 border-0 border-b border-line-soft pb-2.5 text-control font-bold tracking-label text-primary uppercase'
 const FIELD_GRID = 'grid grid-cols-2 gap-x-5 gap-y-4'
-const LABEL = 'mb-2 block text-label font-semibold uppercase tracking-label text-fg-label'
+const LABEL = 'mb-2 block text-label font-semibold tracking-label text-fg-label uppercase'
 const LINE = 'h-8 rounded-control border border-line bg-surface print:bg-transparent'
 const INSTRUCTIONS = 'border-0 border-b border-line-soft bg-warning-bg px-8 py-3.5 text-control leading-relaxed text-fg-label'
 const OPTION_BOX = 'size-4 shrink-0 rounded-control border border-fg-muted'
 const OPTION_ITEM = 'flex items-center rounded-card border border-line-soft bg-canvas text-control text-fg-label print:bg-transparent'
 const REF_GRID = 'grid grid-cols-[36px_1fr_1fr_1fr] gap-3 px-3.5 py-2.5'
-const SIG_LABEL = 'text-label font-semibold uppercase tracking-label text-fg-muted'
+const SIG_LABEL = 'text-label font-semibold tracking-label text-fg-muted uppercase'
 
 interface KYCFormProps {
   customers: Customer[]

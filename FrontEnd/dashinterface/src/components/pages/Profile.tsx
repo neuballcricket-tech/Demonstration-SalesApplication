@@ -5,7 +5,7 @@ import { Button } from '../ui'
 
 const ROW = 'flex items-center gap-2.5 border-0 border-b border-line-soft px-4 py-3 last:border-b-0'
 const ROW_ICON = 'shrink-0 text-fg-muted'
-const ROW_LABEL = 'w-[110px] shrink-0 text-label font-semibold uppercase tracking-label text-fg-label'
+const ROW_LABEL = 'w-[110px] shrink-0 text-label font-semibold tracking-label text-fg-label uppercase'
 const ROW_VALUE = 'text-control font-semibold text-fg'
 
 interface ProfileProps {

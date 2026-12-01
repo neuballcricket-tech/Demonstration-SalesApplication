@@ -48,7 +48,7 @@ interface ColDef {
   render: (r: UnifiedRate) => ReactNode
 }
 
-const TH = 'border-0 border-b border-line px-2 py-2.5 text-left align-bottom text-label font-semibold uppercase tracking-label text-fg-label'
+const TH = 'border-0 border-b border-line px-2 py-2.5 text-left align-bottom text-label font-semibold tracking-label text-fg-label uppercase'
 const TD = 'px-2 py-3 align-middle'
 const MONO = cn(TD, 'font-mono text-label text-fg-muted')
 const MUTED = cn(TD, 'text-label text-fg-muted')

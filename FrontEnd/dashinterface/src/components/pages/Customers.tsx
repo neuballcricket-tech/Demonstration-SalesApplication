@@ -36,7 +36,7 @@ const TIER_TONE: Record<CustomerTier, Tone> = {
 }
 
 const CARD = 'rounded-card border border-line-soft bg-surface'
-const TH = 'border-0 border-b border-line px-2 py-2.5 text-left align-bottom text-label font-semibold uppercase tracking-label text-fg-label'
+const TH = 'border-0 border-b border-line px-2 py-2.5 text-left align-bottom text-label font-semibold tracking-label text-fg-label uppercase'
 const TD = 'px-2 py-3 align-middle'
 
 // Order tiers Key Account → Regular → Walk-in when sorting.
