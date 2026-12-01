@@ -1361,7 +1361,9 @@ export default function App() {
           </main>
         </div>
 
+        {/* Top layer: React Aria makes the page inert while a dialog is open; this keeps toasts announced and clickable */}
         <div
+          data-react-aria-top-layer="true"
           role="status"
           aria-live="polite"
           aria-atomic="true"
@@ -1372,7 +1374,10 @@ export default function App() {
               {toast.message}
               {toast.action && (
                 <button
-                  className="cursor-pointer border-none bg-transparent p-0 font-bold whitespace-nowrap text-accent-on-dark underline"
+                  type="button"
+                  className="border-none bg-transparent p-0 font-bold whitespace-nowrap text-accent-on-dark underline"
+                  // The button goes away when clicked, so a click must not take focus from an open dialog (Escape would then do nothing)
+                  onMouseDown={e => e.preventDefault()}
                   onClick={() => { toast.action!.onClick(); setToast(null) }}
                 >
                   {toast.action.label} &rarr;
