@@ -1,15 +1,4 @@
-import type { ItemType, StepDef } from './types'
-
-// ---------------------------------------------------------------------------
-// Badge class map
-// ---------------------------------------------------------------------------
-
-export const TYPE_BADGE_CLASS: Record<ItemType, string> = {
-  inquiry: 'db-badge accent',
-  booking: 'db-badge warning',
-  quote: 'db-badge purple',
-  customer: 'db-badge',
-}
+import type { StepDef } from './types'
 
 // ---------------------------------------------------------------------------
 // Step-based navigation - per-role workflow steps
