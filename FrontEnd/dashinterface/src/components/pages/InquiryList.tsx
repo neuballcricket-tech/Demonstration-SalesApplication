@@ -689,11 +689,8 @@ export default function InquiryList({ inquiries, followups, customers, quotes, o
                       <div
                         key={s.id}
                         title={`${s.label} - ${stageRoleLabel(s)}`}
-                        className="h-[5px] flex-1 rounded-control bg-line-soft transition-opacity"
-                        style={{
-                          background: done || active ? color : undefined,
-                          opacity: active ? 1 : done ? 0.6 : 0.2,
-                        }}
+                        className={cn('h-[5px] flex-1 rounded-control bg-line-soft transition-opacity', !active && (done ? 'opacity-60' : 'opacity-20'))}
+                        style={{ background: done || active ? color : undefined }}
                       />
                     )
                   })}
