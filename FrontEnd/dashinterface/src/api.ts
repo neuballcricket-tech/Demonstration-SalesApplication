@@ -109,7 +109,6 @@ async function postFile<T>(path: string, file: File): Promise<T> {
   form.append('file', file)
   const res = await fetch(`${BASE}${path}`, {
     method: 'POST',
-    headers: { ...authHeaders() },   // NO Content-Type — the browser sets it with the boundary
     body: form,
   })
   if (!res.ok) await throwApiError('POST', path, res)
@@ -850,7 +849,7 @@ export function apiSearchRates(params: {
 //    table is named vessel_by_vessel_rate but both concepts are the same.
 //  • Backend returns FK integers (lin_id, tr_ln_id, cli_id, emp_id_sales)
 //    not joined names. liner_name and trade_lane are resolved from the
-//    /liners and /trade-lanes lookups fetched in the same call.
+//    /liners and /liners/trade-lanes lookups fetched in the same call.
 //    client_name (NAC), employee_name, commodity_name/type (Special) remain
 //    null — would require extra joins or lookup calls.
 //  • DB field 'iwe'           → frontend field 'service_scope'
@@ -905,7 +904,7 @@ function buildUnified(
 export async function apiFetchAllRates(): Promise<UnifiedRate[]> {
   const [liners, lanes, tariffs, nacs, contracted, vessels, faks, specials] = await Promise.all([
     get<LinerRecord[]>('/liners').catch((): LinerRecord[] => []),
-    get<TradeLaneRecord[]>('/trade-lanes').catch((): TradeLaneRecord[] => []),
+    apiGetTradeLanes().catch((): TradeLaneRecord[] => []),
     get<TariffRaw[]>('/rates/tariff-rates').catch((): TariffRaw[]    => []),
     get<NacRaw[]>('/rates/nac-rates').catch(():       NacRaw[]       => []),
     get<ContractedRaw[]>('/rates/contracted-rates').catch((): ContractedRaw[] => []),
@@ -1038,8 +1037,17 @@ export function apiGetLiners(): Promise<LinerRecord[]> {
   return get<LinerRecord[]>('/liners')
 }
 
-export function apiGetTradeLanes(): Promise<TradeLaneRecord[]> {
-  return get<TradeLaneRecord[]>('/trade-lanes')
+export async function apiGetTradeLanes(): Promise<TradeLaneRecord[]> {
+  const rows = await get<Array<Partial<TradeLaneRecord> & {
+    tr_ln_id?: number
+    tr_ln_name?: string
+  }>>('/liners/trade-lanes')
+
+  return rows.flatMap(row => {
+    const trln_id = row.trln_id ?? row.tr_ln_id
+    const trln_name = (row.trln_name ?? row.tr_ln_name)?.trim()
+    return trln_id != null && trln_name ? [{ trln_id, trln_name }] : []
+  })
 }
 
 /**
