@@ -28,6 +28,7 @@ const CLASS_SELECTORS = [
   { kind: 'variable', name: '^.+(?:Class|Cell|Grid)$|^navButton$', match: STRINGS },
   { kind: 'variable', name: '^.+(?:_CLASS|Class)$|^(?:urgencyCard|widths)$', match: OBJECT_VALUES },
   { kind: 'variable', name: '^hblColumns$', match: [{ type: 'objectValues', path: '^.*width$' }] },
+  { kind: 'variable', name: '^lifetimeTiles$', match: [{ type: 'objectValues', path: '^.*color$' }] },
   { kind: 'variable', name: '^chaseTone$', match: [{ type: 'anonymousFunctionReturn', match: OBJECT_VALUES }] },
   { kind: 'callee', name: '^roGroup$', targetArgument: 1, match: STRINGS },
   { kind: 'callee', name: '^hSection$', targetArgument: 3, match: STRINGS },

@@ -149,6 +149,12 @@ export default function Dashboard({ inquiries, tasks, followups, missingItems, q
   const recent = inquiries.slice(0, 5)
   const empName = (id: number) => EMPLOYEES.find(e => e.id === id)?.name ?? `EMP-${id}`
 
+  const lifetimeTiles = [
+    { label: 'Total Inquiries', value: total, color: 'text-primary' },
+    { label: 'Completed', value: completedTotal, color: 'text-success' },
+    { label: 'Completion Rate', value: `${completionRate}%`, color: 'text-warning' },
+  ]
+
   return (
     <div className="mx-auto max-w-[1200px] p-6">
       <div className="mb-4 flex items-center justify-between gap-3">
@@ -181,11 +187,7 @@ export default function Dashboard({ inquiries, tasks, followups, missingItems, q
 
       {/* Lifetime summary tiles */}
       <div className="mb-4 grid grid-cols-3 gap-4">
-        {[
-          { label: 'Total Inquiries', value: total, color: 'text-primary' },
-          { label: 'Completed', value: completedTotal, color: 'text-success' },
-          { label: 'Completion Rate', value: `${completionRate}%`, color: 'text-warning' },
-        ].map(t => (
+        {lifetimeTiles.map(t => (
           <div key={t.label} className={CARD}>
             <div className="mb-2 text-label tracking-label text-fg-muted uppercase">{t.label}</div>
             <div className={cn('text-2xl font-extrabold', t.color)}>{t.value}</div>
