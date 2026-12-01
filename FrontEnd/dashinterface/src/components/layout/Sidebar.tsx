@@ -264,7 +264,7 @@ export default function Sidebar({ current, onNav, activeRole, collapsed, onToggl
                 In <HelpCode>/new booking</HelpCode>, check the <strong>"Urgent"</strong> checkbox. The booking skips "Pending Liner" and starts at <strong>"Liner Confirmed"</strong> directly. Procurement is <em>not</em> notified automatically.
               </HelpStep>
               <HelpStep num={2} title="Inform Procurement">
-                CS must notify Procurement about the urgent booking. The <strong>Shipments</strong> page will show an <span className="font-bold text-danger"><AlertTriangle size={11} aria-hidden="true" className="-mb-0.5 inline" /> URGENT</span> flag and a "Procurement not notified" warning until this is done.
+                CS must notify Procurement about the urgent booking. The <strong>Shipments</strong> page will show an <span className="font-bold text-danger"><AlertTriangle size={11} aria-hidden="true" className="-mb-0.5 inline align-baseline" /> URGENT</span> flag and a "Procurement not notified" warning until this is done.
               </HelpStep>
               <HelpStep num={3} title="CS releases to customer">
                 Same as normal flow - use <HelpCode>/release booking</HelpCode> to send instructions.

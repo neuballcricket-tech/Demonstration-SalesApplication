@@ -77,7 +77,7 @@ describe('Button', () => {
   })
 
   it.each(['primary', 'secondary', 'ghost', 'danger'] as const)(
-    '%s variant has a 1px border box (no UA outset border without preflight)',
+    '%s variant has a 1px border box',
     (variant) => {
       render(<Button variant={variant}>Go</Button>)
       const classes = screen.getByRole('button', { name: 'Go' }).classList

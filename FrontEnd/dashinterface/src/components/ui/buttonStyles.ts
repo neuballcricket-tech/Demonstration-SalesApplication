@@ -1,7 +1,7 @@
 import { tv } from '../../lib/cn'
 
 export const buttonStyles = tv({
-  base: 'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-control text-control font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60',
+  base: 'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-control text-control font-semibold tracking-normal transition-colors disabled:cursor-not-allowed disabled:opacity-60',
   variants: {
     variant: {
       primary: 'border border-transparent bg-primary text-white hover:bg-primary-hover',

@@ -763,7 +763,7 @@ export default function ChatAssistant({
                 >
                   <span className="flex size-5.5 shrink-0 items-center justify-center" style={{ color: cmd.color }} aria-hidden="true">{cmd.icon}</span>
                   <span className={cn('whitespace-nowrap font-mono font-semibold', active ? 'text-primary' : 'text-fg-label group-hover:text-fg')}>{cmd.label}</span>
-                  {!allowed && <Lock size={9} aria-hidden="true" className="ml-auto opacity-60" />}
+                  {!allowed && <Lock size={9} aria-hidden="true" className="ml-auto text-fg/30 opacity-60" />}
                 </button>
               )
             })}

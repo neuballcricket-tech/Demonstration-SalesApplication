@@ -1,9 +1,8 @@
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
 @import "tailwindcss/utilities.css" layer(utilities);
 @plugin "tailwindcss-react-aria-components";
-
-/* Preflight is intentionally off until every screen is migrated (it would restyle legacy screens). */
 
 @font-face {
   font-family: 'Figtree';
@@ -84,14 +83,6 @@
     --z-toast: 1300;
   }
 
-  *,
-  *::before,
-  *::after {
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
-  }
-
   html,
   body,
   #root {
@@ -101,11 +92,9 @@
   }
 
   body {
-    font-family: var(--font-sans);
     background: var(--color-canvas);
     color: var(--color-fg);
     font-size: var(--text-body);
-    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
   }
 
@@ -115,15 +104,17 @@
     }
   }
 
+  /* Controls keep the font's own line height; Preflight makes them inherit the page's 1.5 */
+  button,
+  input,
+  textarea {
+    line-height: normal;
+  }
+
   ::-webkit-scrollbar { width: 5px; height: 5px; }
   ::-webkit-scrollbar-track { background: transparent; }
   ::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.12); border-radius: 3px; }
   ::-webkit-scrollbar-thumb:hover { background: rgba(0, 0, 0, 0.22); }
-
-  button,
-  input {
-    font-family: var(--font-sans);
-  }
 }
 
 /* Global interaction rules: beat the base styles, but a utility can still override them. */

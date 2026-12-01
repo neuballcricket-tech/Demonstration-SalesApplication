@@ -51,6 +51,6 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
   { controlSize = 'md', className, ...rest },
   ref,
 ) {
-  // Without preflight a textarea keeps the UA monospace font; font-sans matches Input (className can still override).
+  // font-sans: the page font even inside a monospace container (className can still override).
   return <textarea ref={ref} className={cn('ui-control', modifier(controlSize), textarea({ controlSize }), 'font-sans', className)} {...rest} />
 })
