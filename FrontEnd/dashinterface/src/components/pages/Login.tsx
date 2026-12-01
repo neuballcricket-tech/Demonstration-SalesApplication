@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { cn } from '../../lib/cn'
+import { Button, Field, Input } from '../ui'
 
 interface TestUser {
   emp_id: number
@@ -51,48 +53,59 @@ export default function Login({ onLogin }: LoginProps) {
   }
 
   return (
-    <div className="login-container">
-      <div className="login-card">
-        <div className="login-brand">
-          <span className="login-brand-cyan">CLS</span>
-          <span className="login-brand-dark">ynergy</span>
+    <div className="flex h-screen items-center justify-center bg-primary-strong">
+      <div className="w-[380px] rounded-card bg-surface px-8 pb-8 pt-9 shadow-popover">
+        <div className="mb-1 text-center text-3xl font-extrabold tracking-tight">
+          <span className="text-accent">CLS</span>
+          <span className="text-primary-strong">ynergy</span>
         </div>
-        <p className="login-subtitle">Select a test account to continue</p>
+        <p className="m-0 mb-6 text-center text-control text-fg-muted">Select a test account to continue</p>
 
-        <div className="login-users">
+        <div className="mb-5 flex flex-col gap-1.5">
           {TEST_USERS.map(u => (
             <button
               key={u.emp_id}
-              className={`login-user-btn ${selectedUser?.emp_id === u.emp_id ? 'login-user-btn--active' : ''}`}
+              type="button"
+              aria-pressed={selectedUser?.emp_id === u.emp_id}
+              className={cn(
+                'flex w-full items-center justify-between rounded-card border px-3.5 py-3 font-sans text-control transition-colors',
+                selectedUser?.emp_id === u.emp_id
+                  ? 'border-primary bg-primary-subtle'
+                  : 'border-line-soft bg-transparent hover:border-line hover:bg-surface-hover focus-visible:border-primary',
+              )}
               onClick={() => { setSelectedUser(u); setError(''); setPassword('') }}
             >
-              <span className="login-user-name">{u.name}</span>
-              <span className="login-user-dept">{DEPT_LABELS[u.dept] ?? u.dept}</span>
+              <span className="text-control font-bold text-fg">{u.name}</span>
+              <span className="text-label font-semibold uppercase tracking-label text-fg-muted">{DEPT_LABELS[u.dept] ?? u.dept}</span>
             </button>
           ))}
         </div>
 
         {selectedUser && (
-          <div className="login-password-section">
-            <label className="login-label">Password</label>
-            <input
-              type="password"
-              className="login-input"
-              value={password}
-              onChange={e => { setPassword(e.target.value); setError('') }}
-              onKeyDown={handleKeyDown}
-              placeholder="Enter password"
-              autoFocus
-            />
-            <button className="login-submit" onClick={handleLogin}>
+          <div className="flex flex-col gap-2">
+            <Field label="Password">
+              {ids => (
+                <Input
+                  {...ids}
+                  type="password"
+                  controlSize="lg"
+                  value={password}
+                  onChange={e => { setPassword(e.target.value); setError('') }}
+                  onKeyDown={handleKeyDown}
+                  placeholder="Enter password"
+                  autoFocus
+                />
+              )}
+            </Field>
+            <Button variant="primary" size="lg" className="mt-1 w-full" onClick={handleLogin}>
               Sign In
-            </button>
+            </Button>
           </div>
         )}
 
-        {error && <div className="login-error" role="alert">{error}</div>}
+        {error && <div className="mt-3 text-center text-control font-semibold text-danger" role="alert">{error}</div>}
 
-        <p style={{ marginTop: 12, fontSize: 12, color: '#888', textAlign: 'center' }}>
+        <p className="m-0 mt-3 text-center text-label text-fg-muted">
           Test branch - MS auth bypassed
         </p>
       </div>
