@@ -611,15 +611,17 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
             <Field label="Sales Person">
               {ids => <Select {...ids} value={String(rrSalesPersonId)} onChange={v => setRrSalesPersonId(toId(v))} options={optionalSalesOptions} />}
             </Field>
-            <div className="col-span-full flex flex-col gap-1">
-              <span className={labelClass}>Applicable Customers</span>
-              <TagInput
-                values={rrApplicableCustomers}
-                onChange={setRrApplicableCustomers}
-                suggestions={dbClientList.map(c => c.name)}
-                placeholder="Type to add customers..."
-              />
-            </div>
+            <Field label="Applicable Customers" className="col-span-full">
+              {ids => (
+                <TagInput
+                  {...ids}
+                  values={rrApplicableCustomers}
+                  onChange={setRrApplicableCustomers}
+                  suggestions={dbClientList.map(c => c.name)}
+                  placeholder="Type to add customers..."
+                />
+              )}
+            </Field>
 
             {/* - Route - */}
             <SectionHead color={RATE_SOURCE_COLORS['Contracted']}>Route</SectionHead>

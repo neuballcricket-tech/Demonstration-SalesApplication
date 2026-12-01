@@ -510,11 +510,11 @@ function PortPairRows({ pairs, onUpdate, onRemove, onAdd }: {
       {pairs.map((pair, idx) => (
         <div key={idx} className="flex items-start gap-2">
           <div className="flex-1">
-            <PortCombobox value={pair.origin} onChange={v => onUpdate(idx, 'origin', v)} placeholder="Origin port" />
+            <PortCombobox aria-label={`Origin, row ${idx + 1}`} value={pair.origin} onChange={v => onUpdate(idx, 'origin', v)} placeholder="Origin port" />
           </div>
           <ArrowRight size={16} aria-hidden="true" className="mt-2 shrink-0 text-fg-muted" />
           <div className="flex-1">
-            <PortCombobox value={pair.destination} onChange={v => onUpdate(idx, 'destination', v)} placeholder="Destination port" />
+            <PortCombobox aria-label={`Destination, row ${idx + 1}`} value={pair.destination} onChange={v => onUpdate(idx, 'destination', v)} placeholder="Destination port" />
           </div>
           {pairs.length > 1 && (
             <Tooltip content={`Remove port pair ${idx + 1}`}>

@@ -68,3 +68,15 @@ describe('RecordRate required fields', () => {
     expect(screen.getByRole('button', { name: /Currency, row 1$/ })).not.toHaveAccessibleDescription()
   })
 })
+
+describe('RecordRate Applicable Customers', () => {
+  it('names the customer field by its label, and clicking the label focuses it', async () => {
+    api.apiGetClientsDb.mockResolvedValue([{ cli_id: 1, name: 'Acme Exports Ltd' }])
+    const { user } = await renderRecordRate()
+    await user.click(screen.getByRole('button', { name: 'Contracted' }))
+    const input = screen.getByRole('combobox', { name: 'Applicable Customers' })
+    expect(input).toHaveAttribute('placeholder', 'Type to add customers...')
+    await user.click(screen.getByText('Applicable Customers'))
+    expect(input).toHaveFocus()
+  })
+})

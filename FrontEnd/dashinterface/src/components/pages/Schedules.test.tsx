@@ -45,8 +45,8 @@ function renderPage() {
 
 /** Visible (active tab) elements only: both tabs stay mounted. */
 const visible = <T extends HTMLElement>(els: T[]) => els.filter(e => !e.closest('.hidden'))
-const port = (name: 'Origin port' | 'Destination port', i = 0) => visible(screen.getAllByRole('combobox', { name }))[i]
-const typePort = async (user: User, name: 'Origin port' | 'Destination port', code: string, i = 0) => {
+const port = (name: 'Origin' | 'Destination', i = 0) => visible(screen.getAllByRole('combobox', { name: `${name}, row ${i + 1}` }))[0]
+const typePort = async (user: User, name: 'Origin' | 'Destination', code: string, i = 0) => {
   await user.type(port(name, i), code)
   await user.keyboard('{Escape}')
 }
@@ -62,6 +62,17 @@ beforeEach(() => {
   api.apiSearchSchedulesBulk.mockResolvedValue(SCHEDULES)
 })
 
+describe('port pair names', () => {
+  it('names each port field by its column and row, and keeps the placeholder', async () => {
+    const { user } = renderPage()
+    await user.click(visible(screen.getAllByRole('button', { name: 'Add port pair' }))[0])
+    const names = visible(screen.getAllByRole('combobox')).map(c => c.getAttribute('aria-label')).filter(n => /row/.test(n ?? ''))
+    expect(names).toEqual(['Origin, row 1', 'Destination, row 1', 'Origin, row 2', 'Destination, row 2'])
+    expect(port('Origin', 1)).toHaveAttribute('placeholder', 'Origin port')
+    expect(port('Destination', 1)).toHaveAttribute('placeholder', 'Destination port')
+  })
+})
+
 describe('Schedule Rates tab', () => {
   it('searches the valid port pairs, shows a busy button, and the chip and liner filters narrow the rows identically', async () => {
     let resolve!: (v: AggregateScheduleRatesResponse) => void
@@ -70,20 +81,20 @@ describe('Schedule Rates tab', () => {
     const search = screen.getByRole('button', { name: 'Search Rates' })
     expect(search).toBeDisabled()
 
-    await typePort(user, 'Origin port', 'LKCMB')
-    await typePort(user, 'Destination port', 'SGSIN')
+    await typePort(user, 'Origin', 'LKCMB')
+    await typePort(user, 'Destination', 'SGSIN')
     await user.click(visible(screen.getAllByRole('button', { name: 'Add port pair' }))[0])
-    await typePort(user, 'Origin port', 'CNSHA', 1)
-    await typePort(user, 'Destination port', 'DEHAM', 1)
+    await typePort(user, 'Origin', 'CNSHA', 1)
+    await typePort(user, 'Destination', 'DEHAM', 1)
     // A third, incomplete pair is left out of the query
     await user.click(visible(screen.getAllByRole('button', { name: 'Add port pair' }))[0])
-    await typePort(user, 'Origin port', 'LKCMB', 2)
+    await typePort(user, 'Origin', 'LKCMB', 2)
     await user.click(screen.getByRole('button', { name: 'Remove port pair 2' }))
-    expect(visible(screen.getAllByRole('combobox', { name: 'Origin port' })).map(i => (i as HTMLInputElement).value)).toEqual(['LKCMB', 'LKCMB'])
-    await user.clear(port('Origin port', 1))
+    expect(visible(screen.getAllByRole('combobox', { name: /^Origin, row/ })).map(i => (i as HTMLInputElement).value)).toEqual(['LKCMB', 'LKCMB'])
+    await user.clear(port('Origin', 1))
     await user.keyboard('{Escape}')
-    await typePort(user, 'Origin port', 'CNSHA', 1)
-    await typePort(user, 'Destination port', 'DEHAM', 1)
+    await typePort(user, 'Origin', 'CNSHA', 1)
+    await typePort(user, 'Destination', 'DEHAM', 1)
 
     await user.dblClick(search)
     expect(api.apiGetEnrichedScheduleRates).toHaveBeenCalledTimes(1)
@@ -127,8 +138,8 @@ describe('Schedule Rates tab', () => {
 
   it('shows the empty message when a liner filter matches nothing, and flashes a failed search', async () => {
     const { user, onFlash } = renderPage()
-    await typePort(user, 'Origin port', 'LKCMB')
-    await typePort(user, 'Destination port', 'SGSIN')
+    await typePort(user, 'Origin', 'LKCMB')
+    await typePort(user, 'Destination', 'SGSIN')
     await user.type(screen.getByRole('combobox', { name: 'Filter by Liner (optional)' }), 'Maersk{Enter}')
     await user.click(screen.getByRole('button', { name: 'Search Rates' }))
     expect(await screen.findByText('No schedule rates found for the selected port pairs and liner filter.')).toBeInTheDocument()
@@ -153,8 +164,8 @@ describe('Search Schedules tab', () => {
     const [d, m, y] = todayISO().split('-').reverse()
     expect(date).toHaveTextContent(`${d}/${m}/${y}`)
 
-    await typePort(user, 'Origin port', 'LKCMB')
-    await typePort(user, 'Destination port', 'DEHAM')
+    await typePort(user, 'Origin', 'LKCMB')
+    await typePort(user, 'Destination', 'DEHAM')
     const carriers = screen.getByRole('combobox', { name: /Carriers/ })
     await user.type(carriers, 'MSC')
     await user.click(await screen.findByRole('option', { name: 'MSC – MSCU' }))
@@ -191,8 +202,8 @@ describe('Search Schedules tab', () => {
   it('toggles a special-rate checkbox and opens the Special Rate Input dialog from the keyboard', async () => {
     const { user, onFlash } = renderPage()
     await user.click(screen.getAllByRole('button', { name: 'Search Schedules' })[0])
-    await typePort(user, 'Origin port', 'LKCMB')
-    await typePort(user, 'Destination port', 'DEHAM')
+    await typePort(user, 'Origin', 'LKCMB')
+    await typePort(user, 'Destination', 'DEHAM')
     await user.type(screen.getByRole('combobox', { name: /Carriers/ }), 'CMDU{Enter}{Escape}')
     await user.click(visible(screen.getAllByRole('button', { name: 'Search Schedules' })).at(-1)!)
 
