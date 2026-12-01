@@ -21,13 +21,14 @@ Extra rules for `InlineStepForms.tsx` (forms in the right-hand panel) and `Modal
   </section>
 
   <div className="flex justify-end gap-2">
-    <Button variant="primary" isPending={submitting} onClick={handleModalSubmit}>Save</Button>
+    <Button variant="primary" onClick={handleModalSubmit}>Save</Button>
   </div>
 </div>
 ```
 
 - 16px between blocks (`gap-4`), 12px between a heading and its fields (`gap-3`), 16px between columns.
 - The actions are right-aligned at the end, the primary one last.
+- Inline steps do not pass `isPending`: `handleModalSubmit` ignores a second press while a submit runs.
 
 ## Shared pieces (in `InlineStepForms.tsx`)
 
@@ -57,4 +58,4 @@ Use these before writing new markup, and move a piece out of the file only when 
 ## Modal steps
 
 - The form is inside `Modal`. Its body already stacks children with a 12px gap; a `<form>` around them needs `flex flex-col gap-3`.
-- Pass `isDismissable={!submitting}` and put Cancel and the primary button in `footer`.
+- Pass `isDismissable={!submitting}` and put Cancel and the primary button in `footer`. Disable Cancel while submitting, but not the primary button (no `isPending`): it keeps focus, and `handleModalSubmit` ignores repeat presses.

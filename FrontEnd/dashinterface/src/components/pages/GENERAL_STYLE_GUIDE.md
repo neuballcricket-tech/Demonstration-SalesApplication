@@ -35,8 +35,8 @@ Repeated class strings go in an UPPER_CASE constant at the top of the file (`CAR
 | `DatePicker`, `TimeField` | Dates and times | `'YYYY-MM-DD'` and `'HH:mm'` strings. Shows dd/mm/yyyy. Default "today" is `todayISO()` |
 | `Checkbox`, `RadioGroup` + `Radio` | Yes/no, one of a few | `onChange(boolean)`, `onChange(value)` |
 | `FileButton` | Choosing files | `onSelect(files)` |
-| `Button` | Actions | `variant`: `primary`, `secondary` (default), `ghost`, `danger`. `isPending` shows a spinner and disables it. An icon-only button needs `aria-label` and a `Tooltip` |
-| `Modal` | Dialogs | `size`: `sm`, `md`, `lg`. Pass `isDismissable={!saving}` while saving |
+| `Button` | Actions | `variant`: `primary`, `secondary` (default), `ghost`, `danger`. `isPending` shows a spinner and disables the button, so a focused button loses focus: use it on page buttons only. An icon-only button needs `aria-label` and a `Tooltip` |
+| `Modal` | Dialogs | `size`: `sm`, `md`, `lg`. Pass `isDismissable={!saving}` while saving. Do not give the save button `isPending`: keep it enabled with `aria-busy` and a spinner icon, and ignore repeat presses with an in-flight ref (Edit Rate in `RateList.tsx`) |
 | `Tooltip` | Short help on a focusable element | |
 | `Badge` | Status | `tone`: `neutral`, `info`, `success`, `warning`, `danger`, `orange` |
 | `EmptyState`, `LoadingState`, `ErrorState` | Nothing to show, loading, failed | `ErrorState` takes `onRetry` |
@@ -107,7 +107,7 @@ const CARD = 'rounded-card border border-line-soft bg-surface'
 
 ## Icons and accessibility
 
-- Icons are from lucide-react only: 14px in buttons, icon-only ones included, 18px in page headings, 12px in dense rows, `aria-hidden="true"` next to text. One icon per meaning.
+- Icons are from lucide-react only, `aria-hidden="true"` next to text. One icon per meaning. Sizes: 14px in buttons, icon-only ones included; 16px for the dialog close button, the back arrows of page headers and the Workspace + buttons; 18px in page headings; 12px in dense rows and small buttons.
 - Anything clickable is a `<button>`. A table row may have a mouse shortcut (`is-clickable`) if a button in the row does the same.
 - A toggle has `aria-pressed`, a group of toggles `role="group"` and a label.
 - Every control has a name: `Field`, or `aria-label` in table rows.
