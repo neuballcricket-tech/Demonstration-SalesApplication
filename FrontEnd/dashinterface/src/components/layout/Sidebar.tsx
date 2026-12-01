@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   LayoutDashboard, MessageSquare, ListChecks, ClipboardList,
-  Users, FileText, Ship, LogOut, ShieldCheck, HelpCircle, X,
+  Users, FileText, Ship, LogOut, ShieldCheck, HelpCircle,
   UserPlus, PackagePlus, MessageSquarePlus,
   ListPlus, FileSpreadsheet, Search, ShieldAlert, CreditCard,
   ArrowUpDown, Zap, Lock, Anchor, PackageCheck, AlertTriangle, Inbox, DollarSign, Calendar,
@@ -11,6 +11,8 @@ import {
   ROLE_PAGE_ACCESS, ROLE_QUICK_COMMANDS, ROLE_ACTIONS, ROLE_COLORS,
   type PageId, type UserRole,
 } from '../../types'
+import { cn } from '../../lib/cn'
+import { Badge, Button, Modal, Tooltip } from '../ui'
 import { COLOR } from '../ui/tokens'
 
 interface SidebarProps {
@@ -54,509 +56,383 @@ export default function Sidebar({ current, onNav, activeRole, collapsed, onToggl
 
   return (
     <>
-      <nav className={`db-sidebar ${collapsed ? 'db-sidebar-collapsed' : ''}`}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: collapsed ? 'center' : 'space-between', marginBottom: 8 }}>
-          {!collapsed && <div className="db-sidebar-section" style={{ margin: 0 }}>Menu</div>}
-          <button
-            onClick={onToggleCollapse}
-            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', padding: 4, borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-          >
-            {collapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
-          </button>
+      <nav
+        aria-label="Main menu"
+        className={cn(
+          'flex shrink-0 flex-col border-0 border-r border-line-soft bg-surface py-4 transition-[width,padding] duration-200 print:hidden',
+          collapsed ? 'w-[52px] overflow-hidden px-1.5' : 'w-[196px] overflow-y-auto px-3',
+        )}
+      >
+        <div className={cn('mb-1 flex items-center', collapsed ? 'justify-center' : 'justify-between')}>
+          {!collapsed && <div className="px-2 text-label font-bold uppercase tracking-label text-fg-muted">Menu</div>}
+          <Tooltip content={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} placement="right">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="w-7 px-0 text-fg-muted transition-none hover:text-fg"
+              icon={collapsed ? <PanelLeftOpen size={15} aria-hidden="true" /> : <PanelLeftClose size={15} aria-hidden="true" />}
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              onClick={onToggleCollapse}
+            />
+          </Tooltip>
         </div>
 
-        {visibleNavItems.map(item => {
-          const Icon = item.icon
-          const accessible = accessiblePages.includes(item.id)
-          return (
-            <div
-              key={item.id}
-              className={`db-nav-item ${current === item.id ? 'active' : ''} ${!accessible ? 'disabled' : ''}`}
-              onClick={() => accessible && onNav(item.id)}
-              title={item.label}
-              style={{ opacity: accessible ? 1 : 0.35, cursor: accessible ? 'pointer' : 'not-allowed', justifyContent: collapsed ? 'center' : undefined }}
-            >
-              <span className="db-nav-item-icon"><Icon size={15} /></span>
-              {!collapsed && item.label}
-              {!collapsed && !accessible && <Lock size={10} style={{ marginLeft: 'auto', opacity: 0.6 }} />}
-            </div>
-          )
-        })}
+        {visibleNavItems.map(item => (
+          <NavButton
+            key={item.id}
+            icon={item.icon}
+            label={item.label}
+            collapsed={collapsed}
+            active={current === item.id}
+            locked={!accessiblePages.includes(item.id)}
+            onClick={() => onNav(item.id)}
+          />
+        ))}
 
-        <div className="db-sidebar-footer">
-          {!collapsed && (
-            <div className="db-nav-item" onClick={() => setHelpOpen(true)}>
-              <span className="db-nav-item-icon"><HelpCircle size={15} /></span>
-              Help &amp; Guide
-            </div>
-          )}
-          <div className="db-nav-item" title="Sign Out" style={{ justifyContent: collapsed ? 'center' : undefined }}>
-            <span className="db-nav-item-icon"><LogOut size={15} /></span>
-            {!collapsed && 'Sign Out'}
-          </div>
+        <div className="mt-4 border-0 border-t border-line-soft pt-3">
+          {!collapsed && <NavButton icon={HelpCircle} label="Help & Guide" collapsed={false} onClick={() => setHelpOpen(true)} />}
+          <NavButton icon={LogOut} label="Sign Out" collapsed={collapsed} />
         </div>
       </nav>
 
-      {/* ---- Help Panel Overlay ---- */}
-      {helpOpen && (
-        <div className="help-backdrop" onClick={() => setHelpOpen(false)}>
-          <div className="help-panel" onClick={e => e.stopPropagation()}>
-            <div className="help-header">
-              <h2 className="help-title">Help &amp; Guide</h2>
-              <button className="qc-form-close" onClick={() => setHelpOpen(false)}><X size={14} /></button>
+      <Modal isOpen={helpOpen} onClose={() => setHelpOpen(false)} title="Help & Guide">
+        {/* Focusable so the keyboard can scroll it: nothing inside takes focus */}
+        <div
+          role="region"
+          aria-label="Help content"
+          tabIndex={0}
+          className="-mx-3 flex min-h-0 flex-col overflow-y-auto px-3 py-1 focus-visible:inset-ring-2 focus-visible:inset-ring-primary/25"
+        >
+          {/* ===================== SECTION 1 ===================== */}
+          <HelpSection title="Navigation Menu">
+            <p className="m-0 text-control leading-relaxed text-fg-label">Each page in the sidebar serves a specific purpose in your sales workflow.</p>
+
+            <div className="flex flex-col gap-2">
+              <HelpNavItem icon={<LayoutDashboard size={14} />} title="Dashboard" color={COLOR.primary}>
+                High-level overview of your sales performance - KPIs, pipeline stages, conversion funnel, and top-performing accounts. Use it for a quick morning check or when reporting to management.
+              </HelpNavItem>
+              <HelpNavItem icon={<MessageSquare size={14} />} title="Command Center" color="#7c3aed">
+                AI-powered chat assistant. Ask questions in plain English, or use the <strong>Quick Commands</strong> panel on the right to fill structured forms. The AI can create customers, log inquiries, build quotes, and manage your entire workflow.
+              </HelpNavItem>
+              <HelpNavItem icon={<ListChecks size={14} />} title="Inquiry List" color="#0891b2">
+                All shipping inquiries in one place. Filter by status (pending/completed), SBU, or employee. Click any inquiry to see details, add follow-ups, or mark it complete.
+              </HelpNavItem>
+              <HelpNavItem icon={<FileText size={14} />} title="Quotations" color="#7c3aed">
+                Manage freight quotations. View draft, pending approval, sent, and confirmed quotes. Each quote shows shipping lines, rates, transit times, and margin calculations.
+              </HelpNavItem>
+              <HelpNavItem icon={<Ship size={14} />} title="Shipments" color="#0d9488">
+                Track booked shipments from origin to destination. Monitor leg-by-leg status (departed, in transit, at transshipment, delivered) and record proof of delivery.
+              </HelpNavItem>
+              <HelpNavItem icon={<ClipboardList size={14} />} title="Operations" color="#d97706">
+                Operational task board - pending tasks, overdue items, missing documents (SI, KYC, PO, B/L), and follow-up notes. This is where day-to-day action items live.
+              </HelpNavItem>
+              <HelpNavItem icon={<Users size={14} />} title="Customers" color="#16a34a">
+                Customer master list. View tiers (Key Account, Regular, Walk-in), payment terms, blacklist/credit-hold flags, and margin floors. Edit customer details directly.
+              </HelpNavItem>
+              <HelpNavItem icon={<ShieldCheck size={14} />} title="KYC Form" color="#ea580c">
+                Know Your Customer form for new customer onboarding. Fill out company info, trade details, required documents, and declarations. Can be printed or emailed.
+              </HelpNavItem>
             </div>
+          </HelpSection>
 
-            <div className="help-scroll">
+          {/* ===================== SECTION 2 ===================== */}
+          <HelpSection title="Quick Commands Reference">
+            <p className="m-0 text-control leading-relaxed text-fg-label">
+              Available in the <strong>Command Center</strong> on the right sidebar. Click a command to open a structured form - the AI processes your input automatically.
+            </p>
 
-              {/* ===================== SECTION 1 ===================== */}
-              <section className="help-section">
-                <h3 className="help-section-title">Navigation Menu</h3>
-                <p className="help-intro">Each page in the sidebar serves a specific purpose in your sales workflow.</p>
-
-                <div className="help-item-list">
-                  <HelpNavItem icon={<LayoutDashboard size={14} />} title="Dashboard" color={COLOR.primary}>
-                    High-level overview of your sales performance - KPIs, pipeline stages, conversion funnel, and top-performing accounts. Use it for a quick morning check or when reporting to management.
-                  </HelpNavItem>
-                  <HelpNavItem icon={<MessageSquare size={14} />} title="Command Center" color="#7c3aed">
-                    AI-powered chat assistant. Ask questions in plain English, or use the <strong>Quick Commands</strong> panel on the right to fill structured forms. The AI can create customers, log inquiries, build quotes, and manage your entire workflow.
-                  </HelpNavItem>
-                  <HelpNavItem icon={<ListChecks size={14} />} title="Inquiry List" color="#0891b2">
-                    All shipping inquiries in one place. Filter by status (pending/completed), SBU, or employee. Click any inquiry to see details, add follow-ups, or mark it complete.
-                  </HelpNavItem>
-                  <HelpNavItem icon={<FileText size={14} />} title="Quotations" color="#7c3aed">
-                    Manage freight quotations. View draft, pending approval, sent, and confirmed quotes. Each quote shows shipping lines, rates, transit times, and margin calculations.
-                  </HelpNavItem>
-                  <HelpNavItem icon={<Ship size={14} />} title="Shipments" color="#0d9488">
-                    Track booked shipments from origin to destination. Monitor leg-by-leg status (departed, in transit, at transshipment, delivered) and record proof of delivery.
-                  </HelpNavItem>
-                  <HelpNavItem icon={<ClipboardList size={14} />} title="Operations" color="#d97706">
-                    Operational task board - pending tasks, overdue items, missing documents (SI, KYC, PO, B/L), and follow-up notes. This is where day-to-day action items live.
-                  </HelpNavItem>
-                  <HelpNavItem icon={<Users size={14} />} title="Customers" color="#16a34a">
-                    Customer master list. View tiers (Key Account, Regular, Walk-in), payment terms, blacklist/credit-hold flags, and margin floors. Edit customer details directly.
-                  </HelpNavItem>
-                  <HelpNavItem icon={<ShieldCheck size={14} />} title="KYC Form" color="#ea580c">
-                    Know Your Customer form for new customer onboarding. Fill out company info, trade details, required documents, and declarations. Can be printed or emailed.
-                  </HelpNavItem>
-                </div>
-              </section>
-
-              {/* ===================== SECTION 2 ===================== */}
-              <section className="help-section">
-                <h3 className="help-section-title">Quick Commands Reference</h3>
-                <p className="help-intro">
-                  Available in the <strong>Command Center</strong> on the right sidebar. Click a command to open a structured form - the AI processes your input automatically.
-                </p>
-
-                <div className="help-cmd-grid">
-                  <HelpCmdItem icon={<UserPlus size={13} />} cmd="/new customer" color={COLOR.primary}>
-                    <strong>Fields:</strong> Name*, Location, Tier, Payment Terms<br />
-                    Registers a new customer in the system with default settings.
-                  </HelpCmdItem>
-                  <HelpCmdItem icon={<PackagePlus size={13} />} cmd="/new inquiry" color="#0891b2">
-                    <strong>Fields:</strong> Customer*, Request*, Origin, Destination, Channel, SBU<br />
-                    Logs a new shipping inquiry and links it to the customer.
-                  </HelpCmdItem>
-                  <HelpCmdItem icon={<MessageSquarePlus size={13} />} cmd="/follow up" color="#16a34a">
-                    <strong>Fields:</strong> Customer*, Note*, Mark Complete<br />
-                    Records a follow-up interaction. Optionally closes the inquiry.
-                  </HelpCmdItem>
-                  <HelpCmdItem icon={<ListPlus size={13} />} cmd="/new task" color="#d97706">
-                    <strong>Fields:</strong> Customer, Task*, Due Date<br />
-                    Creates a task or reminder for the sales team.
-                  </HelpCmdItem>
-                  <HelpCmdItem icon={<FileSpreadsheet size={13} />} cmd="/quote" color="#7c3aed">
-                    <strong>Fields:</strong> Customer*<br />
-                    Initiates a quotation for the customer's pending inquiry.
-                  </HelpCmdItem>
-                  <HelpCmdItem icon={<Search size={13} />} cmd="/lookup" color="#64748b">
-                    <strong>Fields:</strong> Search Query*<br />
-                    Searches customers, inquiries, shipments, or any records.
-                  </HelpCmdItem>
-                  <HelpCmdItem icon={<ShieldAlert size={13} />} cmd="/blacklist" color="#dc2626">
-                    <strong>Fields:</strong> Customer*, Action (Add/Remove)<br />
-                    Adds or removes a customer from the blacklist.
-                  </HelpCmdItem>
-                  <HelpCmdItem icon={<CreditCard size={13} />} cmd="/credit hold" color="#ea580c">
-                    <strong>Fields:</strong> Customer*, Action (Add/Remove)<br />
-                    Puts a customer on credit hold or clears the hold.
-                  </HelpCmdItem>
-                  <HelpCmdItem icon={<ArrowUpDown size={13} />} cmd="/change tier" color="#0d9488">
-                    <strong>Fields:</strong> Customer*, New Tier<br />
-                    Changes customer tier (Key Account, Regular, Walk-in).
-                  </HelpCmdItem>
-                  <HelpCmdItem icon={<Zap size={13} />} cmd="/complete" color="#15803d">
-                    <strong>Fields:</strong> Customer*, Note<br />
-                    Marks the customer's pending inquiry as complete.
-                  </HelpCmdItem>
-                  <HelpCmdItem icon={<Anchor size={13} />} cmd="/new booking" color="#0d9488">
-                    <strong>Fields:</strong> Customer*, Quote ID*, Shipping Line, Container Type, Qty, Urgent<br />
-                    Creates a booking from a confirmed quotation. If urgent, skips Procurement.
-                  </HelpCmdItem>
-                  <HelpCmdItem icon={<Ship size={13} />} cmd="/confirm booking" color="#d97706">
-                    <strong>Fields:</strong> Booking ID*, Vessel Name, Voyage Number<br />
-                    Procurement confirms liner space and vessel allocation for a booking.
-                  </HelpCmdItem>
-                  <HelpCmdItem icon={<PackageCheck size={13} />} cmd="/release booking" color="#16a34a">
-                    <strong>Fields:</strong> Booking ID*, Note<br />
-                    CS releases container/collection instructions to the customer.
-                  </HelpCmdItem>
-                </div>
-                <p className="help-note">* = required field</p>
-              </section>
-
-              {/* ===================== SECTION 3 ===================== */}
-              <section className="help-section">
-                <h3 className="help-section-title">Inquiry Process Guide</h3>
-                <p className="help-intro">
-                  Step-by-step instructions for handling shipping inquiries - from first contact to confirmed booking.
-                </p>
-
-                {/* --- New Customer Flow --- */}
-                <div className="help-flow">
-                  <div className="help-flow-badge new">New Customer</div>
-                  <h4 className="help-flow-title">When a new customer contacts you for the first time</h4>
-
-                  <ol className="help-steps">
-                    <li>
-                      <div className="help-step-num">1</div>
-                      <div className="help-step-body">
-                        <strong>Register the customer</strong>
-                        <p>Go to <strong>Command Center</strong> and click <code>/new customer</code>. Fill in the company name, location, tier (usually "Walk-in" or "Regular" for new customers), and payment terms ("Pay Upfront" for new customers).</p>
-                      </div>
-                    </li>
-                    <li>
-                      <div className="help-step-num">2</div>
-                      <div className="help-step-body">
-                        <strong>Send KYC form</strong>
-                        <p>Navigate to the <strong>KYC Form</strong> page. Fill in the customer's details, then use the <strong>Send KYC</strong> button to email it to them. The customer's KYC status will update to "Pending".</p>
-                      </div>
-                    </li>
-                    <li>
-                      <div className="help-step-num">3</div>
-                      <div className="help-step-body">
-                        <strong>Log the inquiry</strong>
-                        <p>In the <strong>Command Center</strong>, click <code>/new inquiry</code>. Select the customer, enter what they need (e.g. "12 reefer containers"), the origin and destination ports, communication channel, and SBU.</p>
-                      </div>
-                    </li>
-                    <li>
-                      <div className="help-step-num">4</div>
-                      <div className="help-step-body">
-                        <strong>Check rates &amp; build quotation</strong>
-                        <p>Use <code>/quote</code> with the customer name. The AI will look up available rates from AMS and help you build a quotation with margin calculations. If rates aren't available, a rate request goes to Procurement.</p>
-                      </div>
-                    </li>
-                    <li>
-                      <div className="help-step-num">5</div>
-                      <div className="help-step-body">
-                        <strong>Send quotation &amp; follow up</strong>
-                        <p>Once the quote is approved, send it from the <strong>Quotations</strong> page. Log follow-ups using <code>/follow up</code> as you communicate with the customer.</p>
-                      </div>
-                    </li>
-                    <li>
-                      <div className="help-step-num">6</div>
-                      <div className="help-step-body">
-                        <strong>Confirm booking &amp; close inquiry</strong>
-                        <p>When the customer confirms, use <code>/complete</code> to mark the inquiry as done. The shipment will appear in the <strong>Shipments</strong> page for tracking.</p>
-                      </div>
-                    </li>
-                  </ol>
-                </div>
-
-                {/* --- Existing Customer Flow --- */}
-                <div className="help-flow">
-                  <div className="help-flow-badge existing">Existing Customer</div>
-                  <h4 className="help-flow-title">When an existing customer sends a new inquiry</h4>
-
-                  <ol className="help-steps">
-                    <li>
-                      <div className="help-step-num">1</div>
-                      <div className="help-step-body">
-                        <strong>Log the inquiry</strong>
-                        <p>Go to <strong>Command Center</strong> and click <code>/new inquiry</code>. Start typing the customer name - it will autocomplete from existing records. Enter the request details, ports, channel, and SBU.</p>
-                      </div>
-                    </li>
-                    <li>
-                      <div className="help-step-num">2</div>
-                      <div className="help-step-body">
-                        <strong>Check customer status</strong>
-                        <p>The AI will automatically flag if the customer is <span style={{color:'#dc2626'}}>blacklisted</span> or on <span style={{color:'#ea580c'}}>credit hold</span>. If flagged, resolve the issue before proceeding - use <code>/blacklist</code> or <code>/credit hold</code> to update flags.</p>
-                      </div>
-                    </li>
-                    <li>
-                      <div className="help-step-num">3</div>
-                      <div className="help-step-body">
-                        <strong>Build quotation</strong>
-                        <p>Use <code>/quote</code>. For Key Account customers, contracted rates from AMS are typically available. For Regular customers, the AI will find the best available spot or NAC rates. Margin is checked against the customer's minimum margin floor.</p>
-                      </div>
-                    </li>
-                    <li>
-                      <div className="help-step-num">4</div>
-                      <div className="help-step-body">
-                        <strong>Send quote &amp; track</strong>
-                        <p>Send the quotation from the <strong>Quotations</strong> page. Use <code>/new task</code> to set a reminder for follow-up. Log all interactions with <code>/follow up</code>.</p>
-                      </div>
-                    </li>
-                    <li>
-                      <div className="help-step-num">5</div>
-                      <div className="help-step-body">
-                        <strong>Close the loop</strong>
-                        <p>Once confirmed, use <code>/complete</code> to mark the inquiry done. The booking moves to <strong>Shipments</strong> for tracking through to delivery and POD.</p>
-                      </div>
-                    </li>
-                  </ol>
-                </div>
-
-                {/* --- Booking Process Flow --- */}
-                <div className="help-flow">
-                  <div className="help-flow-badge" style={{ background: '#0d9488', color: '#fff' }}>Post-Quotation</div>
-                  <h4 className="help-flow-title">Booking Process - After customer accepts a quotation</h4>
-
-                  <ol className="help-steps">
-                    <li>
-                      <div className="help-step-num">1</div>
-                      <div className="help-step-body">
-                        <strong>CS creates a booking</strong>
-                        <p>In the <strong>Command Center</strong>, click <code>/new booking</code>. Select the customer, enter the confirmed quote ID, shipping line, container type, and quantity. The booking starts at <strong>"Pending Liner"</strong> status.</p>
-                      </div>
-                    </li>
-                    <li>
-                      <div className="help-step-num">2</div>
-                      <div className="help-step-body">
-                        <strong>Procurement confirms with liner</strong>
-                        <p>Procurement contacts the shipping line, confirms vessel space, then uses <code>/confirm booking</code> with the booking ID, vessel name, and voyage number. Status advances to <strong>"Liner Confirmed"</strong>.</p>
-                      </div>
-                    </li>
-                    <li>
-                      <div className="help-step-num">3</div>
-                      <div className="help-step-body">
-                        <strong>CS releases to customer</strong>
-                        <p>CS uses <code>/release booking</code> to send container collection instructions to the customer. Status advances to <strong>"Released"</strong>. The shipment then appears in the <strong>Shipments</strong> page for tracking.</p>
-                      </div>
-                    </li>
-                  </ol>
-                </div>
-
-                {/* --- Urgent Booking Flow --- */}
-                <div className="help-flow" style={{ borderColor: 'rgba(220,38,38,0.25)' }}>
-                  <div className="help-flow-badge" style={{ background: '#dc2626', color: '#fff' }}>Urgent Bypass</div>
-                  <h4 className="help-flow-title">When a booking is time-critical or a spot rate is available</h4>
-
-                  <ol className="help-steps">
-                    <li>
-                      <div className="help-step-num">1</div>
-                      <div className="help-step-body">
-                        <strong>CS books directly with liner</strong>
-                        <p>In <code>/new booking</code>, check the <strong>"Urgent"</strong> checkbox. The booking skips "Pending Liner" and starts at <strong>"Liner Confirmed"</strong> directly. Procurement is <em>not</em> notified automatically.</p>
-                      </div>
-                    </li>
-                    <li>
-                      <div className="help-step-num">2</div>
-                      <div className="help-step-body">
-                        <strong>Inform Procurement</strong>
-                        <p>CS must notify Procurement about the urgent booking. The <strong>Shipments</strong> page will show an <span style={{color:'#dc2626', fontWeight: 700}}><AlertTriangle size={11} style={{display:'inline', marginBottom: -2}} /> URGENT</span> flag and a "Procurement not notified" warning until this is done.</p>
-                      </div>
-                    </li>
-                    <li>
-                      <div className="help-step-num">3</div>
-                      <div className="help-step-body">
-                        <strong>CS releases to customer</strong>
-                        <p>Same as normal flow - use <code>/release booking</code> to send instructions.</p>
-                      </div>
-                    </li>
-                  </ol>
-                </div>
-
-                {/* --- Tips --- */}
-                <div className="help-tips">
-                  <div className="help-tips-title">Tips</div>
-                  <ul>
-                    <li>You can always type free-form questions in the Command Center chat - the AI understands natural language too.</li>
-                    <li>Use <code>/lookup</code> to quickly find any customer, inquiry ID, or shipment.</li>
-                    <li>The <strong>Operations</strong> page shows overdue tasks and missing documents - check it daily.</li>
-                    <li>Quotations below the customer's minimum margin floor will be routed for SBU head approval automatically.</li>
-                    <li>Urgent bookings bypass Procurement but <strong>must</strong> be reported - check the Shipments page for unnotified bookings.</li>
-                    <li>The <strong>Bookings Pipeline</strong> on the Shipments page shows the real-time status of all bookings with a workflow progress bar.</li>
-                  </ul>
-                </div>
-              </section>
-
-              {/* ===================== SECTION 4 ===================== */}
-              <section className="help-section">
-                <h3 className="help-section-title">Roles &amp; Permissions</h3>
-                <p className="help-intro">
-                  Each team member is assigned a role that determines which pages they can access, which quick commands they can use, and what actions they can perform. Use the role switcher in the top bar to preview different roles.
-                </p>
-
-                <div className="help-roles-list">
-                  {/* CS */}
-                  <div className="help-role-card">
-                    <div className="help-role-header">
-                      <span className="help-role-dot" style={{ background: ROLE_COLORS.CS }} />
-                      <span className="help-role-name">Customer Service (CS)</span>
-                    </div>
-                    <div className="help-role-desc">Front-line team handling customer communication, inquiries, and bookings.</div>
-                    <div className="help-role-section">
-                      <div className="help-role-label">Pages</div>
-                      <div className="help-role-tags">
-                        {ROLE_PAGE_ACCESS.CS.map(p => <span key={p} className="help-role-tag">{p}</span>)}
-                      </div>
-                    </div>
-                    <div className="help-role-section">
-                      <div className="help-role-label">Quick Commands</div>
-                      <div className="help-role-tags">
-                        {ROLE_QUICK_COMMANDS.CS.map(c => <span key={c} className="help-role-tag cmd">/{c.replace(/-/g, ' ')}</span>)}
-                      </div>
-                    </div>
-                    <div className="help-role-section">
-                      <div className="help-role-label">Key Actions</div>
-                      <div className="help-role-tags">
-                        {ROLE_ACTIONS.CS.map(a => <span key={a} className="help-role-tag action">{a}</span>)}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Sales */}
-                  <div className="help-role-card">
-                    <div className="help-role-header">
-                      <span className="help-role-dot" style={{ background: ROLE_COLORS.Sales }} />
-                      <span className="help-role-name">Sales</span>
-                    </div>
-                    <div className="help-role-desc">Manages quotations, pricing, and customer relationships. Drives revenue targets.</div>
-                    <div className="help-role-section">
-                      <div className="help-role-label">Pages</div>
-                      <div className="help-role-tags">
-                        {ROLE_PAGE_ACCESS.Sales.map(p => <span key={p} className="help-role-tag">{p}</span>)}
-                      </div>
-                    </div>
-                    <div className="help-role-section">
-                      <div className="help-role-label">Quick Commands</div>
-                      <div className="help-role-tags">
-                        {ROLE_QUICK_COMMANDS.Sales.map(c => <span key={c} className="help-role-tag cmd">/{c.replace(/-/g, ' ')}</span>)}
-                      </div>
-                    </div>
-                    <div className="help-role-section">
-                      <div className="help-role-label">Key Actions</div>
-                      <div className="help-role-tags">
-                        {ROLE_ACTIONS.Sales.map(a => <span key={a} className="help-role-tag action">{a}</span>)}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Procurement */}
-                  <div className="help-role-card">
-                    <div className="help-role-header">
-                      <span className="help-role-dot" style={{ background: ROLE_COLORS.Procurement }} />
-                      <span className="help-role-name">Procurement</span>
-                    </div>
-                    <div className="help-role-desc">Handles shipping line negotiations, rate sourcing, and booking confirmations with liners.</div>
-                    <div className="help-role-section">
-                      <div className="help-role-label">Pages</div>
-                      <div className="help-role-tags">
-                        {ROLE_PAGE_ACCESS.Procurement.map(p => <span key={p} className="help-role-tag">{p}</span>)}
-                      </div>
-                    </div>
-                    <div className="help-role-section">
-                      <div className="help-role-label">Quick Commands</div>
-                      <div className="help-role-tags">
-                        {ROLE_QUICK_COMMANDS.Procurement.map(c => <span key={c} className="help-role-tag cmd">/{c.replace(/-/g, ' ')}</span>)}
-                      </div>
-                    </div>
-                    <div className="help-role-section">
-                      <div className="help-role-label">Key Actions</div>
-                      <div className="help-role-tags">
-                        {ROLE_ACTIONS.Procurement.map(a => <span key={a} className="help-role-tag action">{a}</span>)}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Finance */}
-                  <div className="help-role-card">
-                    <div className="help-role-header">
-                      <span className="help-role-dot" style={{ background: ROLE_COLORS.Finance }} />
-                      <span className="help-role-name">Finance</span>
-                    </div>
-                    <div className="help-role-desc">Manages credit approvals, customer flags (blacklist/credit hold), KYC verification, and tier changes.</div>
-                    <div className="help-role-section">
-                      <div className="help-role-label">Pages</div>
-                      <div className="help-role-tags">
-                        {ROLE_PAGE_ACCESS.Finance.map(p => <span key={p} className="help-role-tag">{p}</span>)}
-                      </div>
-                    </div>
-                    <div className="help-role-section">
-                      <div className="help-role-label">Quick Commands</div>
-                      <div className="help-role-tags">
-                        {ROLE_QUICK_COMMANDS.Finance.map(c => <span key={c} className="help-role-tag cmd">/{c.replace(/-/g, ' ')}</span>)}
-                      </div>
-                    </div>
-                    <div className="help-role-section">
-                      <div className="help-role-label">Key Actions</div>
-                      <div className="help-role-tags">
-                        {ROLE_ACTIONS.Finance.map(a => <span key={a} className="help-role-tag action">{a}</span>)}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Admin */}
-                  <div className="help-role-card">
-                    <div className="help-role-header">
-                      <span className="help-role-dot" style={{ background: ROLE_COLORS.Admin }} />
-                      <span className="help-role-name">Admin</span>
-                    </div>
-                    <div className="help-role-desc">Full access to all pages, commands, and actions. Use for testing or system administration.</div>
-                    <div className="help-role-section">
-                      <div className="help-role-label">Pages</div>
-                      <div className="help-role-tags">
-                        {ROLE_PAGE_ACCESS.Admin.map(p => <span key={p} className="help-role-tag">{p}</span>)}
-                      </div>
-                    </div>
-                    <div className="help-role-section">
-                      <div className="help-role-label">Quick Commands</div>
-                      <div className="help-role-tags">
-                        {ROLE_QUICK_COMMANDS.Admin.map(c => <span key={c} className="help-role-tag cmd">/{c.replace(/-/g, ' ')}</span>)}
-                      </div>
-                    </div>
-                    <div className="help-role-section">
-                      <div className="help-role-label">Key Actions</div>
-                      <div className="help-role-tags">
-                        {ROLE_ACTIONS.Admin.map(a => <span key={a} className="help-role-tag action">{a}</span>)}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </section>
-
+            <div className="grid grid-cols-2 gap-2">
+              <HelpCmdItem icon={<UserPlus size={13} />} cmd="/new customer" color={COLOR.primary}>
+                <strong>Fields:</strong> Name*, Location, Tier, Payment Terms<br />
+                Registers a new customer in the system with default settings.
+              </HelpCmdItem>
+              <HelpCmdItem icon={<PackagePlus size={13} />} cmd="/new inquiry" color="#0891b2">
+                <strong>Fields:</strong> Customer*, Request*, Origin, Destination, Channel, SBU<br />
+                Logs a new shipping inquiry and links it to the customer.
+              </HelpCmdItem>
+              <HelpCmdItem icon={<MessageSquarePlus size={13} />} cmd="/follow up" color="#16a34a">
+                <strong>Fields:</strong> Customer*, Note*, Mark Complete<br />
+                Records a follow-up interaction. Optionally closes the inquiry.
+              </HelpCmdItem>
+              <HelpCmdItem icon={<ListPlus size={13} />} cmd="/new task" color="#d97706">
+                <strong>Fields:</strong> Customer, Task*, Due Date<br />
+                Creates a task or reminder for the sales team.
+              </HelpCmdItem>
+              <HelpCmdItem icon={<FileSpreadsheet size={13} />} cmd="/quote" color="#7c3aed">
+                <strong>Fields:</strong> Customer*<br />
+                Initiates a quotation for the customer's pending inquiry.
+              </HelpCmdItem>
+              <HelpCmdItem icon={<Search size={13} />} cmd="/lookup" color="#64748b">
+                <strong>Fields:</strong> Search Query*<br />
+                Searches customers, inquiries, shipments, or any records.
+              </HelpCmdItem>
+              <HelpCmdItem icon={<ShieldAlert size={13} />} cmd="/blacklist" color="#dc2626">
+                <strong>Fields:</strong> Customer*, Action (Add/Remove)<br />
+                Adds or removes a customer from the blacklist.
+              </HelpCmdItem>
+              <HelpCmdItem icon={<CreditCard size={13} />} cmd="/credit hold" color="#ea580c">
+                <strong>Fields:</strong> Customer*, Action (Add/Remove)<br />
+                Puts a customer on credit hold or clears the hold.
+              </HelpCmdItem>
+              <HelpCmdItem icon={<ArrowUpDown size={13} />} cmd="/change tier" color="#0d9488">
+                <strong>Fields:</strong> Customer*, New Tier<br />
+                Changes customer tier (Key Account, Regular, Walk-in).
+              </HelpCmdItem>
+              <HelpCmdItem icon={<Zap size={13} />} cmd="/complete" color="#15803d">
+                <strong>Fields:</strong> Customer*, Note<br />
+                Marks the customer's pending inquiry as complete.
+              </HelpCmdItem>
+              <HelpCmdItem icon={<Anchor size={13} />} cmd="/new booking" color="#0d9488">
+                <strong>Fields:</strong> Customer*, Quote ID*, Shipping Line, Container Type, Qty, Urgent<br />
+                Creates a booking from a confirmed quotation. If urgent, skips Procurement.
+              </HelpCmdItem>
+              <HelpCmdItem icon={<Ship size={13} />} cmd="/confirm booking" color="#d97706">
+                <strong>Fields:</strong> Booking ID*, Vessel Name, Voyage Number<br />
+                Procurement confirms liner space and vessel allocation for a booking.
+              </HelpCmdItem>
+              <HelpCmdItem icon={<PackageCheck size={13} />} cmd="/release booking" color="#16a34a">
+                <strong>Fields:</strong> Booking ID*, Note<br />
+                CS releases container/collection instructions to the customer.
+              </HelpCmdItem>
             </div>
-          </div>
+            <p className="m-0 text-label italic text-fg-muted">* = required field</p>
+          </HelpSection>
+
+          {/* ===================== SECTION 3 ===================== */}
+          <HelpSection title="Inquiry Process Guide">
+            <p className="m-0 text-control leading-relaxed text-fg-label">
+              Step-by-step instructions for handling shipping inquiries - from first contact to confirmed booking.
+            </p>
+
+            {/* --- New Customer Flow --- */}
+            <HelpFlow badge={<Badge tone="info" className="uppercase tracking-label">New Customer</Badge>} title="When a new customer contacts you for the first time">
+              <HelpStep num={1} title="Register the customer">
+                Go to <strong>Command Center</strong> and click <HelpCode>/new customer</HelpCode>. Fill in the company name, location, tier (usually "Walk-in" or "Regular" for new customers), and payment terms ("Pay Upfront" for new customers).
+              </HelpStep>
+              <HelpStep num={2} title="Send KYC form">
+                Navigate to the <strong>KYC Form</strong> page. Fill in the customer's details, then use the <strong>Send KYC</strong> button to email it to them. The customer's KYC status will update to "Pending".
+              </HelpStep>
+              <HelpStep num={3} title="Log the inquiry">
+                In the <strong>Command Center</strong>, click <HelpCode>/new inquiry</HelpCode>. Select the customer, enter what they need (e.g. "12 reefer containers"), the origin and destination ports, communication channel, and SBU.
+              </HelpStep>
+              <HelpStep num={4} title="Check rates &amp; build quotation">
+                Use <HelpCode>/quote</HelpCode> with the customer name. The AI will look up available rates from AMS and help you build a quotation with margin calculations. If rates aren't available, a rate request goes to Procurement.
+              </HelpStep>
+              <HelpStep num={5} title="Send quotation &amp; follow up">
+                Once the quote is approved, send it from the <strong>Quotations</strong> page. Log follow-ups using <HelpCode>/follow up</HelpCode> as you communicate with the customer.
+              </HelpStep>
+              <HelpStep num={6} title="Confirm booking &amp; close inquiry">
+                When the customer confirms, use <HelpCode>/complete</HelpCode> to mark the inquiry as done. The shipment will appear in the <strong>Shipments</strong> page for tracking.
+              </HelpStep>
+            </HelpFlow>
+
+            {/* --- Existing Customer Flow --- */}
+            <HelpFlow badge={<Badge tone="success" className="uppercase tracking-label">Existing Customer</Badge>} title="When an existing customer sends a new inquiry">
+              <HelpStep num={1} title="Log the inquiry">
+                Go to <strong>Command Center</strong> and click <HelpCode>/new inquiry</HelpCode>. Start typing the customer name - it will autocomplete from existing records. Enter the request details, ports, channel, and SBU.
+              </HelpStep>
+              <HelpStep num={2} title="Check customer status">
+                The AI will automatically flag if the customer is <span className="text-danger">blacklisted</span> or on <span className="text-orange-fg">credit hold</span>. If flagged, resolve the issue before proceeding - use <HelpCode>/blacklist</HelpCode> or <HelpCode>/credit hold</HelpCode> to update flags.
+              </HelpStep>
+              <HelpStep num={3} title="Build quotation">
+                Use <HelpCode>/quote</HelpCode>. For Key Account customers, contracted rates from AMS are typically available. For Regular customers, the AI will find the best available spot or NAC rates. Margin is checked against the customer's minimum margin floor.
+              </HelpStep>
+              <HelpStep num={4} title="Send quote &amp; track">
+                Send the quotation from the <strong>Quotations</strong> page. Use <HelpCode>/new task</HelpCode> to set a reminder for follow-up. Log all interactions with <HelpCode>/follow up</HelpCode>.
+              </HelpStep>
+              <HelpStep num={5} title="Close the loop">
+                Once confirmed, use <HelpCode>/complete</HelpCode> to mark the inquiry done. The booking moves to <strong>Shipments</strong> for tracking through to delivery and POD.
+              </HelpStep>
+            </HelpFlow>
+
+            {/* --- Booking Process Flow --- */}
+            <HelpFlow badge={<Badge className="border-accent bg-accent uppercase tracking-label text-white">Post-Quotation</Badge>} title="Booking Process - After customer accepts a quotation">
+              <HelpStep num={1} title="CS creates a booking">
+                In the <strong>Command Center</strong>, click <HelpCode>/new booking</HelpCode>. Select the customer, enter the confirmed quote ID, shipping line, container type, and quantity. The booking starts at <strong>"Pending Liner"</strong> status.
+              </HelpStep>
+              <HelpStep num={2} title="Procurement confirms with liner">
+                Procurement contacts the shipping line, confirms vessel space, then uses <HelpCode>/confirm booking</HelpCode> with the booking ID, vessel name, and voyage number. Status advances to <strong>"Liner Confirmed"</strong>.
+              </HelpStep>
+              <HelpStep num={3} title="CS releases to customer">
+                CS uses <HelpCode>/release booking</HelpCode> to send container collection instructions to the customer. Status advances to <strong>"Released"</strong>. The shipment then appears in the <strong>Shipments</strong> page for tracking.
+              </HelpStep>
+            </HelpFlow>
+
+            {/* --- Urgent Booking Flow --- */}
+            <HelpFlow badge={<Badge className="border-danger bg-danger uppercase tracking-label text-white">Urgent Bypass</Badge>} urgent title="When a booking is time-critical or a spot rate is available">
+              <HelpStep num={1} title="CS books directly with liner">
+                In <HelpCode>/new booking</HelpCode>, check the <strong>"Urgent"</strong> checkbox. The booking skips "Pending Liner" and starts at <strong>"Liner Confirmed"</strong> directly. Procurement is <em>not</em> notified automatically.
+              </HelpStep>
+              <HelpStep num={2} title="Inform Procurement">
+                CS must notify Procurement about the urgent booking. The <strong>Shipments</strong> page will show an <span className="font-bold text-danger"><AlertTriangle size={11} aria-hidden="true" className="-mb-0.5 inline" /> URGENT</span> flag and a "Procurement not notified" warning until this is done.
+              </HelpStep>
+              <HelpStep num={3} title="CS releases to customer">
+                Same as normal flow - use <HelpCode>/release booking</HelpCode> to send instructions.
+              </HelpStep>
+            </HelpFlow>
+
+            {/* --- Tips --- */}
+            <div className="rounded-card border border-warning-line bg-warning-bg px-4 py-3">
+              <div className="mb-2 text-label font-bold uppercase tracking-label text-warning">Tips</div>
+              <ul className="m-0 flex list-disc flex-col gap-1.5 pl-4 text-control leading-relaxed text-fg-label marker:text-warning">
+                <li>You can always type free-form questions in the Command Center chat - the AI understands natural language too.</li>
+                <li>Use <HelpCode>/lookup</HelpCode> to quickly find any customer, inquiry ID, or shipment.</li>
+                <li>The <strong>Operations</strong> page shows overdue tasks and missing documents - check it daily.</li>
+                <li>Quotations below the customer's minimum margin floor will be routed for SBU head approval automatically.</li>
+                <li>Urgent bookings bypass Procurement but <strong>must</strong> be reported - check the Shipments page for unnotified bookings.</li>
+                <li>The <strong>Bookings Pipeline</strong> on the Shipments page shows the real-time status of all bookings with a workflow progress bar.</li>
+              </ul>
+            </div>
+          </HelpSection>
+
+          {/* ===================== SECTION 4 ===================== */}
+          <HelpSection title="Roles &amp; Permissions">
+            <p className="m-0 text-control leading-relaxed text-fg-label">
+              Each team member is assigned a role that determines which pages they can access, which quick commands they can use, and what actions they can perform. Use the role switcher in the top bar to preview different roles.
+            </p>
+
+            <div className="flex flex-col gap-3">
+              <HelpRoleCard role="CS" name="Customer Service (CS)">Front-line team handling customer communication, inquiries, and bookings.</HelpRoleCard>
+
+              <HelpRoleCard role="Sales" name="Sales">Manages quotations, pricing, and customer relationships. Drives revenue targets.</HelpRoleCard>
+
+              <HelpRoleCard role="Procurement" name="Procurement">Handles shipping line negotiations, rate sourcing, and booking confirmations with liners.</HelpRoleCard>
+
+              <HelpRoleCard role="Finance" name="Finance">Manages credit approvals, customer flags (blacklist/credit hold), KYC verification, and tier changes.</HelpRoleCard>
+
+              <HelpRoleCard role="Admin" name="Admin">Full access to all pages, commands, and actions. Use for testing or system administration.</HelpRoleCard>
+            </div>
+          </HelpSection>
         </div>
-      )}
+      </Modal>
     </>
   )
 }
 
-/* ---- Sub-components for help panel content ---- */
+/* ---- Navigation item ---- */
 
-function HelpNavItem({ icon, title, color, children }: { icon: React.ReactNode; title: string; color: string; children: React.ReactNode }) {
+// No colour transitions on the shell's buttons: a transition cut short by moving focus on makes React Aria
+// wait for it forever, and a Modal then loses its focus return when it is opened or closed with Enter.
+
+interface NavButtonProps {
+  icon: typeof MessageSquare
+  label: string
+  collapsed: boolean
+  active?: boolean
+  /** Not available to the role: stays focusable so its explanation can be reached, but does nothing. */
+  locked?: boolean
+  onClick?: () => void
+}
+
+function NavButton({ icon: Icon, label, collapsed, active, locked, onClick }: NavButtonProps) {
+  const restriction = 'Restricted - requires different role'
+  const button = (
+    <button
+      type="button"
+      aria-label={collapsed ? label : undefined}
+      aria-current={active ? 'page' : undefined}
+      aria-disabled={locked || undefined}
+      className={cn(
+        'mb-0.5 flex w-full select-none items-center rounded-control border border-transparent bg-transparent py-2 text-left font-sans text-control font-medium leading-normal text-fg-muted focus-visible:border-primary',
+        collapsed ? 'justify-center px-0' : 'gap-2 px-2.5',
+        active && 'bg-primary-subtle text-primary',
+        !active && !locked && 'hover:bg-surface-hover hover:text-fg',
+      )}
+      onClick={locked ? undefined : onClick}
+    >
+      <span className={cn('flex size-4 shrink-0 items-center justify-center', locked && 'opacity-35')}><Icon size={15} aria-hidden="true" /></span>
+      {!collapsed && <span className={cn(locked && 'opacity-35')}>{label}</span>}
+      {!collapsed && locked && <Lock size={10} aria-hidden="true" className="ml-auto opacity-35" />}
+    </button>
+  )
+  if (!collapsed && !locked) return button
+  const content = !locked ? label : collapsed ? `${label}: ${restriction}` : restriction
+  return <Tooltip content={content} placement="right">{button}</Tooltip>
+}
+
+/* ---- Sub-components for help content ---- */
+
+function HelpSection({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="help-nav-item">
-      <div className="help-nav-icon" style={{ color, background: color + '12' }}>{icon}</div>
+    <section className="flex flex-col gap-3 border-0 border-b border-line-soft py-5 first:pt-0 last:border-b-0 last:pb-0">
+      <h3 className="m-0 text-control font-bold uppercase tracking-label text-primary">{title}</h3>
+      {children}
+    </section>
+  )
+}
+
+function HelpNavItem({ icon, title, color, children }: { icon: ReactNode; title: string; color: string; children: ReactNode }) {
+  return (
+    <div className="flex items-start gap-3 rounded-card border border-line-soft bg-canvas px-3 py-2.5">
+      <div aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-control" style={{ color, background: color + '12' }}>{icon}</div>
       <div>
-        <div className="help-nav-title">{title}</div>
-        <div className="help-nav-desc">{children}</div>
+        <div className="mb-0.5 text-control font-bold text-fg">{title}</div>
+        <div className="text-control text-fg-label">{children}</div>
       </div>
     </div>
   )
 }
 
-function HelpCmdItem({ icon, cmd, color, children }: { icon: React.ReactNode; cmd: string; color: string; children: React.ReactNode }) {
+function HelpCmdItem({ icon, cmd, color, children }: { icon: ReactNode; cmd: string; color: string; children: ReactNode }) {
   return (
-    <div className="help-cmd-item">
-      <div className="help-cmd-head">
-        <span className="help-cmd-icon" style={{ color }}>{icon}</span>
-        <code className="help-cmd-name">{cmd}</code>
+    <div className="rounded-card border border-line-soft bg-canvas px-3 py-2.5">
+      <div className="mb-1.5 flex items-center gap-1.5">
+        <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center" style={{ color }}>{icon}</span>
+        <code className="rounded-control bg-primary-subtle px-1.5 font-mono text-control font-bold text-fg">{cmd}</code>
       </div>
-      <div className="help-cmd-desc">{children}</div>
+      <div className="text-label text-fg-label [&_strong]:uppercase [&_strong]:tracking-label [&_strong]:text-fg-muted">{children}</div>
+    </div>
+  )
+}
+
+function HelpFlow({ badge, title, urgent, children }: { badge: ReactNode; title: string; urgent?: boolean; children: ReactNode }) {
+  return (
+    <div className={cn('rounded-card border bg-canvas p-4', urgent ? 'border-danger-line' : 'border-line-soft')}>
+      {badge}
+      <h4 className="m-0 mt-2 mb-3 text-control font-bold text-fg">{title}</h4>
+      <ol className="m-0 flex list-none flex-col p-0">{children}</ol>
+    </div>
+  )
+}
+
+function HelpStep({ num, title, children }: { num: number; title: string; children: ReactNode }) {
+  return (
+    <li className="flex gap-3 border-0 border-b border-line-soft py-2.5 first:pt-0 last:border-b-0 last:pb-0">
+      <div className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-label font-extrabold text-white">{num}</div>
+      <div className="flex-1">
+        <strong className="mb-0.5 block text-control font-bold text-fg">{title}</strong>
+        <p className="m-0 text-control leading-relaxed text-fg-label">{children}</p>
+      </div>
+    </li>
+  )
+}
+
+function HelpCode({ children }: { children: ReactNode }) {
+  return <code className="whitespace-nowrap rounded-control bg-primary-subtle px-1 font-mono text-label font-semibold text-primary">{children}</code>
+}
+
+function HelpRoleCard({ role, name, children }: { role: UserRole; name: string; children: ReactNode }) {
+  return (
+    <div className="rounded-card border border-line-soft bg-surface px-4 py-3">
+      <div className="mb-1 flex items-center gap-2">
+        <span className="size-2.5 shrink-0 rounded-full" style={{ background: ROLE_COLORS[role] }} />
+        <span className="text-control font-bold text-fg">{name}</span>
+      </div>
+      <div className="mb-2.5 text-control text-fg-label">{children}</div>
+      <HelpRoleTags label="Pages" tags={ROLE_PAGE_ACCESS[role]} className="bg-disabled font-medium text-fg-label" />
+      <HelpRoleTags label="Quick Commands" tags={ROLE_QUICK_COMMANDS[role].map(c => `/${c.replace(/-/g, ' ')}`)} className="bg-primary-subtle font-mono font-semibold text-primary" />
+      <HelpRoleTags label="Key Actions" tags={ROLE_ACTIONS[role]} className="bg-accent/10 font-mono font-medium text-accent" />
+    </div>
+  )
+}
+
+function HelpRoleTags({ label, tags, className }: { label: string; tags: string[]; className: string }) {
+  return (
+    <div className="mb-2 last:mb-0">
+      <div className="mb-1 text-label font-bold uppercase tracking-label text-fg-muted">{label}</div>
+      <div className="flex flex-wrap gap-1">
+        {tags.map(tag => <span key={tag} className={cn('rounded-control px-1.5 py-0.5 text-label', className)}>{tag}</span>)}
+      </div>
     </div>
   )
 }
