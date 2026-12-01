@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Send, Sparkles, User as UserIcon, Wifi, WifiOff,
   UserPlus, PackagePlus, MessageSquarePlus, ListPlus,
@@ -21,7 +21,10 @@ import { apiGetLiners } from '../../api'
 import { useRole } from '../../RoleContext'
 import { useWebSocket } from '../../useWebSocket'
 import { COLOR } from '../ui/tokens'
-import { Button, Textarea } from '../ui'
+import {
+  Button, Checkbox, ComboBox, DatePicker, Field, Input, NumberInput, Select, Textarea, Tooltip,
+  type ComboBoxItem, type FieldControlProps, type Option,
+} from '../ui'
 import { cn } from '../../lib/cn'
 
 /* ------------------------------------------------------------------ */
@@ -50,6 +53,41 @@ const QUICK_COMMANDS: QuickCommand[] = [
   { id: 'confirm-booking',label: '/confirm booking',  icon: <Ship size={14} />,             color: '#d97706', description: 'Confirm liner space (Procurement)' },
   { id: 'release-booking',label: '/release booking',  icon: <PackageCheck size={14} />,     color: '#16a34a', description: 'Release container to customer' },
 ]
+
+/* ------------------------------------------------------------------ */
+/*  Form options and layout                                            */
+/* ------------------------------------------------------------------ */
+const opts = (values: readonly string[]): Option[] => values.map(v => ({ value: v, label: v }))
+const PRIORITY_OPTIONS = opts(INQUIRY_PRIORITIES)
+const INQUIRY_CHANNEL_OPTIONS = opts(['Email', 'WhatsApp', 'Phone'])
+const SBU_OPTIONS = opts(SBUS)
+const DELIVERY_OPTIONS: Option[] = [
+  { value: 'port-to-port', label: 'Port to Port' },
+  { value: 'door-to-door', label: 'Door to Door' },
+  { value: 'port-to-door', label: 'Port to Door' },
+  { value: 'door-to-port', label: 'Door to Port' },
+]
+const COMMODITY_OPTIONS = opts(COMMODITY_TYPES)
+const CONTAINER_OPTIONS = opts(CONTAINER_TYPES)
+const FCL_OPTIONS = opts(['FCL', 'LCL'])
+const CUSTOMER_TYPE_OPTIONS = opts(CUSTOMER_TYPES)
+const CONTACT_CHANNEL_OPTIONS: Option[] = [{ value: '', label: '- None -' }, ...opts(['Email', 'WhatsApp', 'WeChat'])]
+const TIER_OPTIONS = opts(['Key Account', 'Regular', 'Walk-in'])
+const PAYMENT_OPTIONS = opts(['Pay Upfront', '30-Day Credit', '60-Day Credit'])
+const BLACKLIST_ACTION_OPTIONS: Option[] = [{ value: 'add', label: 'Add to Blacklist' }, { value: 'remove', label: 'Remove from Blacklist' }]
+const CREDIT_HOLD_ACTION_OPTIONS: Option[] = [{ value: 'add', label: 'Put on Credit Hold' }, { value: 'remove', label: 'Clear Credit Hold' }]
+
+// Two fields side by side
+const ROW = 'grid grid-cols-2 gap-x-4 gap-y-3'
+
+const uniqueItems = (items: ComboBoxItem[]): ComboBoxItem[] => {
+  const seen = new Set<string>()
+  return items.filter(item => {
+    if (!item.value || seen.has(item.value)) return false
+    seen.add(item.value)
+    return true
+  })
+}
 
 /* ------------------------------------------------------------------ */
 /*  Form state types                                                   */
@@ -125,7 +163,7 @@ export default function ChatAssistant({
   const [confirmBkgForm, setConfirmBkgForm] = useState<ConfirmBookingForm>({ bookingId: '', vesselName: '', voyageNumber: '' })
   const [releaseBkgForm, setReleaseBkgForm] = useState<ReleaseBookingForm>({ bookingId: '', note: '' })
 
-  const customerNames = customers.map(c => c.name)
+  const customerItems = useMemo(() => uniqueItems(customers.map(c => ({ value: c.name }))), [customers])
   const [linerList, setLinerList] = useState<LinerRecord[]>([])
   useEffect(() => { apiGetLiners().then(setLinerList).catch(() => {}) }, [])
   const formatLinerLabel = (name: string) => {
@@ -220,7 +258,11 @@ export default function ChatAssistant({
     setReleaseBkgForm({ bookingId: '', note: '' })
   }
 
-  const closeCommand = () => setActiveCmd(null)
+  // The form unmounts, so keyboard focus goes back to the composer
+  const closeCommand = () => {
+    setActiveCmd(null)
+    composerRef.current?.focus()
+  }
 
   const submitForm = () => {
     let message = ''
@@ -287,160 +329,161 @@ export default function ChatAssistant({
   }
 
   // ------- Render active form -------
+  const updateContainer = (idx: number, patch: Partial<ContainerLine>) =>
+    setInqForm(p => ({ ...p, containers: p.containers.map((cc, i) => i === idx ? { ...cc, ...patch } : cc) }))
+
+  // Customer picker shared by most commands: free text, suggestions from the customer list
+  const customerCombo = (value: string, onChange: (v: string) => void) => (ids: FieldControlProps) => (
+    <ComboBox {...ids} value={value} onChange={onChange} items={customerItems} placeholder="Select or type customer name" autoFocus />
+  )
+
   const renderForm = () => {
     if (!activeCmd) return null
     const cmd = QUICK_COMMANDS.find(c => c.id === activeCmd)
     if (!cmd) return null
 
     return (
-      <div className="qc-form-overlay">
-        <div className="qc-form-header">
-          <div className="qc-form-header-left">
-            <span className="qc-form-icon" style={{ color: cmd.color, background: cmd.color + '12' }}>{cmd.icon}</span>
-            <span className="qc-form-title">{cmd.label}</span>
+      <section aria-label={`${cmd.label} form`} className="border-0 border-t border-line-soft bg-surface">
+        <div className="flex items-center justify-between border-0 border-b border-line-soft px-4 py-2.5">
+          <div className="flex items-center gap-2">
+            <span aria-hidden="true" className="flex size-7 items-center justify-center rounded-card" style={{ color: cmd.color, background: cmd.color + '12' }}>{cmd.icon}</span>
+            <h3 className="m-0 font-mono text-control font-bold text-fg">{cmd.label}</h3>
           </div>
-          <button className="qc-form-close" onClick={closeCommand}><X size={14} /></button>
+          <Tooltip content="Close">
+            <Button size="sm" className="w-7 px-0" icon={<X size={14} aria-hidden="true" />} aria-label="Close form" onClick={closeCommand} />
+          </Tooltip>
         </div>
-        <div className="qc-form-body" style={activeCmd === 'new-inquiry' ? { maxHeight: 500 } : undefined}>
+        <div className={cn('flex flex-col gap-3 overflow-y-auto p-4', activeCmd === 'new-inquiry' ? 'max-h-[500px]' : 'max-h-[280px]')}>
           {activeCmd === 'new-inquiry' && (
             <>
-              <FormField label="Customer Name" required>
-                <input className="qc-input" list="qc-cust-list" placeholder="Select or type customer name" value={inqForm.customer} onChange={e => setInqForm(p => ({ ...p, customer: e.target.value }))} autoFocus />
-                <datalist id="qc-cust-list">{customerNames.map(n => <option key={n} value={n} />)}</datalist>
-              </FormField>
-              <FormField label="Contact Person">
-                <input className="qc-input" placeholder="Name of the person making the inquiry" value={inqForm.contactPerson} onChange={e => setInqForm(p => ({ ...p, contactPerson: e.target.value }))} />
-              </FormField>
-              <FormField label="Request / Description" required>
-                <input className="qc-input" placeholder="e.g. 2x 40 HC Colombo to Hamburg - garments" value={inqForm.request} onChange={e => setInqForm(p => ({ ...p, request: e.target.value }))} />
-              </FormField>
-              <div className="qc-form-row">
-                <FormField label="Origin">
-                  <input className="qc-input" placeholder="e.g. Colombo/Sri Lanka" value={inqForm.origin} onChange={e => setInqForm(p => ({ ...p, origin: e.target.value }))} />
-                </FormField>
-                <FormField label="Priority">
-                  <select className="qc-select" value={inqForm.priority} onChange={e => setInqForm(p => ({ ...p, priority: e.target.value as InquiryPriority }))}>
-                    {INQUIRY_PRIORITIES.map(p => <option key={p} value={p}>{p}</option>)}
-                  </select>
-                </FormField>
+              <Field label="Customer Name" required>
+                {customerCombo(inqForm.customer, v => setInqForm(p => ({ ...p, customer: v })))}
+              </Field>
+              <Field label="Contact Person">
+                {ids => <Input {...ids} placeholder="Name of the person making the inquiry" value={inqForm.contactPerson} onChange={e => setInqForm(p => ({ ...p, contactPerson: e.target.value }))} />}
+              </Field>
+              <Field label="Request / Description" required>
+                {ids => <Input {...ids} placeholder="e.g. 2x 40 HC Colombo to Hamburg - garments" value={inqForm.request} onChange={e => setInqForm(p => ({ ...p, request: e.target.value }))} />}
+              </Field>
+              <div className={ROW}>
+                <Field label="Origin">
+                  {ids => <Input {...ids} placeholder="e.g. Colombo/Sri Lanka" value={inqForm.origin} onChange={e => setInqForm(p => ({ ...p, origin: e.target.value }))} />}
+                </Field>
+                <Field label="Priority">
+                  {ids => <Select {...ids} value={inqForm.priority} onChange={v => setInqForm(p => ({ ...p, priority: v as InquiryPriority }))} options={PRIORITY_OPTIONS} />}
+                </Field>
               </div>
-              <div className="qc-form-row">
-                <FormField label="Channel">
-                  <select className="qc-select" value={inqForm.channel} onChange={e => { setInqForm(p => ({ ...p, channel: e.target.value as 'WhatsApp' | 'Email' | 'Phone', contactChannelId: '' })) }}>
-                    <option>Email</option><option>WhatsApp</option><option>Phone</option>
-                  </select>
-                </FormField>
-                <FormField label={inqForm.channel === 'Email' ? 'Email Address' : inqForm.channel === 'WhatsApp' ? 'WhatsApp Number' : 'Phone Number'}>
-                  <input className="qc-input" type={inqForm.channel === 'Email' ? 'email' : 'tel'} value={inqForm.contactChannelId} onChange={e => setInqForm(p => ({ ...p, contactChannelId: e.target.value }))} placeholder={inqForm.channel === 'Email' ? 'e.g. john@acme.com' : inqForm.channel === 'WhatsApp' ? 'e.g. +94 77 123 4567' : 'e.g. +94 11 234 5678'} />
-                </FormField>
+              <div className={ROW}>
+                <Field label="Channel">
+                  {ids => <Select {...ids} value={inqForm.channel} onChange={v => { setInqForm(p => ({ ...p, channel: v as 'WhatsApp' | 'Email' | 'Phone', contactChannelId: '' })) }} options={INQUIRY_CHANNEL_OPTIONS} />}
+                </Field>
+                <Field label={inqForm.channel === 'Email' ? 'Email Address' : inqForm.channel === 'WhatsApp' ? 'WhatsApp Number' : 'Phone Number'}>
+                  {ids => <Input {...ids} type={inqForm.channel === 'Email' ? 'email' : 'tel'} value={inqForm.contactChannelId} onChange={e => setInqForm(p => ({ ...p, contactChannelId: e.target.value }))} placeholder={inqForm.channel === 'Email' ? 'e.g. john@acme.com' : inqForm.channel === 'WhatsApp' ? 'e.g. +94 77 123 4567' : 'e.g. +94 11 234 5678'} />}
+                </Field>
               </div>
-              <div className="qc-form-row">
-                <FormField label="SBU">
-                  <select className="qc-select" value={inqForm.sbu} onChange={e => setInqForm(p => ({ ...p, sbu: e.target.value as SBU }))}>
-                    {SBUS.map(s => <option key={s} value={s}>{s}</option>)}
-                  </select>
-                </FormField>
-                <FormField label="Delivery Type">
-                  <select className="qc-select" value={inqForm.deliveryType} onChange={e => setInqForm(p => ({ ...p, deliveryType: e.target.value as DeliveryType }))}>
-                    <option value="port-to-port">Port to Port</option>
-                    <option value="door-to-door">Door to Door</option>
-                    <option value="port-to-door">Port to Door</option>
-                    <option value="door-to-port">Door to Port</option>
-                  </select>
-                </FormField>
+              <div className={ROW}>
+                <Field label="SBU">
+                  {ids => <Select {...ids} value={inqForm.sbu} onChange={v => setInqForm(p => ({ ...p, sbu: v as SBU }))} options={SBU_OPTIONS} />}
+                </Field>
+                <Field label="Delivery Type">
+                  {ids => <Select {...ids} value={inqForm.deliveryType} onChange={v => setInqForm(p => ({ ...p, deliveryType: v as DeliveryType }))} options={DELIVERY_OPTIONS} />}
+                </Field>
               </div>
-              <div className="qc-form-row">
-                <FormField label="Preferred Liners">
-                  <TagInput
-                    values={inqForm.preferredLiners}
-                    onChange={preferredLiners => setInqForm(p => ({ ...p, preferredLiners }))}
-                    suggestions={linerList.map(l => l.name)}
-                    placeholder="Type to add liners..."
-                    formatLabel={formatLinerLabel}
-                  />
-                </FormField>
-                <FormField label="Remarks">
-                  <input className="qc-input" value={inqForm.remark} onChange={e => setInqForm(p => ({ ...p, remark: e.target.value }))} placeholder="Any special instructions or notes" />
-                </FormField>
+              <div className={ROW}>
+                <Field label="Preferred Liners">
+                  {ids => (
+                    <TagInput
+                      id={ids.id}
+                      aria-labelledby={ids['aria-labelledby']}
+                      values={inqForm.preferredLiners}
+                      onChange={preferredLiners => setInqForm(p => ({ ...p, preferredLiners }))}
+                      suggestions={linerList.map(l => l.name)}
+                      placeholder="Type to add liners..."
+                      formatLabel={formatLinerLabel}
+                    />
+                  )}
+                </Field>
+                <Field label="Remarks">
+                  {ids => <Input {...ids} value={inqForm.remark} onChange={e => setInqForm(p => ({ ...p, remark: e.target.value }))} placeholder="Any special instructions or notes" />}
+                </Field>
               </div>
 
               {/* Containers */}
-              <div style={{ marginTop: 10, borderTop: '1px solid var(--border)', paddingTop: 10 }}>
-                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text)', marginBottom: 8 }}>Containers</div>
+              <div className="flex flex-col gap-2 border-0 border-t border-line-soft pt-3">
+                <div className="text-control font-bold text-fg">Containers</div>
                 {inqForm.containers.map((c, idx) => (
-                  <div key={idx} style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 10, marginBottom: 8, background: 'var(--bg)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                      <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>Container {idx + 1}</span>
+                  <div key={idx} className="flex flex-col gap-3 rounded-card border border-line-soft bg-canvas p-3">
+                    <div className="flex h-7 items-center justify-between">
+                      <span className="text-label font-semibold text-fg-muted">Container {idx + 1}</span>
                       {inqForm.containers.length > 1 && (
-                        <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 2 }} onClick={() => setInqForm(p => ({ ...p, containers: p.containers.filter((_, i) => i !== idx) }))}>
-                          <X size={12} />
-                        </button>
+                        <Tooltip content="Remove container">
+                          <Button variant="ghost" size="sm" className="w-7 px-0 text-fg-muted" icon={<X size={14} aria-hidden="true" />} aria-label={`Remove container ${idx + 1}`} onClick={() => setInqForm(p => ({ ...p, containers: p.containers.filter((_, i) => i !== idx) }))} />
+                        </Tooltip>
                       )}
                     </div>
-                    <div className="qc-form-row" style={{ marginBottom: 6 }}>
-                      <FormField label="Commodity Type">
-                        <select className="qc-select" value={c.commodityType} onChange={e => setInqForm(p => ({ ...p, containers: p.containers.map((cc, i) => i === idx ? { ...cc, commodityType: e.target.value as CommodityType } : cc) }))}>
-                          {COMMODITY_TYPES.map(ct => <option key={ct} value={ct}>{ct}</option>)}
-                        </select>
-                      </FormField>
-                      <FormField label="Commodity Name">
-                        <input className="qc-input" value={c.commodityName} onChange={e => setInqForm(p => ({ ...p, containers: p.containers.map((cc, i) => i === idx ? { ...cc, commodityName: e.target.value } : cc) }))} placeholder="e.g. Cotton T-shirts" />
-                      </FormField>
+                    <div className={ROW}>
+                      <Field label="Commodity Type">
+                        {ids => <Select {...ids} value={c.commodityType} onChange={v => updateContainer(idx, { commodityType: v as CommodityType })} options={COMMODITY_OPTIONS} />}
+                      </Field>
+                      <Field label="Commodity Name">
+                        {ids => <Input {...ids} value={c.commodityName} onChange={e => updateContainer(idx, { commodityName: e.target.value })} placeholder="e.g. Cotton T-shirts" />}
+                      </Field>
                     </div>
-                    <div className="qc-form-row" style={{ marginBottom: 6 }}>
-                      <FormField label="Destination">
-                        <input className="qc-input" value={c.destination} onChange={e => setInqForm(p => ({ ...p, containers: p.containers.map((cc, i) => i === idx ? { ...cc, destination: e.target.value } : cc) }))} placeholder="e.g. Hamburg/Germany" />
-                      </FormField>
-                      <FormField label="Container Type">
-                        <select className="qc-select" value={c.containerType} onChange={e => setInqForm(p => ({ ...p, containers: p.containers.map((cc, i) => i === idx ? { ...cc, containerType: e.target.value as ContainerType } : cc) }))}>
-                          {CONTAINER_TYPES.map(ct => <option key={ct} value={ct}>{ct}</option>)}
-                        </select>
-                      </FormField>
+                    <div className={ROW}>
+                      <Field label="Destination">
+                        {ids => <Input {...ids} value={c.destination} onChange={e => updateContainer(idx, { destination: e.target.value })} placeholder="e.g. Hamburg/Germany" />}
+                      </Field>
+                      <Field label="Container Type">
+                        {ids => <Select {...ids} value={c.containerType} onChange={v => updateContainer(idx, { containerType: v as ContainerType })} options={CONTAINER_OPTIONS} />}
+                      </Field>
                     </div>
-                    <div className="qc-form-row">
-                      <FormField label="Qty">
-                        <input className="qc-input" type="number" value={c.quantity} onChange={e => setInqForm(p => ({ ...p, containers: p.containers.map((cc, i) => i === idx ? { ...cc, quantity: Math.max(1, Number(e.target.value)) } : cc) }))} min={1} />
-                      </FormField>
-                      <FormField label="Weight (kg)">
-                        <input className="qc-input" type="number" value={c.weight} onChange={e => setInqForm(p => ({ ...p, containers: p.containers.map((cc, i) => i === idx ? { ...cc, weight: e.target.value === '' ? '' : Number(e.target.value) } : cc) }))} min={0} placeholder="e.g. 18000" />
-                      </FormField>
-                      <FormField label="FCL / LCL">
-                        <select className="qc-select" value={c.isFcl ? 'FCL' : 'LCL'} onChange={e => setInqForm(p => ({ ...p, containers: p.containers.map((cc, i) => i === idx ? { ...cc, isFcl: e.target.value === 'FCL' } : cc) }))}>
-                          <option value="FCL">FCL</option>
-                          <option value="LCL">LCL</option>
-                        </select>
-                      </FormField>
+                    <div className="grid grid-cols-3 gap-x-4 gap-y-3">
+                      <Field label="Qty">
+                        {ids => <NumberInput {...ids} value={c.quantity} onChange={e => updateContainer(idx, { quantity: Math.max(1, Number(e.target.value)) })} min={1} />}
+                      </Field>
+                      <Field label="Weight (kg)">
+                        {ids => <NumberInput {...ids} value={c.weight} onChange={e => updateContainer(idx, { weight: e.target.value === '' ? '' : Number(e.target.value) })} min={0} placeholder="e.g. 18000" />}
+                      </Field>
+                      <Field label="FCL / LCL">
+                        {ids => <Select {...ids} value={c.isFcl ? 'FCL' : 'LCL'} onChange={v => updateContainer(idx, { isFcl: v === 'FCL' })} options={FCL_OPTIONS} />}
+                      </Field>
                     </div>
-                    <div className="qc-form-row" style={{ marginBottom: 6 }}>
-                      <FormField label="Zip Code">
-                        <input className="qc-input" value={c.zipCode} onChange={e => setInqForm(p => ({ ...p, containers: p.containers.map((cc, i) => i === idx ? { ...cc, zipCode: e.target.value } : cc) }))} placeholder="e.g. 20095" />
-                      </FormField>
-                      <FormField label="Free Time (days)">
-                        <input className="qc-input" type="number" value={c.freeTime} onChange={e => setInqForm(p => ({ ...p, containers: p.containers.map((cc, i) => i === idx ? { ...cc, freeTime: e.target.value === '' ? '' : Number(e.target.value) } : cc) }))} min={0} placeholder="e.g. 14" />
-                      </FormField>
+                    <div className={ROW}>
+                      <Field label="Zip Code">
+                        {ids => <Input {...ids} value={c.zipCode} onChange={e => updateContainer(idx, { zipCode: e.target.value })} placeholder="e.g. 20095" />}
+                      </Field>
+                      <Field label="Free Time (days)">
+                        {ids => <NumberInput {...ids} value={c.freeTime} onChange={e => updateContainer(idx, { freeTime: e.target.value === '' ? '' : Number(e.target.value) })} min={0} placeholder="e.g. 14" />}
+                      </Field>
                     </div>
-                    <div className="qc-form-row" style={{ marginBottom: 6 }}>
-                      <FormField label="Door Agent">
-                        <TagInput
-                          values={c.doorAgents}
-                          onChange={doorAgents => setInqForm(p => ({ ...p, containers: p.containers.map((cc, i) => i === idx ? { ...cc, doorAgents } : cc) }))}
-                          suggestions={linerList.map(l => l.name)}
-                          placeholder="Type to add agents..."
-                          formatLabel={formatLinerLabel}
-                        />
-                      </FormField>
+                    <div className={ROW}>
+                      <Field label="Door Agent">
+                        {ids => (
+                          <TagInput
+                            id={ids.id}
+                            aria-labelledby={ids['aria-labelledby']}
+                            values={c.doorAgents}
+                            onChange={doorAgents => updateContainer(idx, { doorAgents })}
+                            suggestions={linerList.map(l => l.name)}
+                            placeholder="Type to add agents..."
+                            formatLabel={formatLinerLabel}
+                          />
+                        )}
+                      </Field>
                     </div>
                   </div>
                 ))}
-                <button
-                  style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, color: 'var(--accent)', background: 'none', border: '1px solid var(--border)', borderRadius: 6, padding: '4px 10px', cursor: 'pointer' }}
+                <Button
+                  size="sm"
+                  className="self-start"
+                  icon={<Plus size={14} aria-hidden="true" />}
                   onClick={() => {
                     const first = inqForm.containers[0]
                     setInqForm(p => ({ ...p, containers: [...p.containers, { ...emptyContainerLine(), commodityType: first?.commodityType ?? 'Miscellaneous manufactured articles - furniture, toys', commodityName: first?.commodityName ?? '', destination: first?.destination ?? '' }] }))
                   }}
                 >
-                  <Plus size={11} /> Add Container
-                </button>
+                  Add Container
+                </Button>
               </div>
             </>
           )}
@@ -450,65 +493,56 @@ export default function ChatAssistant({
               : []
             return (
             <>
-              <FormField label="Customer Name" required>
-                <input className="qc-input" placeholder="e.g. Lanka Exports" value={custForm.name} onChange={e => setCustForm(p => ({ ...p, name: e.target.value }))} autoFocus />
-              </FormField>
+              <Field label="Customer Name" required>
+                {ids => <Input {...ids} placeholder="e.g. Lanka Exports" value={custForm.name} onChange={e => setCustForm(p => ({ ...p, name: e.target.value }))} autoFocus />}
+              </Field>
               {dupes.length > 0 && (
-                <div style={{ padding: '8px 12px', background: 'rgba(217,119,6,0.06)', border: '1px solid rgba(217,119,6,0.2)', borderRadius: 8, fontSize: 11, marginBottom: 8 }}>
-                  <div style={{ fontWeight: 700, color: '#b45309', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
-                    <ShieldAlert size={12} /> Possible duplicate{dupes.length > 1 ? 's' : ''} detected
+                <div role="status" className="rounded-card border border-warning-line bg-warning-bg px-3 py-2 text-label">
+                  <div className="mb-1 flex items-center gap-1 font-bold text-warning">
+                    <ShieldAlert size={12} aria-hidden="true" /> Possible duplicate{dupes.length > 1 ? 's' : ''} detected
                   </div>
                   {dupes.slice(0, 3).map(d => (
-                    <div key={d.customer.id} style={{ color: 'var(--text-secondary)', marginTop: 2 }}>
+                    <div key={d.customer.id} className="mt-0.5 text-fg-label">
                       <strong>{d.customer.name}</strong> ({d.customer.id}) - {d.reasons.join(', ')} · score {d.score}
                     </div>
                   ))}
                 </div>
               )}
-              <div className="qc-form-row">
-                <FormField label="Customer Type">
-                  <select className="qc-select" value={custForm.customerType} onChange={e => setCustForm(p => ({ ...p, customerType: e.target.value as CustomerType }))}>
-                    {CUSTOMER_TYPES.map(t => <option key={t}>{t}</option>)}
-                  </select>
-                </FormField>
-                <FormField label="Contact Person">
-                  <input className="qc-input" placeholder="e.g. John Silva" value={custForm.contactPerson} onChange={e => setCustForm(p => ({ ...p, contactPerson: e.target.value }))} />
-                </FormField>
+              <div className={ROW}>
+                <Field label="Customer Type">
+                  {ids => <Select {...ids} value={custForm.customerType} onChange={v => setCustForm(p => ({ ...p, customerType: v as CustomerType }))} options={CUSTOMER_TYPE_OPTIONS} />}
+                </Field>
+                <Field label="Contact Person">
+                  {ids => <Input {...ids} placeholder="e.g. John Silva" value={custForm.contactPerson} onChange={e => setCustForm(p => ({ ...p, contactPerson: e.target.value }))} />}
+                </Field>
               </div>
-              <div className="qc-form-row">
-                <FormField label="Contact Channel">
-                  <select className="qc-select" value={custForm.contactChannel} onChange={e => setCustForm(p => ({ ...p, contactChannel: e.target.value as NewCustomerForm['contactChannel'], contactChannelValue: '' }))}>
-                    <option value="">- None -</option>
-                    <option value="Email">Email</option>
-                    <option value="WhatsApp">WhatsApp</option>
-                    <option value="WeChat">WeChat</option>
-                  </select>
-                </FormField>
+              <div className={ROW}>
+                <Field label="Contact Channel">
+                  {ids => <Select {...ids} value={custForm.contactChannel} onChange={v => setCustForm(p => ({ ...p, contactChannel: v as NewCustomerForm['contactChannel'], contactChannelValue: '' }))} options={CONTACT_CHANNEL_OPTIONS} />}
+                </Field>
                 {custForm.contactChannel && (
-                  <FormField label={custForm.contactChannel === 'Email' ? 'Email Address' : custForm.contactChannel === 'WhatsApp' ? 'WhatsApp Number' : 'WeChat ID'}>
-                    <input
-                      className="qc-input"
-                      placeholder={custForm.contactChannel === 'Email' ? 'e.g. john@lanka.lk' : custForm.contactChannel === 'WhatsApp' ? 'e.g. +94 77 123 4567' : 'e.g. john_silva_lk'}
-                      value={custForm.contactChannelValue}
-                      onChange={e => setCustForm(p => ({ ...p, contactChannelValue: e.target.value }))}
-                    />
-                  </FormField>
+                  <Field label={custForm.contactChannel === 'Email' ? 'Email Address' : custForm.contactChannel === 'WhatsApp' ? 'WhatsApp Number' : 'WeChat ID'}>
+                    {ids => (
+                      <Input
+                        {...ids}
+                        placeholder={custForm.contactChannel === 'Email' ? 'e.g. john@lanka.lk' : custForm.contactChannel === 'WhatsApp' ? 'e.g. +94 77 123 4567' : 'e.g. john_silva_lk'}
+                        value={custForm.contactChannelValue}
+                        onChange={e => setCustForm(p => ({ ...p, contactChannelValue: e.target.value }))}
+                      />
+                    )}
+                  </Field>
                 )}
               </div>
-              <FormField label="Location">
-                <input className="qc-input" placeholder="e.g. Colombo, Sri Lanka" value={custForm.location} onChange={e => setCustForm(p => ({ ...p, location: e.target.value }))} />
-              </FormField>
-              <div className="qc-form-row">
-                <FormField label="Tier">
-                  <select className="qc-select" value={custForm.tier} onChange={e => setCustForm(p => ({ ...p, tier: e.target.value as CustomerTier }))}>
-                    <option>Key Account</option><option>Regular</option><option>Walk-in</option>
-                  </select>
-                </FormField>
-                <FormField label="Payment Terms">
-                  <select className="qc-select" value={custForm.payment} onChange={e => setCustForm(p => ({ ...p, payment: e.target.value as PaymentTerms }))}>
-                    <option>Pay Upfront</option><option>30-Day Credit</option><option>60-Day Credit</option>
-                  </select>
-                </FormField>
+              <Field label="Location">
+                {ids => <Input {...ids} placeholder="e.g. Colombo, Sri Lanka" value={custForm.location} onChange={e => setCustForm(p => ({ ...p, location: e.target.value }))} />}
+              </Field>
+              <div className={ROW}>
+                <Field label="Tier">
+                  {ids => <Select {...ids} value={custForm.tier} onChange={v => setCustForm(p => ({ ...p, tier: v as CustomerTier }))} options={TIER_OPTIONS} />}
+                </Field>
+                <Field label="Payment Terms">
+                  {ids => <Select {...ids} value={custForm.payment} onChange={v => setCustForm(p => ({ ...p, payment: v as PaymentTerms }))} options={PAYMENT_OPTIONS} />}
+                </Field>
               </div>
             </>
             )
@@ -516,153 +550,135 @@ export default function ChatAssistant({
           {/* new-inquiry is handled by renderNewInquiryModal() */}
           {activeCmd === 'follow-up' && (
             <>
-              <FormField label="Customer" required>
-                <input className="qc-input" list="qc-cust-list2" placeholder="Select or type customer name" value={fuForm.customer} onChange={e => setFuForm(p => ({ ...p, customer: e.target.value }))} autoFocus />
-                <datalist id="qc-cust-list2">{customerNames.map(n => <option key={n} value={n} />)}</datalist>
-              </FormField>
-              <FormField label="Follow-up Note" required>
-                <textarea className="qc-textarea" placeholder="e.g. Called, awaiting SI submission." value={fuForm.note} onChange={e => setFuForm(p => ({ ...p, note: e.target.value }))} rows={3} />
-              </FormField>
-              <label className="qc-checkbox-label">
-                <input type="checkbox" checked={fuForm.markComplete} onChange={e => setFuForm(p => ({ ...p, markComplete: e.target.checked }))} />
-                <span>Mark inquiry as complete</span>
-              </label>
+              <Field label="Customer" required>
+                {customerCombo(fuForm.customer, v => setFuForm(p => ({ ...p, customer: v })))}
+              </Field>
+              <Field label="Follow-up Note" required>
+                {ids => <Textarea {...ids} placeholder="e.g. Called, awaiting SI submission." value={fuForm.note} onChange={e => setFuForm(p => ({ ...p, note: e.target.value }))} rows={3} />}
+              </Field>
+              <Checkbox checked={fuForm.markComplete} onChange={v => setFuForm(p => ({ ...p, markComplete: v }))}>
+                Mark inquiry as complete
+              </Checkbox>
             </>
           )}
           {activeCmd === 'new-task' && (
             <>
-              <FormField label="Customer">
-                <input className="qc-input" list="qc-cust-list3" placeholder="Select or type customer name" value={taskForm.customer} onChange={e => setTaskForm(p => ({ ...p, customer: e.target.value }))} autoFocus />
-                <datalist id="qc-cust-list3">{customerNames.map(n => <option key={n} value={n} />)}</datalist>
-              </FormField>
-              <FormField label="Task Description" required>
-                <input className="qc-input" placeholder="e.g. Send quotation" value={taskForm.task} onChange={e => setTaskForm(p => ({ ...p, task: e.target.value }))} />
-              </FormField>
-              <FormField label="Due Date">
-                <input className="qc-input" type="date" value={taskForm.dueDate} onChange={e => setTaskForm(p => ({ ...p, dueDate: e.target.value }))} />
-              </FormField>
+              <Field label="Customer">
+                {customerCombo(taskForm.customer, v => setTaskForm(p => ({ ...p, customer: v })))}
+              </Field>
+              <Field label="Task Description" required>
+                {ids => <Input {...ids} placeholder="e.g. Send quotation" value={taskForm.task} onChange={e => setTaskForm(p => ({ ...p, task: e.target.value }))} />}
+              </Field>
+              <Field label="Due Date">
+                {ids => <DatePicker {...ids} value={taskForm.dueDate} onChange={v => setTaskForm(p => ({ ...p, dueDate: v }))} />}
+              </Field>
             </>
           )}
           {activeCmd === 'quote' && (
-            <FormField label="Customer" required>
-              <input className="qc-input" list="qc-cust-list4" placeholder="Select or type customer name" value={quoteForm.customer} onChange={e => setQuoteForm({ customer: e.target.value })} autoFocus />
-              <datalist id="qc-cust-list4">{customerNames.map(n => <option key={n} value={n} />)}</datalist>
-            </FormField>
+            <Field label="Customer" required>
+              {customerCombo(quoteForm.customer, v => setQuoteForm({ customer: v }))}
+            </Field>
           )}
           {activeCmd === 'lookup' && (
-            <FormField label="Search Query" required>
-              <input className="qc-input" placeholder="e.g. Hayleys Logistics, INQ-1041, shipments" value={lookupForm.query} onChange={e => setLookupForm({ query: e.target.value })} autoFocus />
-            </FormField>
+            <Field label="Search Query" required>
+              {ids => <Input {...ids} placeholder="e.g. Hayleys Logistics, INQ-1041, shipments" value={lookupForm.query} onChange={e => setLookupForm({ query: e.target.value })} autoFocus />}
+            </Field>
           )}
           {activeCmd === 'blacklist' && (
             <>
-              <FormField label="Customer" required>
-                <input className="qc-input" list="qc-cust-list5" placeholder="Select or type customer name" value={blForm.customer} onChange={e => setBlForm(p => ({ ...p, customer: e.target.value }))} autoFocus />
-                <datalist id="qc-cust-list5">{customerNames.map(n => <option key={n} value={n} />)}</datalist>
-              </FormField>
-              <FormField label="Action">
-                <select className="qc-select" value={blForm.action} onChange={e => setBlForm(p => ({ ...p, action: e.target.value as 'add' | 'remove' }))}>
-                  <option value="add">Add to Blacklist</option>
-                  <option value="remove">Remove from Blacklist</option>
-                </select>
-              </FormField>
+              <Field label="Customer" required>
+                {customerCombo(blForm.customer, v => setBlForm(p => ({ ...p, customer: v })))}
+              </Field>
+              <Field label="Action">
+                {ids => <Select {...ids} value={blForm.action} onChange={v => setBlForm(p => ({ ...p, action: v as 'add' | 'remove' }))} options={BLACKLIST_ACTION_OPTIONS} />}
+              </Field>
             </>
           )}
           {activeCmd === 'credit-hold' && (
             <>
-              <FormField label="Customer" required>
-                <input className="qc-input" list="qc-cust-list6" placeholder="Select or type customer name" value={chForm.customer} onChange={e => setChForm(p => ({ ...p, customer: e.target.value }))} autoFocus />
-                <datalist id="qc-cust-list6">{customerNames.map(n => <option key={n} value={n} />)}</datalist>
-              </FormField>
-              <FormField label="Action">
-                <select className="qc-select" value={chForm.action} onChange={e => setChForm(p => ({ ...p, action: e.target.value as 'add' | 'remove' }))}>
-                  <option value="add">Put on Credit Hold</option>
-                  <option value="remove">Clear Credit Hold</option>
-                </select>
-              </FormField>
+              <Field label="Customer" required>
+                {customerCombo(chForm.customer, v => setChForm(p => ({ ...p, customer: v })))}
+              </Field>
+              <Field label="Action">
+                {ids => <Select {...ids} value={chForm.action} onChange={v => setChForm(p => ({ ...p, action: v as 'add' | 'remove' }))} options={CREDIT_HOLD_ACTION_OPTIONS} />}
+              </Field>
             </>
           )}
           {activeCmd === 'change-tier' && (
             <>
-              <FormField label="Customer" required>
-                <input className="qc-input" list="qc-cust-list7" placeholder="Select or type customer name" value={tierForm.customer} onChange={e => setTierForm(p => ({ ...p, customer: e.target.value }))} autoFocus />
-                <datalist id="qc-cust-list7">{customerNames.map(n => <option key={n} value={n} />)}</datalist>
-              </FormField>
-              <FormField label="New Tier">
-                <select className="qc-select" value={tierForm.tier} onChange={e => setTierForm(p => ({ ...p, tier: e.target.value as CustomerTier }))}>
-                  <option>Key Account</option><option>Regular</option><option>Walk-in</option>
-                </select>
-              </FormField>
+              <Field label="Customer" required>
+                {customerCombo(tierForm.customer, v => setTierForm(p => ({ ...p, customer: v })))}
+              </Field>
+              <Field label="New Tier">
+                {ids => <Select {...ids} value={tierForm.tier} onChange={v => setTierForm(p => ({ ...p, tier: v as CustomerTier }))} options={TIER_OPTIONS} />}
+              </Field>
             </>
           )}
           {activeCmd === 'complete' && (
             <>
-              <FormField label="Customer" required>
-                <input className="qc-input" list="qc-cust-list8" placeholder="Select or type customer name" value={completeForm.customer} onChange={e => setCompleteForm(p => ({ ...p, customer: e.target.value }))} autoFocus />
-                <datalist id="qc-cust-list8">{customerNames.map(n => <option key={n} value={n} />)}</datalist>
-              </FormField>
-              <FormField label="Note (optional)">
-                <input className="qc-input" placeholder="e.g. Booking confirmed" value={completeForm.note} onChange={e => setCompleteForm(p => ({ ...p, note: e.target.value }))} />
-              </FormField>
+              <Field label="Customer" required>
+                {customerCombo(completeForm.customer, v => setCompleteForm(p => ({ ...p, customer: v })))}
+              </Field>
+              <Field label="Note (optional)">
+                {ids => <Input {...ids} placeholder="e.g. Booking confirmed" value={completeForm.note} onChange={e => setCompleteForm(p => ({ ...p, note: e.target.value }))} />}
+              </Field>
             </>
           )}
           {activeCmd === 'new-booking' && (
             <>
-              <FormField label="Customer" required>
-                <input className="qc-input" list="qc-cust-list9" placeholder="Select or type customer name" value={bookingForm.customer} onChange={e => setBookingForm(p => ({ ...p, customer: e.target.value }))} autoFocus />
-                <datalist id="qc-cust-list9">{customerNames.map(n => <option key={n} value={n} />)}</datalist>
-              </FormField>
-              <FormField label="Quote ID" required>
-                <input className="qc-input" placeholder="e.g. QUO-501" value={bookingForm.quoteId} onChange={e => setBookingForm(p => ({ ...p, quoteId: e.target.value }))} />
-              </FormField>
-              <FormField label="Shipping Line">
-                <input className="qc-input" placeholder="e.g. Maersk, Hapag-Lloyd" value={bookingForm.shippingLine} onChange={e => setBookingForm(p => ({ ...p, shippingLine: e.target.value }))} />
-              </FormField>
-              <div className="qc-form-row">
-                <FormField label="Container Type">
-                  <input className="qc-input" placeholder="e.g. 20'GP, 40'HC" value={bookingForm.containerType} onChange={e => setBookingForm(p => ({ ...p, containerType: e.target.value }))} />
-                </FormField>
-                <FormField label="Quantity">
-                  <input className="qc-input" type="number" min="1" value={bookingForm.quantity} onChange={e => setBookingForm(p => ({ ...p, quantity: e.target.value }))} />
-                </FormField>
+              <Field label="Customer" required>
+                {customerCombo(bookingForm.customer, v => setBookingForm(p => ({ ...p, customer: v })))}
+              </Field>
+              <Field label="Quote ID" required>
+                {ids => <Input {...ids} placeholder="e.g. QUO-501" value={bookingForm.quoteId} onChange={e => setBookingForm(p => ({ ...p, quoteId: e.target.value }))} />}
+              </Field>
+              <Field label="Shipping Line">
+                {ids => <Input {...ids} placeholder="e.g. Maersk, Hapag-Lloyd" value={bookingForm.shippingLine} onChange={e => setBookingForm(p => ({ ...p, shippingLine: e.target.value }))} />}
+              </Field>
+              <div className={ROW}>
+                <Field label="Container Type">
+                  {ids => <Input {...ids} placeholder="e.g. 20'GP, 40'HC" value={bookingForm.containerType} onChange={e => setBookingForm(p => ({ ...p, containerType: e.target.value }))} />}
+                </Field>
+                <Field label="Quantity">
+                  {ids => <NumberInput {...ids} min="1" value={bookingForm.quantity} onChange={e => setBookingForm(p => ({ ...p, quantity: e.target.value }))} />}
+                </Field>
               </div>
-              <label className="qc-checkbox-label">
-                <input type="checkbox" checked={bookingForm.isUrgent} onChange={e => setBookingForm(p => ({ ...p, isUrgent: e.target.checked }))} />
-                <span>Urgent - book directly with liner (skip Procurement)</span>
-              </label>
+              <Checkbox checked={bookingForm.isUrgent} onChange={v => setBookingForm(p => ({ ...p, isUrgent: v }))}>
+                Urgent - book directly with liner (skip Procurement)
+              </Checkbox>
             </>
           )}
           {activeCmd === 'confirm-booking' && (
             <>
-              <FormField label="Booking ID" required>
-                <input className="qc-input" placeholder="e.g. BKG-901" value={confirmBkgForm.bookingId} onChange={e => setConfirmBkgForm(p => ({ ...p, bookingId: e.target.value }))} autoFocus />
-              </FormField>
-              <FormField label="Vessel Name">
-                <input className="qc-input" placeholder="e.g. Ever Given" value={confirmBkgForm.vesselName} onChange={e => setConfirmBkgForm(p => ({ ...p, vesselName: e.target.value }))} />
-              </FormField>
-              <FormField label="Voyage Number">
-                <input className="qc-input" placeholder="e.g. VOY-2026-042" value={confirmBkgForm.voyageNumber} onChange={e => setConfirmBkgForm(p => ({ ...p, voyageNumber: e.target.value }))} />
-              </FormField>
+              <Field label="Booking ID" required>
+                {ids => <Input {...ids} placeholder="e.g. BKG-901" value={confirmBkgForm.bookingId} onChange={e => setConfirmBkgForm(p => ({ ...p, bookingId: e.target.value }))} autoFocus />}
+              </Field>
+              <Field label="Vessel Name">
+                {ids => <Input {...ids} placeholder="e.g. Ever Given" value={confirmBkgForm.vesselName} onChange={e => setConfirmBkgForm(p => ({ ...p, vesselName: e.target.value }))} />}
+              </Field>
+              <Field label="Voyage Number">
+                {ids => <Input {...ids} placeholder="e.g. VOY-2026-042" value={confirmBkgForm.voyageNumber} onChange={e => setConfirmBkgForm(p => ({ ...p, voyageNumber: e.target.value }))} />}
+              </Field>
             </>
           )}
           {activeCmd === 'release-booking' && (
             <>
-              <FormField label="Booking ID" required>
-                <input className="qc-input" placeholder="e.g. BKG-901" value={releaseBkgForm.bookingId} onChange={e => setReleaseBkgForm(p => ({ ...p, bookingId: e.target.value }))} autoFocus />
-              </FormField>
-              <FormField label="Instructions / Note">
-                <textarea className="qc-textarea" placeholder="e.g. Container available at depot, collect by May 20" value={releaseBkgForm.note} onChange={e => setReleaseBkgForm(p => ({ ...p, note: e.target.value }))} rows={3} />
-              </FormField>
+              <Field label="Booking ID" required>
+                {ids => <Input {...ids} placeholder="e.g. BKG-901" value={releaseBkgForm.bookingId} onChange={e => setReleaseBkgForm(p => ({ ...p, bookingId: e.target.value }))} autoFocus />}
+              </Field>
+              <Field label="Instructions / Note">
+                {ids => <Textarea {...ids} placeholder="e.g. Container available at depot, collect by May 20" value={releaseBkgForm.note} onChange={e => setReleaseBkgForm(p => ({ ...p, note: e.target.value }))} rows={3} />}
+              </Field>
             </>
           )}
         </div>
-        <div className="qc-form-footer">
-          <button className="db-btn secondary" onClick={closeCommand}>Cancel</button>
-          <button className="db-btn primary" onClick={submitForm} disabled={aiWaiting}>
-            <Send size={12} /> Send to AI
-          </button>
+        <div className="flex justify-end gap-2 border-0 border-t border-line-soft px-4 py-2.5">
+          <Button onClick={closeCommand}>Cancel</Button>
+          <Button variant="primary" icon={<Send size={12} aria-hidden="true" />} onClick={submitForm} disabled={aiWaiting}>
+            Send to AI
+          </Button>
         </div>
-      </div>
+      </section>
     )
   }
 
@@ -745,7 +761,7 @@ export default function ChatAssistant({
                   key={cmd.id}
                   type="button"
                   className={cn(
-                    'group flex w-full items-center gap-2 rounded-card border border-transparent bg-transparent px-2.5 py-2 text-left font-sans text-control transition-colors',
+                    'group flex w-full items-center gap-1.5 rounded-card border border-transparent bg-transparent px-2 py-2 text-left font-sans text-control transition-colors',
                     allowed && 'hover:border-line-soft hover:bg-surface-hover',
                     active && 'border-primary bg-primary-subtle hover:border-primary hover:bg-primary-subtle',
                     !allowed && 'opacity-35',
@@ -755,7 +771,7 @@ export default function ChatAssistant({
                   disabled={!allowed}
                 >
                   <span className="flex size-5.5 shrink-0 items-center justify-center" style={{ color: cmd.color }} aria-hidden="true">{cmd.icon}</span>
-                  <span className={cn('font-mono font-semibold', active ? 'text-primary' : 'text-fg-label group-hover:text-fg')}>{cmd.label}</span>
+                  <span className={cn('whitespace-nowrap font-mono font-semibold', active ? 'text-primary' : 'text-fg-label group-hover:text-fg')}>{cmd.label}</span>
                   {!allowed && <Lock size={9} aria-hidden="true" className="ml-auto opacity-60" />}
                 </button>
               )
@@ -773,17 +789,6 @@ export default function ChatAssistant({
 /* ------------------------------------------------------------------ */
 /*  Shared sub-components                                              */
 /* ------------------------------------------------------------------ */
-function FormField({ label, required, children }: { label: string; required?: boolean; children: React.ReactNode }) {
-  return (
-    <div className="qc-field">
-      <label className="qc-field-label">
-        {label}{required && <span className="qc-required">*</span>}
-      </label>
-      {children}
-    </div>
-  )
-}
-
 // Display only: messages (and the state they are stored in) keep their original punctuation.
 const displayText = (text: string) => text.replace(/\u2014/g, '-')
 
