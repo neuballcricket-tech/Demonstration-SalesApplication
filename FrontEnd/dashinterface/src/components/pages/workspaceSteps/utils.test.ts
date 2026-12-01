@@ -63,30 +63,40 @@ describe('generateQuotationPdfBlob', () => {
     expect(worker.outputPdf).toHaveBeenCalledWith('blob')
   })
 
-  it('moves a row that would cross the page end to the next page', async () => {
-    // Second option row at 1080-1130, across the end of page 1 (1122.5)
+  /** Generate with the given element boxes (top and bottom in CSS px); every other element is at 0-40. */
+  async function generateWithBoxes(boxes: Record<string, [number, number]>) {
     const append = document.body.append.bind(document.body)
     vi.spyOn(document.body, 'append').mockImplementation(node => {
       append(node)
       const frameElement = ((node as HTMLIFrameElement).contentWindow as unknown as typeof globalThis).Element
       frameElement.prototype.getBoundingClientRect = function () {
-        const crossing = this.matches('tbody tr:nth-child(2)')
-        return { top: crossing ? 1080 : 0, bottom: crossing ? 1130 : 40 } as DOMRect
+        const [top, bottom] = Object.entries(boxes).find(([selector]) => this.matches(selector))?.[1] ?? [0, 40]
+        return { top, bottom } as DOMRect
       }
     })
-    let spacers: string[] = []
-    let next: Element | null = null
+    let spacers: HTMLElement[] = []
     vi.mocked(html2canvas).mockImplementation(async el => {
-      const rows = [...el.querySelectorAll<HTMLElement>('tbody tr')]
-      spacers = rows.filter(r => r.style.height).map(r => r.style.height)
-      next = rows.find(r => r.style.height)!.nextElementSibling
+      spacers = [...el.querySelectorAll<HTMLElement>('[style^="height"]')]
       return canvas
     })
-
     await generateQuotationPdfBlob(...args)
+    return spacers.map(s => [s.tagName, s.style.height, s.nextElementSibling!.textContent!.replace(/\s+/g, ' ').trim()])
+  }
 
-    expect(spacers).toEqual(['66.5px']) // up to 24px below the page end
-    expect(next!.textContent).toContain('200 USD')
+  it('moves a row that would cross the page end to the next page', async () => {
+    // Across the end of page 1 (1122.5): starts again 24px below it
+    const spacers = await generateWithBoxes({ 'tbody tr:nth-child(2)': [1080, 1130] })
+    expect(spacers).toEqual([['TR', '66.5px', expect.stringContaining('200 USD')]])
+  })
+
+  it('leaves a row alone that is too tall for any page', async () => {
+    expect(await generateWithBoxes({ 'tbody tr:nth-child(2)': [500, 1600] })).toEqual([])
+  })
+
+  it('moves the sign-off along when only the footer would go to the next page', async () => {
+    const spacers = await generateWithBoxes({ '.page > p:nth-of-type(2)': [1000, 1060], '.footer': [1090, 1120] })
+    // The footer box is fixed here, so it gets a spacer of its own too; in a browser it has moved with the sign-off
+    expect(spacers[0]).toEqual(['DIV', '146.5px', 'Best regards, Test User CLSynergy (Pvt) Ltd'])
   })
 
   it('cleans up and passes the error on when the capture or the PDF fails', async () => {

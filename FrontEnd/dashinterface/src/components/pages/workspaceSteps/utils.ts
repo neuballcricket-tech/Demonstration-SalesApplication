@@ -442,9 +442,14 @@ const PDF_FRAME_TIMEOUT_MS = 15_000
 /** Move every table row and block that would cross a page end to the top of the next page. */
 function addPageBreaks(doc: Document): void {
   for (const el of doc.querySelectorAll('.page > :not(table), .page tr')) {
-    const { top, bottom } = el.getBoundingClientRect()
+    const { top } = el.getBoundingClientRect()
+    // The sign-off above the footer stays with it, so that the footer is never alone on a page
+    const last = el.nextElementSibling?.matches('.footer') ? el.nextElementSibling : el
+    const { bottom } = last.getBoundingClientRect()
     const pageEnd = (Math.floor(top / PDF_PAGE_HEIGHT) + 1) * PDF_PAGE_HEIGHT
-    if (Math.ceil(bottom) <= pageEnd - PDF_PAGE_GAP) continue
+    const fits = Math.ceil(bottom) <= pageEnd - PDF_PAGE_GAP
+    const fitsNoPage = bottom - top > PDF_PAGE_HEIGHT - 2 * PDF_PAGE_GAP
+    if (fits || fitsNoPage) continue
     const spacer = doc.createElement(el.tagName === 'TR' ? 'tr' : 'div')
     spacer.style.height = `${pageEnd + PDF_PAGE_GAP - top}px`
     el.before(spacer)
