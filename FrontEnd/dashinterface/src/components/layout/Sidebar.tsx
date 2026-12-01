@@ -69,7 +69,7 @@ export default function Sidebar({ current, onNav, activeRole, collapsed, onToggl
             <Button
               variant="ghost"
               size="sm"
-              className="w-7 px-0 text-fg-muted transition-none hover:text-fg"
+              className="w-7 px-0 text-fg-muted hover:text-fg"
               icon={collapsed ? <PanelLeftOpen size={15} aria-hidden="true" /> : <PanelLeftClose size={15} aria-hidden="true" />}
               aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               onClick={onToggleCollapse}
@@ -311,9 +311,6 @@ export default function Sidebar({ current, onNav, activeRole, collapsed, onToggl
 
 /* ---- Navigation item ---- */
 
-// No colour transitions on the shell's buttons: a transition cut short by moving focus on makes React Aria
-// wait for it forever, and a Modal then loses its focus return when it is opened or closed with Enter.
-
 interface NavButtonProps {
   icon: typeof MessageSquare
   label: string
@@ -333,7 +330,7 @@ function NavButton({ icon: Icon, label, collapsed, active, locked, onClick }: Na
       aria-current={active ? 'page' : undefined}
       aria-disabled={locked || undefined}
       className={cn(
-        'mb-0.5 flex w-full select-none items-center rounded-control border border-transparent bg-transparent py-2 text-left font-sans text-control font-medium leading-normal text-fg-muted focus-visible:border-primary',
+        'mb-0.5 flex w-full select-none items-center rounded-control border border-transparent bg-transparent py-2 text-left font-sans text-control font-medium leading-normal text-fg-muted transition-colors focus-visible:border-primary',
         collapsed ? 'justify-center px-0' : 'gap-2 px-2.5',
         active && 'bg-primary-subtle text-primary',
         !active && !locked && 'hover:bg-surface-hover hover:text-fg',

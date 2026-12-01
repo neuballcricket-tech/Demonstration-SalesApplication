@@ -10,10 +10,10 @@ interface TopBarProps {
   onNavigateProfile: () => void
 }
 
-// No transitions here for the reason given at NavButton in Sidebar. The default navy focus ring is invisible on the navy bar
+// The default navy focus ring is invisible on the navy bar
 const FOCUS_ON_DARK = 'focus-visible:ring-2 focus-visible:ring-accent-on-dark'
 
-const ICON_BUTTON = cn('w-8 transition-none border-white/15 px-0 text-white/60 hover:border-white/25 hover:bg-white/10 hover:text-white focus-visible:border-accent-on-dark', FOCUS_ON_DARK)
+const ICON_BUTTON = cn('w-8 border-white/15 px-0 text-white/60 hover:border-white/25 hover:bg-white/10 hover:text-white focus-visible:border-accent-on-dark', FOCUS_ON_DARK)
 
 function getInitials(name: string): string {
   return name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2)
@@ -52,7 +52,7 @@ export default function TopBar({ currentPageLabel, activeEmployee, activeRole, o
         <Tooltip content="View profile" placement="bottom">
           <button
             type="button"
-            className={cn('flex items-center gap-2 rounded-control border-none bg-transparent py-1 pl-1 pr-2.5 text-left font-sans text-control leading-normal hover:bg-white/10', FOCUS_ON_DARK)}
+            className={cn('flex items-center gap-2 rounded-control border-none bg-transparent py-1 pl-1 pr-2.5 text-left font-sans text-control leading-normal transition-colors hover:bg-white/10', FOCUS_ON_DARK)}
             onClick={onNavigateProfile}
           >
             <span

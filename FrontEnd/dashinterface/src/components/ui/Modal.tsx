@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import type { CSSProperties, ReactNode } from 'react'
+import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { Dialog, Heading, Modal as AriaModal, ModalOverlay } from 'react-aria-components'
 import { cn } from '../../lib/cn'
 import { Button } from './Button'
@@ -27,6 +27,14 @@ export interface ModalProps {
 
 const widths = { sm: 'max-w-[420px]', md: 'max-w-[640px]', lg: 'max-w-[880px]' }
 
+// React Aria counts Enter or Space on a native button as a virtual click and then waits for every running transition
+// on the page before it moves focus. Its count listens for `transitioncancel` once per element, so an interrupted
+// transition of several properties (e.g. the mouse passing over a `transition-colors` button) leaves the rest counted
+// for good, and focus is lost when a Modal closes. Reporting each cancelled property as ended keeps the count right.
+document.addEventListener('transitioncancel', (e) => {
+  e.target?.dispatchEvent(new TransitionEvent('transitionend', { propertyName: e.propertyName, bubbles: true }))
+})
+
 export function Modal({
   isOpen,
   onClose,
@@ -38,6 +46,15 @@ export function Modal({
   className,
   style,
 }: ModalProps) {
+  const dialogRef = useRef<HTMLElement>(null)
+
+  // Moved here rather than left to React Aria, which would wait for the trigger's focus border to fade out first:
+  // meanwhile focus is on <body> and Escape does nothing. An autofocused field keeps the focus it already has.
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current
+    if (isOpen && dialog && !dialog.contains(document.activeElement)) dialog.focus({ preventScroll: true })
+  }, [isOpen])
+
   return (
     <ModalOverlay
       isOpen={isOpen}
@@ -56,7 +73,7 @@ export function Modal({
         )}
         style={style}
       >
-        <Dialog className="flex min-h-0 flex-1 flex-col outline-hidden">
+        <Dialog ref={dialogRef} className="flex min-h-0 flex-1 flex-col outline-hidden">
           <div className="flex items-center justify-between gap-2 px-5 pt-4 pb-3">
             <Heading slot="title" className="m-0 text-title font-bold text-fg">
               {title}

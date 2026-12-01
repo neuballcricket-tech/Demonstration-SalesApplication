@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -112,6 +112,93 @@ describe('Modal', () => {
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await waitFor(() => expect(trigger).toHaveFocus())
+  })
+
+  // jsdom runs no transitions, so these tests send the events a browser sends. fireEvent.click has detail 0, like
+  // Enter or Space on a native button; React Aria then waits for running transitions before it moves focus.
+  describe('opened or closed from the keyboard while a button is in a colour transition', () => {
+    function Harness() {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <Button onClick={() => setOpen(true)}>Open</Button>
+          <Modal isOpen={open} onClose={() => setOpen(false)} title="Edit customer">
+            <p>Body</p>
+          </Modal>
+        </>
+      )
+    }
+    const transition = (type: 'run' | 'end' | 'cancel', el: Element) => {
+      for (const propertyName of ['border-top-color', 'border-bottom-color']) {
+        el.dispatchEvent(new TransitionEvent(`transition${type}`, { propertyName, bubbles: true }))
+      }
+    }
+    const pressEnter = (button: HTMLElement) => {
+      button.focus()
+      fireEvent.click(button)
+    }
+
+    it('moves focus into the dialog at once', () => {
+      render(<Harness />)
+      const trigger = screen.getByRole('button', { name: 'Open' })
+      transition('run', trigger)
+      pressEnter(trigger)
+      expect(screen.getByRole('dialog')).toHaveFocus()
+      transition('end', trigger)
+    })
+
+    it('Escape closes it straight away and focus returns to the trigger', async () => {
+      const user = userEvent.setup()
+      render(<Harness />)
+      const trigger = screen.getByRole('button', { name: 'Open' })
+      transition('run', trigger)
+      pressEnter(trigger)
+      await user.keyboard('{Escape}')
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      transition('end', trigger)
+      await waitFor(() => expect(trigger).toHaveFocus())
+    })
+
+    it('returns focus to the trigger after a transition was interrupted', async () => {
+      render(<Harness />)
+      const trigger = screen.getByRole('button', { name: 'Open' })
+      transition('run', trigger)
+      transition('cancel', trigger)
+      pressEnter(trigger)
+      pressEnter(screen.getByRole('button', { name: 'Close' }))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      await waitFor(() => expect(trigger).toHaveFocus())
+    })
+
+    it('leaves focus on an autofocused field', () => {
+      render(
+        <Modal isOpen onClose={() => {}} title="Edit customer">
+          <input aria-label="Name" autoFocus />
+        </Modal>,
+      )
+      expect(screen.getByRole('textbox', { name: 'Name' })).toHaveFocus()
+    })
+
+    it('a Modal opened from a Modal takes focus and gives it back', async () => {
+      function Nested() {
+        const [inner, setInner] = useState(false)
+        return (
+          <Modal isOpen onClose={() => {}} title="Outer">
+            <Button onClick={() => setInner(true)}>Open inner</Button>
+            <Modal isOpen={inner} onClose={() => setInner(false)} title="Inner">
+              <p>Body</p>
+            </Modal>
+          </Modal>
+        )
+      }
+      render(<Nested />)
+      const trigger = screen.getByRole('button', { name: 'Open inner' })
+      pressEnter(trigger)
+      const inner = screen.getByRole('dialog', { name: 'Inner' })
+      expect(inner).toHaveFocus()
+      pressEnter(within(inner).getByRole('button', { name: 'Close' }))
+      await waitFor(() => expect(trigger).toHaveFocus())
+    })
   })
 
   it('locks page scroll while open', () => {
