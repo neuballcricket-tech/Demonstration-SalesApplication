@@ -249,7 +249,7 @@ function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage }: {
                 {hasActive && <span className="rounded-control bg-primary px-1.5 text-label font-bold text-white">{f.active.size}</span>}
               </Button>
               {isOpen && (
-                <div className="absolute left-0 top-full z-20 mt-1 max-h-60 min-w-[180px] overflow-y-auto rounded-card border border-line-popover bg-surface py-1 shadow-popover">
+                <div className="absolute top-full left-0 z-20 mt-1 max-h-60 min-w-[180px] overflow-y-auto rounded-card border border-line-popover bg-surface py-1 shadow-popover">
                   <div className="flex justify-between border-b border-line-soft px-1 pb-1">
                     <Button variant="ghost" size="sm" onClick={() => f.set(new Set(entries.map(e => e[0])))}>Select all</Button>
                     <Button variant="ghost" size="sm" onClick={() => f.set(new Set())} className="font-normal text-fg-muted">Clear</Button>
@@ -337,7 +337,7 @@ function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage }: {
                         >
                           {cell ? (
                             <>
-                              <div className="whitespace-nowrap font-bold">
+                              <div className="font-bold whitespace-nowrap">
                                 {cell.currency} {cell.rate.toLocaleString()}
                               </div>
                               {cell.note && (

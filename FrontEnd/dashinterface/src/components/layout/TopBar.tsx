@@ -37,7 +37,7 @@ export default function TopBar({ currentPageLabel, activeEmployee, activeRole, o
         <span className="text-control text-white/60">{today}</span>
 
         {/* Role badge: the bar is dark navy, so it uses the on-dark teal rather than the (navy) role colour */}
-        <span className="inline-flex items-center rounded-full border border-accent-on-dark/25 bg-accent-on-dark/12 px-2.5 py-0.5 text-label font-bold uppercase tracking-label text-accent-on-dark">
+        <span className="inline-flex items-center rounded-full border border-accent-on-dark/25 bg-accent-on-dark/12 px-2.5 py-0.5 text-label font-bold tracking-label text-accent-on-dark uppercase">
           {ROLE_LABELS[activeRole]}
         </span>
 
@@ -52,7 +52,7 @@ export default function TopBar({ currentPageLabel, activeEmployee, activeRole, o
         <Tooltip content="View profile" placement="bottom">
           <button
             type="button"
-            className={cn('flex items-center gap-2 rounded-control border-none bg-transparent py-1 pl-1 pr-2.5 text-left font-sans text-control leading-normal transition-colors hover:bg-white/10', FOCUS_ON_DARK)}
+            className={cn('flex items-center gap-2 rounded-control border-none bg-transparent py-1 pr-2.5 pl-1 text-left font-sans text-control leading-normal transition-colors hover:bg-white/10', FOCUS_ON_DARK)}
             onClick={onNavigateProfile}
           >
             <span

@@ -241,7 +241,7 @@ export default function Quotations({
                       </div>
                     )}
                   </div>
-                  <div className="whitespace-nowrap text-right">
+                  <div className="text-right whitespace-nowrap">
                     <div className="text-title font-extrabold text-fg">${sell.toLocaleString()}</div>
                     <div className="text-label text-fg-muted">cost ${cost.toLocaleString()} + {q.margin_pct}%</div>
                     <div className="mt-0.5 text-label text-fg-muted">{empName(q.created_by)} · {q.created_at}</div>
@@ -577,7 +577,7 @@ function QuoteBuilderModal({
       </p>
 
       {/* Customer + route */}
-      <div className="grid grid-cols-[1.4fr_1fr_1fr_1fr] gap-x-4 gap-y-3 items-start">
+      <div className="grid grid-cols-[1.4fr_1fr_1fr_1fr] items-start gap-x-4 gap-y-3">
         <div className="flex flex-col gap-1">
           <Field label="Customer">
             {ids => <ComboBox {...ids} value={customerName} onChange={setCustomerName} items={customerItems} placeholder="Customer name" />}
@@ -687,7 +687,7 @@ function QuoteBuilderModal({
           {ids => <Select {...ids} value={String(createdBy)} onChange={v => setCreatedBy(Number(v))} options={EMPLOYEE_OPTIONS} />}
         </Field>
         <div className="rounded-card border border-line-soft bg-canvas px-3.5 py-2.5">
-          <div className="text-label uppercase tracking-label text-fg-muted">Quote total</div>
+          <div className="text-label tracking-label text-fg-muted uppercase">Quote total</div>
           <div className="text-title font-extrabold text-fg">${sell.toLocaleString()}</div>
           <div className="text-label text-fg-muted">cost ${cost.toLocaleString()} + {margin}%</div>
         </div>

@@ -80,7 +80,7 @@ export default function KYCForm({ customers, onFlash }: KYCFormProps) {
 
       {/* Send KYC via Email card (screen-only) */}
       <div className={cn(CARD, 'mb-4 print:hidden')}>
-        <h3 className="m-0 mb-1 text-label font-bold uppercase tracking-label text-fg-label">Send KYC Form via Email</h3>
+        <h3 className="m-0 mb-1 text-label font-bold tracking-label text-fg-label uppercase">Send KYC Form via Email</h3>
         <div className="mb-3.5 text-label text-fg-muted">Email the KYC form directly to a customer using Resend</div>
         <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-x-4">
           <Field label="Customer Name">
@@ -250,7 +250,7 @@ export default function KYCForm({ customers, onFlash }: KYCFormProps) {
               <label className={LABEL}>Trade References</label>
 
               <div className="overflow-hidden rounded-card border border-line-soft">
-                <div className={cn(REF_GRID, 'border-0 border-b border-line-soft bg-canvas text-label font-bold uppercase tracking-label text-fg-muted')}>
+                <div className={cn(REF_GRID, 'border-0 border-b border-line-soft bg-canvas text-label font-bold tracking-label text-fg-muted uppercase')}>
                   <span>#</span>
                   <span>Company Name</span>
                   <span>Contact Person</span>

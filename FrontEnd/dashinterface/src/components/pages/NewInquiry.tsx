@@ -36,7 +36,7 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
   return (
     <section className="overflow-hidden rounded-card border border-line-soft bg-surface">
       <div className="flex min-h-9 items-center justify-between bg-primary px-4 py-1">
-        <h2 className="m-0 text-label font-bold uppercase tracking-label text-white">{title}</h2>
+        <h2 className="m-0 text-label font-bold tracking-label text-white uppercase">{title}</h2>
         {action}
       </div>
       <div className="grid grid-cols-2 gap-x-4 gap-y-3 p-4">{children}</div>
@@ -46,13 +46,13 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
 
 /** Positive match confirmation, shown at the right of the label row so nothing below it moves. */
 function ExistingTag() {
-  return <span className="absolute right-0 top-0 text-label text-success">✓ existing</span>
+  return <span className="absolute top-0 right-0 text-label text-success">✓ existing</span>
 }
 
 /** Sub-heading that splits a section's grid. */
 function SubHead({ children }: { children: ReactNode }) {
   return (
-    <h3 className="col-span-full m-0 mt-2 border-b border-line-soft pb-2 text-label font-bold uppercase tracking-label text-fg-muted">
+    <h3 className="col-span-full m-0 mt-2 border-b border-line-soft pb-2 text-label font-bold tracking-label text-fg-muted uppercase">
       {children}
     </h3>
   )

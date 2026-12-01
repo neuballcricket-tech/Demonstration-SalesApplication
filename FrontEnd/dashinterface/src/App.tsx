@@ -1357,7 +1357,7 @@ export default function App() {
               {toast.message}
               {toast.action && (
                 <button
-                  className="cursor-pointer whitespace-nowrap border-none bg-transparent p-0 font-bold text-accent-on-dark underline"
+                  className="cursor-pointer border-none bg-transparent p-0 font-bold whitespace-nowrap text-accent-on-dark underline"
                   onClick={() => { toast.action!.onClick(); setToast(null) }}
                 >
                   {toast.action.label} &rarr;

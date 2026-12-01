@@ -173,7 +173,7 @@ function StepHeader({ icon, title, subtitle, className }: { icon?: ReactNode; ti
   return (
     <div className={cn('flex min-h-9 items-center gap-2 rounded-card bg-primary px-4 py-1 text-white', className)}>
       {icon}
-      <h2 className="m-0 text-label font-bold uppercase tracking-label text-white">{title}</h2>
+      <h2 className="m-0 text-label font-bold tracking-label text-white uppercase">{title}</h2>
       {subtitle && <span className="ml-1 text-label text-white opacity-80">{subtitle}</span>}
     </div>
   )
@@ -182,7 +182,7 @@ function StepHeader({ icon, title, subtitle, className }: { icon?: ReactNode; ti
 /** Sub-heading above a group of fields. */
 function SectionHead({ children }: { children: ReactNode }) {
   return (
-    <h3 className="m-0 border-b border-line-soft pb-2 text-label font-bold uppercase tracking-label text-fg-muted">
+    <h3 className="m-0 border-b border-line-soft pb-2 text-label font-bold tracking-label text-fg-muted uppercase">
       {children}
     </h3>
   )
@@ -229,7 +229,7 @@ function ReleaseOrderReference({ ro, bkg, collapsed, onToggle }: { ro: ReleaseOr
     <div className="overflow-hidden rounded-card border border-line-soft">
       <button type="button" aria-expanded={!collapsed} onClick={onToggle}
         className="flex w-full items-center justify-between border-none bg-primary-subtle px-3 py-2 text-label hover:bg-surface-hover">
-        <span className="flex items-center gap-1.5 font-bold uppercase tracking-label text-primary">
+        <span className="flex items-center gap-1.5 font-bold tracking-label text-primary uppercase">
           <FileText size={12} aria-hidden="true" /> Release Order Reference
         </span>
         <span className="flex items-center gap-1.5">
@@ -341,7 +341,7 @@ function CollapsibleHead({ title, hint, collapsed, onToggle }: { title: string; 
     <h3 className="m-0 border-b border-line-soft">
       <button type="button" aria-expanded={!collapsed} onClick={onToggle}
         className="flex w-full items-center gap-2 border-none bg-transparent px-0 pt-0 pb-2 text-left text-label">
-        <span className="font-bold uppercase tracking-label text-primary">{title}</span>
+        <span className="font-bold tracking-label text-primary uppercase">{title}</span>
         {hint && <span className="text-fg-muted">{hint}</span>}
         <ChevronDown size={14} aria-hidden="true" className={cn('ml-auto text-fg-muted transition-transform', collapsed && '-rotate-90')} />
       </button>
@@ -356,7 +356,7 @@ export function DraftPanel({ title, collapsed, onToggle, action, children }: { t
       <div className="flex items-center gap-2 bg-canvas pr-2">
         <button type="button" aria-expanded={!collapsed} onClick={onToggle}
           className="flex flex-1 items-center justify-between border-none bg-transparent px-3 py-2 text-label hover:bg-surface-hover">
-          <span className="font-bold uppercase tracking-label text-primary">{title}</span>
+          <span className="font-bold tracking-label text-primary uppercase">{title}</span>
           <ChevronDown size={14} aria-hidden="true" className={cn('text-fg-muted transition-transform', collapsed && '-rotate-90')} />
         </button>
         {!collapsed && action}
@@ -369,7 +369,7 @@ export function DraftPanel({ title, collapsed, onToggle, action, children }: { t
 /** Who handed the item over, and what they did (plus their notes when `showNotes` is set). */
 export function ContextCard({ ctx, showNotes }: { ctx: ActivityEntry; showNotes?: boolean }) {
   return (
-    <div className="rounded-card border border-line-soft border-l-[3px] border-l-primary bg-surface px-4 py-3.5">
+    <div className="rounded-card border border-l-[3px] border-line-soft border-l-primary bg-surface px-4 py-3.5">
       <div className="mb-1 flex items-center gap-1.5">
         <User size={11} className="text-fg-muted" aria-hidden="true" />
         <span className="text-label font-semibold text-fg-label">
@@ -377,7 +377,7 @@ export function ContextCard({ ctx, showNotes }: { ctx: ActivityEntry; showNotes?
         </span>
       </div>
       <div className="text-control text-fg-label">{ctx.action}</div>
-      {showNotes && ctx.notes && <div className="mt-1 text-label italic text-fg-muted">{ctx.notes}</div>}
+      {showNotes && ctx.notes && <div className="mt-1 text-label text-fg-muted italic">{ctx.notes}</div>}
     </div>
   )
 }
@@ -501,8 +501,8 @@ export default function InlineStepForms({
       {kycClient && (() => {
         const address = [kycClient.addr_street_ln, kycClient.addr_city, kycClient.addr_country].filter(Boolean).join(', ')
         return (
-          <div className="rounded-card border border-line-soft border-l-[3px] border-l-accent bg-canvas px-3.5 py-3">
-            <div className="mb-2.5 text-label font-bold uppercase tracking-label text-accent">From Client Registry</div>
+          <div className="rounded-card border border-l-[3px] border-line-soft border-l-accent bg-canvas px-3.5 py-3">
+            <div className="mb-2.5 text-label font-bold tracking-label text-accent uppercase">From Client Registry</div>
             <div className="grid grid-cols-3 gap-x-4 gap-y-1.5">
               {kycClient.vat_no && <RegistryValue label="VAT No." strong>{kycClient.vat_no}</RegistryValue>}
               {kycClient.tin && <RegistryValue label="TIN" strong>{kycClient.tin}</RegistryValue>}
@@ -639,7 +639,7 @@ export default function InlineStepForms({
 
         {/* RATE OPTIONS section divider */}
         <div className="border-b border-line-soft bg-primary-subtle px-3 py-2">
-          <span className="text-label font-bold uppercase tracking-label text-primary">RATE OPTIONS</span>
+          <span className="text-label font-bold tracking-label text-primary uppercase">RATE OPTIONS</span>
           <span className="ml-2 text-label text-fg-muted">{pqOptions.length} option{pqOptions.length !== 1 ? 's' : ''}</span>
         </div>
 
@@ -769,7 +769,7 @@ export default function InlineStepForms({
 
         {/* QUOTATION DOCUMENT section divider */}
         <div className="border-b border-line-soft bg-primary-subtle px-3 py-2">
-          <span id="ws-pq-document-label" className="text-label font-bold uppercase tracking-label text-primary">QUOTATION DOCUMENT</span>
+          <span id="ws-pq-document-label" className="text-label font-bold tracking-label text-primary uppercase">QUOTATION DOCUMENT</span>
         </div>
 
         {/* Quotation textarea */}
@@ -1496,7 +1496,7 @@ export default function InlineStepForms({
   const roRow = (label: string, value: string | undefined) =>
     value ? <SummaryRow key={label} label={label} strong={false} className="grid-cols-[160px_1fr]">{value}</SummaryRow> : null
   const roGroup = (title: string) => (
-    <div className="border-b border-line-soft px-3 py-1.5 text-label font-bold uppercase tracking-label text-fg-muted">{title}</div>
+    <div className="border-b border-line-soft px-3 py-1.5 text-label font-bold tracking-label text-fg-muted uppercase">{title}</div>
   )
   const switchMethod = (m: 'email' | 'whatsapp') => {
     setSendMethod(m)
@@ -1530,7 +1530,7 @@ export default function InlineStepForms({
             <div className="overflow-hidden rounded-card border border-line-soft bg-surface">
               {/* RO header */}
               <div className="flex items-center justify-between border-b border-line-soft bg-primary-subtle px-3 py-2 text-label">
-                <span className="font-bold uppercase tracking-label text-primary">Release Order Details</span>
+                <span className="font-bold tracking-label text-primary uppercase">Release Order Details</span>
                 <span className="font-mono font-semibold text-primary">{ro.reference_nbr}</span>
               </div>
 
@@ -1682,7 +1682,7 @@ export default function InlineStepForms({
   const roBkg = selectedItem.sourceData.booking as Booking
   const roGroup = (title: string, grid: string, children: ReactNode) => (
     <div className="flex flex-col gap-1.5">
-      <h4 className="m-0 text-label font-bold uppercase tracking-label text-primary">{title}</h4>
+      <h4 className="m-0 text-label font-bold tracking-label text-primary uppercase">{title}</h4>
       <div className={cn('grid gap-x-4 gap-y-3', grid)}>{children}</div>
     </div>
   )
@@ -2141,7 +2141,7 @@ export default function InlineStepForms({
             ) : (
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between">
-                  <span id="ws-gs-draft-label" className="text-label font-bold uppercase tracking-label text-primary">Email Draft to Liner</span>
+                  <span id="ws-gs-draft-label" className="text-label font-bold tracking-label text-primary uppercase">Email Draft to Liner</span>
                   <div className="flex gap-2">
                     <Button variant="ghost" size="sm" icon={<ClipboardPaste size={12} aria-hidden="true" />}
                       onClick={() => { navigator.clipboard.writeText(siEmailDraft) }}>
@@ -2818,7 +2818,7 @@ export default function InlineStepForms({
         <CollapsibleHead title="Manifest Charges" hint="Freight charges breakdown"
           collapsed={!!hblCollapsed['hbl-manifest']} onToggle={() => toggleHblSection('hbl-manifest')} />
         {!hblCollapsed['hbl-manifest'] && (
-          <p className="m-0 text-label italic text-fg-muted">
+          <p className="m-0 text-label text-fg-muted italic">
             Manifest charges will be managed via the Gensoft integration. Enter charges in Gensoft after saving the HBL.
           </p>
         )}
@@ -3103,7 +3103,7 @@ export default function InlineStepForms({
         <div className="col-span-full flex flex-col gap-1">
           <span id="ws-br-containers-label" className={labelClass}>
             Containers<span aria-hidden="true" className="ml-0.5 text-danger">*</span>
-            <span className="ml-1 font-normal normal-case text-fg-muted">({bkContainers.reduce((s, c) => s + c.qty, 0)})</span>
+            <span className="ml-1 font-normal text-fg-muted normal-case">({bkContainers.reduce((s, c) => s + c.qty, 0)})</span>
           </span>
           <div role="group" aria-labelledby="ws-br-containers-label" className="flex flex-col gap-2">
             {bkContainers.map((ctn, ci) => (
@@ -3278,13 +3278,13 @@ export default function InlineStepForms({
         <div className="overflow-hidden rounded-card border border-line-soft">
           <button type="button" aria-expanded={!draftCollapsed} onClick={() => setDraftCollapsed(c => !c)}
             className="flex w-full items-center justify-between border-none bg-canvas px-3 py-2 text-label hover:bg-surface-hover">
-            <span className="flex items-center gap-1.5 font-bold uppercase tracking-label text-primary">
+            <span className="flex items-center gap-1.5 font-bold tracking-label text-primary uppercase">
               <FileText size={12} aria-hidden="true" /> Quotation Preview
             </span>
             <ChevronDown size={14} aria-hidden="true" className={cn('text-fg-muted transition-transform', draftCollapsed && '-rotate-90')} />
           </button>
           {!draftCollapsed && (
-            <div className="max-h-60 overflow-y-auto whitespace-pre-wrap border-t border-line-soft bg-canvas px-3 py-2.5 text-label leading-normal text-fg-label">
+            <div className="max-h-60 overflow-y-auto border-t border-line-soft bg-canvas px-3 py-2.5 text-label leading-normal whitespace-pre-wrap text-fg-label">
               {quotationText}
             </div>
           )}

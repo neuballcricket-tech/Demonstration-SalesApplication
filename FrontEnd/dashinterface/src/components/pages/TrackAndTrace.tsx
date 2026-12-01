@@ -89,13 +89,13 @@ function EventTimeline({ events }: { events: TrackingEvent[] }) {
                   <EventChip style={style}>{ev.eventTypeCode}</EventChip>
                   <span className="text-label font-semibold text-fg">{ev.eventTypeDescription}</span>
                   {ev.eventClassifierCode === 'ACT' && (
-                    <span className="text-label font-semibold uppercase text-success">Actual</span>
+                    <span className="text-label font-semibold text-success uppercase">Actual</span>
                   )}
                   {ev.eventClassifierCode === 'EST' && (
-                    <span className="text-label font-semibold uppercase text-warning">Estimated</span>
+                    <span className="text-label font-semibold text-warning uppercase">Estimated</span>
                   )}
                 </div>
-                <span className="whitespace-nowrap text-label text-fg-muted">{fmtDateShort(ev.eventDateTime)}</span>
+                <span className="text-label whitespace-nowrap text-fg-muted">{fmtDateShort(ev.eventDateTime)}</span>
               </div>
 
               <div className="flex flex-wrap items-center gap-3 text-label text-fg-label">
@@ -298,7 +298,7 @@ export default function TrackAndTrace({ onFlash }: TrackAndTraceProps) {
 
       {/* Search form */}
       <div className={cn(CARD, 'mb-5 p-4')}>
-        <div className="mb-3 text-label font-bold uppercase tracking-label text-fg-label">
+        <div className="mb-3 text-label font-bold tracking-label text-fg-label uppercase">
           Search by Reference
         </div>
         <div className="mb-4 grid grid-cols-2 gap-x-4 gap-y-3">

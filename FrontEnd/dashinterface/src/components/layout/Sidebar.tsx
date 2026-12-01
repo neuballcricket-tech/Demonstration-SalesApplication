@@ -64,7 +64,7 @@ export default function Sidebar({ current, onNav, activeRole, collapsed, onToggl
         )}
       >
         <div className={cn('mb-1 flex items-center', collapsed ? 'justify-center' : 'justify-between')}>
-          {!collapsed && <div className="px-2 text-label font-bold uppercase tracking-label text-fg-muted">Menu</div>}
+          {!collapsed && <div className="px-2 text-label font-bold tracking-label text-fg-muted uppercase">Menu</div>}
           <Tooltip content={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} placement="right">
             <Button
               variant="ghost"
@@ -195,7 +195,7 @@ export default function Sidebar({ current, onNav, activeRole, collapsed, onToggl
                 CS releases container/collection instructions to the customer.
               </HelpCmdItem>
             </div>
-            <p className="m-0 text-label italic text-fg-muted">* = required field</p>
+            <p className="m-0 text-label text-fg-muted italic">* = required field</p>
           </HelpSection>
 
           {/* ===================== SECTION 3 ===================== */}
@@ -205,7 +205,7 @@ export default function Sidebar({ current, onNav, activeRole, collapsed, onToggl
             </p>
 
             {/* --- New Customer Flow --- */}
-            <HelpFlow badge={<Badge tone="info" className="uppercase tracking-label">New Customer</Badge>} title="When a new customer contacts you for the first time">
+            <HelpFlow badge={<Badge tone="info" className="tracking-label uppercase">New Customer</Badge>} title="When a new customer contacts you for the first time">
               <HelpStep num={1} title="Register the customer">
                 Go to <strong>Command Center</strong> and click <HelpCode>/new customer</HelpCode>. Fill in the company name, location, tier (usually "Walk-in" or "Regular" for new customers), and payment terms ("Pay Upfront" for new customers).
               </HelpStep>
@@ -227,7 +227,7 @@ export default function Sidebar({ current, onNav, activeRole, collapsed, onToggl
             </HelpFlow>
 
             {/* --- Existing Customer Flow --- */}
-            <HelpFlow badge={<Badge tone="success" className="uppercase tracking-label">Existing Customer</Badge>} title="When an existing customer sends a new inquiry">
+            <HelpFlow badge={<Badge tone="success" className="tracking-label uppercase">Existing Customer</Badge>} title="When an existing customer sends a new inquiry">
               <HelpStep num={1} title="Log the inquiry">
                 Go to <strong>Command Center</strong> and click <HelpCode>/new inquiry</HelpCode>. Start typing the customer name - it will autocomplete from existing records. Enter the request details, ports, channel, and SBU.
               </HelpStep>
@@ -246,7 +246,7 @@ export default function Sidebar({ current, onNav, activeRole, collapsed, onToggl
             </HelpFlow>
 
             {/* --- Booking Process Flow --- */}
-            <HelpFlow badge={<Badge className="border-accent bg-accent uppercase tracking-label text-white">Post-Quotation</Badge>} title="Booking Process - After customer accepts a quotation">
+            <HelpFlow badge={<Badge className="border-accent bg-accent tracking-label text-white uppercase">Post-Quotation</Badge>} title="Booking Process - After customer accepts a quotation">
               <HelpStep num={1} title="CS creates a booking">
                 In the <strong>Command Center</strong>, click <HelpCode>/new booking</HelpCode>. Select the customer, enter the confirmed quote ID, shipping line, container type, and quantity. The booking starts at <strong>"Pending Liner"</strong> status.
               </HelpStep>
@@ -259,7 +259,7 @@ export default function Sidebar({ current, onNav, activeRole, collapsed, onToggl
             </HelpFlow>
 
             {/* --- Urgent Booking Flow --- */}
-            <HelpFlow badge={<Badge className="border-danger bg-danger uppercase tracking-label text-white">Urgent Bypass</Badge>} urgent title="When a booking is time-critical or a spot rate is available">
+            <HelpFlow badge={<Badge className="border-danger bg-danger tracking-label text-white uppercase">Urgent Bypass</Badge>} urgent title="When a booking is time-critical or a spot rate is available">
               <HelpStep num={1} title="CS books directly with liner">
                 In <HelpCode>/new booking</HelpCode>, check the <strong>"Urgent"</strong> checkbox. The booking skips "Pending Liner" and starts at <strong>"Liner Confirmed"</strong> directly. Procurement is <em>not</em> notified automatically.
               </HelpStep>
@@ -273,7 +273,7 @@ export default function Sidebar({ current, onNav, activeRole, collapsed, onToggl
 
             {/* --- Tips --- */}
             <div className="rounded-card border border-warning-line bg-warning-bg px-4 py-3">
-              <div className="mb-2 text-label font-bold uppercase tracking-label text-warning">Tips</div>
+              <div className="mb-2 text-label font-bold tracking-label text-warning uppercase">Tips</div>
               <ul className="m-0 flex list-disc flex-col gap-1.5 pl-4 text-control leading-relaxed text-fg-label marker:text-warning">
                 <li>You can always type free-form questions in the Command Center chat - the AI understands natural language too.</li>
                 <li>Use <HelpCode>/lookup</HelpCode> to quickly find any customer, inquiry ID, or shipment.</li>
@@ -330,7 +330,7 @@ function NavButton({ icon: Icon, label, collapsed, active, locked, onClick }: Na
       aria-current={active ? 'page' : undefined}
       aria-disabled={locked || undefined}
       className={cn(
-        'mb-0.5 flex w-full select-none items-center rounded-control border border-transparent bg-transparent py-2 text-left font-sans text-control font-medium leading-normal text-fg-muted transition-colors focus-visible:border-primary',
+        'mb-0.5 flex w-full items-center rounded-control border border-transparent bg-transparent py-2 text-left font-sans text-control leading-normal font-medium text-fg-muted transition-colors select-none focus-visible:border-primary',
         collapsed ? 'justify-center px-0' : 'gap-2 px-2.5',
         active && 'bg-primary-subtle text-primary',
         !active && !locked && 'hover:bg-surface-hover hover:text-fg',
@@ -352,7 +352,7 @@ function NavButton({ icon: Icon, label, collapsed, active, locked, onClick }: Na
 function HelpSection({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-3 border-0 border-b border-line-soft py-5 first:pt-0 last:border-b-0 last:pb-0">
-      <h3 className="m-0 text-control font-bold uppercase tracking-label text-primary">{title}</h3>
+      <h3 className="m-0 text-control font-bold tracking-label text-primary uppercase">{title}</h3>
       {children}
     </section>
   )
@@ -377,7 +377,7 @@ function HelpCmdItem({ icon, cmd, color, children }: { icon: ReactNode; cmd: str
         <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center" style={{ color }}>{icon}</span>
         <code className="rounded-control bg-primary-subtle px-1.5 font-mono text-control font-bold text-fg">{cmd}</code>
       </div>
-      <div className="text-label text-fg-label [&_strong]:uppercase [&_strong]:tracking-label [&_strong]:text-fg-muted">{children}</div>
+      <div className="text-label text-fg-label [&_strong]:tracking-label [&_strong]:text-fg-muted [&_strong]:uppercase">{children}</div>
     </div>
   )
 }
@@ -405,7 +405,7 @@ function HelpStep({ num, title, children }: { num: number; title: string; childr
 }
 
 function HelpCode({ children }: { children: ReactNode }) {
-  return <code className="whitespace-nowrap rounded-control bg-primary-subtle px-1 font-mono text-label font-semibold text-primary">{children}</code>
+  return <code className="rounded-control bg-primary-subtle px-1 font-mono text-label font-semibold whitespace-nowrap text-primary">{children}</code>
 }
 
 function HelpRoleCard({ role, name, children }: { role: UserRole; name: string; children: ReactNode }) {
@@ -426,7 +426,7 @@ function HelpRoleCard({ role, name, children }: { role: UserRole; name: string; 
 function HelpRoleTags({ label, tags, className }: { label: string; tags: string[]; className: string }) {
   return (
     <div className="mb-2 last:mb-0">
-      <div className="mb-1 text-label font-bold uppercase tracking-label text-fg-muted">{label}</div>
+      <div className="mb-1 text-label font-bold tracking-label text-fg-muted uppercase">{label}</div>
       <div className="flex flex-wrap gap-1">
         {tags.map(tag => <span key={tag} className={cn('rounded-control px-1.5 py-0.5 text-label', className)}>{tag}</span>)}
       </div>

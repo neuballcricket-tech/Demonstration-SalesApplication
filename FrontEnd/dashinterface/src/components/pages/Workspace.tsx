@@ -1361,7 +1361,7 @@ export default function Workspace({
             itemGroups.map(group => (
               <div key={group.rfqRef ?? 'ungrouped'} className="flex flex-col gap-1">
                 {group.rfqRef != null && (
-                  <div className="mt-2.5 mb-1 rounded-control border-l-[3px] border-l-primary bg-primary-subtle px-3 py-2 text-label font-bold uppercase tracking-label text-primary">
+                  <div className="mt-2.5 mb-1 rounded-control border-l-[3px] border-l-primary bg-primary-subtle px-3 py-2 text-label font-bold tracking-label text-primary uppercase">
                     RFQ-{group.rfqRef} · {group.items[0].customerName} · {group.items.length} route{group.items.length !== 1 ? 's' : ''}
                   </div>
                 )}
@@ -1405,7 +1405,7 @@ export default function Workspace({
               <Button className="w-8 px-0 text-fg-muted" aria-label="Expand panel"
                 icon={<PanelLeftOpen size={15} aria-hidden="true" />} onClick={() => setLeftPanelOpen(true)} />
             </Tooltip>
-            <div className="rotate-180 whitespace-nowrap text-label font-bold tracking-label text-fg-muted [writing-mode:vertical-rl]">
+            <div className="rotate-180 text-label font-bold tracking-label whitespace-nowrap text-fg-muted [writing-mode:vertical-rl]">
               {filteredItems.length} item{filteredItems.length !== 1 ? 's' : ''}
             </div>
           </div>
@@ -1419,8 +1419,8 @@ export default function Workspace({
             {/* Ref ID + badges */}
             <div className="mb-2 flex items-center gap-2.5">
               <span className="font-mono text-label text-fg-muted">{selectedItem.refId}</span>
-              {selectedItem.urgentFlag && <Badge tone="danger" className="uppercase tracking-label">Urgent</Badge>}
-              {selectedItem.kycIncomplete && <Badge tone="warning" className="uppercase tracking-label">KYC Pending</Badge>}
+              {selectedItem.urgentFlag && <Badge tone="danger" className="tracking-label uppercase">Urgent</Badge>}
+              {selectedItem.kycIncomplete && <Badge tone="warning" className="tracking-label uppercase">KYC Pending</Badge>}
               <Badge tone={TYPE_BADGE_TONE[selectedItem.type]}>{selectedItem.type}</Badge>
             </div>
 
@@ -1430,8 +1430,8 @@ export default function Workspace({
 
             {/* Where it came from - context card */}
             {selectedItem.previousContext && (
-              <div className="mb-6 rounded-card border border-line-soft border-l-[3px] border-l-primary bg-surface px-4 py-3.5">
-                <div className="mb-1.5 text-label font-bold uppercase tracking-label text-fg-muted">Where it came from</div>
+              <div className="mb-6 rounded-card border border-l-[3px] border-line-soft border-l-primary bg-surface px-4 py-3.5">
+                <div className="mb-1.5 text-label font-bold tracking-label text-fg-muted uppercase">Where it came from</div>
                 <div className="mb-1 flex items-center gap-1.5">
                   <User size={11} className="text-fg-muted" aria-hidden="true" />
                   <span className="text-label font-semibold text-fg-label">
@@ -1441,13 +1441,13 @@ export default function Workspace({
                 </div>
                 <div className="text-body leading-normal text-fg-label">{selectedItem.previousContext.action}</div>
                 {selectedItem.previousContext.notes && (
-                  <div className="mt-1 text-control italic text-fg-muted">{selectedItem.previousContext.notes}</div>
+                  <div className="mt-1 text-control text-fg-muted italic">{selectedItem.previousContext.notes}</div>
                 )}
               </div>
             )}
 
             {/* Complete this step */}
-            <h2 className="m-0 mb-3.5 text-label font-bold uppercase tracking-label text-fg-muted">Complete this step</h2>
+            <h2 className="m-0 mb-3.5 text-label font-bold tracking-label text-fg-muted uppercase">Complete this step</h2>
 
 
             <InlineStepForms
@@ -1712,7 +1712,7 @@ export default function Workspace({
       <nav aria-label="Workflow steps" className="sticky inset-x-0 bottom-0 z-10 overflow-hidden border-t border-line-soft bg-surface">
         {/* Collapse / expand toggle bar */}
         <div className={cn('flex h-8 items-center justify-between px-3.5', stepRibbonOpen && 'border-b border-line-soft')}>
-          <span className="text-label font-bold uppercase tracking-label text-fg-muted">
+          <span className="text-label font-bold tracking-label text-fg-muted uppercase">
             {stepRibbonOpen ? 'Steps' : (() => {
               const active = roleSteps.find(s => s.key === effectiveStep)
               return active ? `Step ${active.stepNumber} - ${active.label}` : 'Steps'
@@ -1774,7 +1774,7 @@ export default function Workspace({
                   {step.stepNumber}
                 </span>
                 <span
-                  className={cn('whitespace-nowrap text-label transition-colors', isActive && !isGreyedOut ? 'font-bold' : 'font-semibold',
+                  className={cn('text-label whitespace-nowrap transition-colors', isActive && !isGreyedOut ? 'font-bold' : 'font-semibold',
                     muted ? 'text-fg-muted' : !isActive && 'text-fg-label')}
                   style={!muted && isActive ? { color: roleColor } : undefined}
                 >

@@ -61,7 +61,7 @@ function TypePill({ type }: { type: RateSourceType }) {
   const c = RATE_SOURCE_COLORS[type]
   return (
     <span
-      className="whitespace-nowrap rounded-control px-2 py-0.5 text-label font-bold uppercase tracking-label"
+      className="rounded-control px-2 py-0.5 text-label font-bold tracking-label whitespace-nowrap uppercase"
       style={{ background: c + '15', color: c }}
     >
       {type}
@@ -469,7 +469,7 @@ export default function RateList({ onFlash }: { onFlash: (msg: string) => void }
       {/* Table */}
       <div className="rounded-card border border-line-soft bg-surface p-4">
         <div className="mb-3.5">
-          <h3 className="m-0 mb-2.5 text-label font-bold uppercase tracking-label text-fg-label">
+          <h3 className="m-0 mb-2.5 text-label font-bold tracking-label text-fg-label uppercase">
             {sourceFilter === 'all' ? 'All Rates' : `${sourceFilter} Rates`}
           </h3>
           <div className="text-label text-fg-muted">
@@ -544,7 +544,7 @@ export default function RateList({ onFlash }: { onFlash: (msg: string) => void }
           {/* Existing remark display */}
           {viewing.remark && !remarkFocused && (
             <div className="rounded-card border border-info-line bg-info-bg px-2.5 py-2 text-control">
-              <h3 className="m-0 mb-1 text-label font-bold uppercase tracking-label text-fg-muted">Remark</h3>
+              <h3 className="m-0 mb-1 text-label font-bold tracking-label text-fg-muted uppercase">Remark</h3>
               <div className="text-fg-label">{viewing.remark}</div>
             </div>
           )}

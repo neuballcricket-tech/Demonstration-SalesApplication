@@ -126,14 +126,14 @@ export function DatePicker({
           'ui-control',
           controlModifier(controlSize),
           control({ controlSize }),
-          'flex items-center gap-1 focus-within:border-primary focus-within:shadow-focus data-disabled:bg-disabled group-data-invalid:border-danger group-data-invalid:focus-within:border-danger',
+          'flex items-center gap-1 group-data-invalid:border-danger focus-within:border-primary focus-within:shadow-focus group-data-invalid:focus-within:border-danger data-disabled:bg-disabled',
         )}
       >
         <DateInput className="flex flex-1 items-center">
           {(segment) => (
             <DateSegment
               segment={segment}
-              className="rounded-option px-0.5 tabular-nums focus:bg-primary focus:text-white focus-visible:shadow-none placeholder-shown:text-fg-muted"
+              className="rounded-option px-0.5 tabular-nums placeholder-shown:text-fg-muted focus:bg-primary focus:text-white focus-visible:shadow-none"
             />
           )}
         </DateInput>
@@ -168,7 +168,7 @@ export function DatePicker({
                     className={({ isToday }) =>
                       cn(
                         'mx-auto flex size-8 items-center justify-center rounded-day text-control text-fg hover:bg-primary-subtle',
-                        'outside-month:text-fg-muted disabled:line-through disabled:opacity-40 disabled:hover:bg-transparent unavailable:text-fg-muted',
+                        'disabled:line-through disabled:opacity-40 disabled:hover:bg-transparent unavailable:text-fg-muted outside-month:text-fg-muted',
                         isToday && 'ring-1 ring-primary ring-inset',
                         'selected:bg-primary selected:text-white selected:hover:bg-primary',
                       )

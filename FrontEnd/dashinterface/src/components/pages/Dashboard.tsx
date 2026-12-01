@@ -44,7 +44,7 @@ function CardHead({ title, sub, icon }: { title: string; sub: string; icon?: Rea
     <div className="flex items-center gap-2">
       {icon}
       <div>
-        <div className="text-label font-bold uppercase tracking-label text-fg-label">{title}</div>
+        <div className="text-label font-bold tracking-label text-fg-label uppercase">{title}</div>
         <div className="mt-1 text-label text-fg-muted">{sub}</div>
       </div>
     </div>
@@ -171,7 +171,7 @@ export default function Dashboard({ inquiries, tasks, followups, missingItems, q
           return (
             <div key={k.label} className="relative">
               <KPICard {...k} />
-              <div aria-hidden="true" className="absolute right-3 top-3 flex text-fg-muted opacity-50">
+              <div aria-hidden="true" className="absolute top-3 right-3 flex text-fg-muted opacity-50">
                 <Icon size={14} />
               </div>
             </div>
@@ -187,7 +187,7 @@ export default function Dashboard({ inquiries, tasks, followups, missingItems, q
           { label: 'Completion Rate', value: `${completionRate}%`, color: 'text-warning' },
         ].map(t => (
           <div key={t.label} className={CARD}>
-            <div className="mb-2 text-label uppercase tracking-label text-fg-muted">{t.label}</div>
+            <div className="mb-2 text-label tracking-label text-fg-muted uppercase">{t.label}</div>
             <div className={cn('text-2xl font-extrabold', t.color)}>{t.value}</div>
           </div>
         ))}
@@ -212,7 +212,7 @@ export default function Dashboard({ inquiries, tasks, followups, missingItems, q
                     <span className="text-control font-semibold text-fg">{r.name}</span>
                     <span className="ml-2 text-label text-fg-muted">{r.role}</span>
                   </div>
-                  <span className="whitespace-nowrap text-label text-fg-muted">
+                  <span className="text-label whitespace-nowrap text-fg-muted">
                     {r.completed}/{r.total} ·{' '}
                     <strong className="text-control" style={{ color: rateColor(r.rate) }}>{r.rate}%</strong>
                   </span>

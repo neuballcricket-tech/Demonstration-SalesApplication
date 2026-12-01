@@ -19,7 +19,7 @@ const MONTH_OPTIONS: Option[] = ['January','February','March','April','May','Jun
 /** Section heading with a dot in the rate type's colour. */
 function SectionHead({ color, className, action, children }: { color: string; className?: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <div className={cn('col-span-full mt-2 flex items-center gap-2 border-b border-line-soft pb-2 text-label font-bold uppercase tracking-label text-fg-muted', className)}>
+    <div className={cn('col-span-full mt-2 flex items-center gap-2 border-b border-line-soft pb-2 text-label font-bold tracking-label text-fg-muted uppercase', className)}>
       <span className="size-1.5 shrink-0 rounded-full" style={{ background: color }} />
       {children}
       {action && <span className="ml-auto">{action}</span>}
@@ -480,7 +480,7 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
                     <thead>
                       <tr className="border-b border-line-soft bg-canvas">
                         {['#', 'Origin', 'Destination', 'Liner', 'Container', 'Rate', 'Curr', 'Valid From', 'Valid To', 'Free Time', 'Weight', 'Note', ''].map((h, i) => (
-                          <th key={i} className="whitespace-nowrap px-2 py-2 text-left font-semibold text-fg-muted">{h}</th>
+                          <th key={i} className="px-2 py-2 text-left font-semibold whitespace-nowrap text-fg-muted">{h}</th>
                         ))}
                       </tr>
                     </thead>
@@ -779,7 +779,7 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
           const containerRows = (arr: (TariffContainerRate | ContractedContainerRate)[]) =>
             arr.filter(c => c.rate !== '').map((c, i) => (
               <div key={i} className={cn('rounded-card border border-line-soft bg-canvas p-3', i > 0 && 'mt-2')}>
-                <div className="mb-1 text-label font-bold uppercase text-fg-muted">Container {i + 1}</div>
+                <div className="mb-1 text-label font-bold text-fg-muted uppercase">Container {i + 1}</div>
                 <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-control text-fg">
                   <span className="text-fg-muted">Type</span><strong>{c.containerType || '-'}</strong>
                   {'contractedVolume' in c && c.contractedVolume && <><span className="text-fg-muted">Contracted TUs</span><strong>{c.contractedVolume}</strong></>}

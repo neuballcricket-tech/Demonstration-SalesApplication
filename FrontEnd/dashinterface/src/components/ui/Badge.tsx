@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { cn, tv } from '../../lib/cn'
 
 const badge = tv({
-  base: 'inline-flex items-center whitespace-nowrap rounded-control border px-1.5 py-0.5 text-label font-semibold',
+  base: 'inline-flex items-center rounded-control border px-1.5 py-0.5 text-label font-semibold whitespace-nowrap',
   variants: {
     tone: {
       neutral: 'border-line bg-disabled text-fg-label',

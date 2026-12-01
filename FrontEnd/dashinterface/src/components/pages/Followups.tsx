@@ -150,7 +150,7 @@ export default function Followups({
                     {i.origin} → {i.destination} · {i.request} · via {i.channel}
                   </div>
                 </div>
-                <span className="whitespace-nowrap text-label text-fg-muted">
+                <span className="text-label whitespace-nowrap text-fg-muted">
                   {empName(i.employee_id)}
                 </span>
               </div>
@@ -181,7 +181,7 @@ export default function Followups({
                         {i.origin} → {i.destination}
                       </span>
                     </div>
-                    <span className={cn('whitespace-nowrap text-control font-extrabold', tone.text)}>
+                    <span className={cn('text-control font-extrabold whitespace-nowrap', tone.text)}>
                       {chases} {chases === 1 ? 'chase' : 'chases'}
                     </span>
                   </div>

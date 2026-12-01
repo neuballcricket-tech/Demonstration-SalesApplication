@@ -167,7 +167,7 @@ function InfoNote({ children }: { children: ReactNode }) {
 
 /** Uppercase heading inside a KYC card. */
 function CardHead({ children }: { children: ReactNode }) {
-  return <h3 className="m-0 text-label font-bold uppercase tracking-label text-fg-muted">{children}</h3>
+  return <h3 className="m-0 text-label font-bold tracking-label text-fg-muted uppercase">{children}</h3>
 }
 
 // ---------------------------------------------------------------------------
@@ -387,7 +387,7 @@ export default function ModalStepForms(props: ModalStepFormsProps) {
           {/* Quotation preview - collapsible */}
           {quotationText && (
             <DraftPanel title="Quotation Document" collapsed={draftCollapsed} onToggle={() => setDraftCollapsed(c => !c)}>
-              <div className="max-h-60 overflow-y-auto whitespace-pre-wrap text-label leading-normal text-fg-label">{quotationText}</div>
+              <div className="max-h-60 overflow-y-auto text-label leading-normal whitespace-pre-wrap text-fg-label">{quotationText}</div>
             </DraftPanel>
           )}
 

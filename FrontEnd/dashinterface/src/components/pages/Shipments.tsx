@@ -199,7 +199,7 @@ export default function Shipments({ shipments, bookings, onAdvanceLeg, onRecordP
                     })}
                   </div>
                   {b.notes && (
-                    <div className="mt-1.5 text-label italic text-fg-muted">
+                    <div className="mt-1.5 text-label text-fg-muted italic">
                       {b.notes}
                     </div>
                   )}
@@ -270,7 +270,7 @@ export default function Shipments({ shipments, bookings, onAdvanceLeg, onRecordP
                           <LEG_ICON type={leg.type} />
                         </span>
                         <span className="text-control font-bold text-fg">{leg.port}</span>
-                        <span className="text-label uppercase tracking-label text-fg-muted">{leg.type}</span>
+                        <span className="text-label tracking-label text-fg-muted uppercase">{leg.type}</span>
                       </div>
                       <div className="text-label text-fg-muted">
                         ETA {leg.expected_at}

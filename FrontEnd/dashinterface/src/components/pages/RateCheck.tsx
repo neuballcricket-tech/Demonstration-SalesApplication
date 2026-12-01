@@ -360,7 +360,7 @@ export function SelectablePivotRateTable({ pivot, selectedIds, selectedScheduleI
                 {hasActive && <span className="rounded-control bg-primary px-1.5 text-label font-bold text-white">{f.active.size}</span>}
               </Button>
               {isOpen && (
-                <div className="absolute left-0 top-full z-20 mt-1 max-h-60 min-w-[180px] overflow-y-auto rounded-card border border-line-popover bg-surface py-1 shadow-popover">
+                <div className="absolute top-full left-0 z-20 mt-1 max-h-60 min-w-[180px] overflow-y-auto rounded-card border border-line-popover bg-surface py-1 shadow-popover">
                   <div className="flex justify-between border-b border-line-soft px-1 pb-1">
                     <Button variant="ghost" size="sm" onClick={() => f.set(new Set(entries.map(e => e[0])))}>Select all</Button>
                     <Button variant="ghost" size="sm" onClick={() => f.set(new Set())} className="font-normal text-fg-muted">Clear</Button>
@@ -392,7 +392,7 @@ export function SelectablePivotRateTable({ pivot, selectedIds, selectedScheduleI
             <thead className="sticky top-0 z-10">
               {/* Row 1: group headers */}
               <tr className="bg-primary">
-                <th rowSpan={2} className={cn(PIVOT_TH, 'w-8 min-w-8 border-b border-l-0 border-r border-white/20')}>
+                <th rowSpan={2} className={cn(PIVOT_TH, 'w-8 min-w-8 border-r border-b border-l-0 border-white/20')}>
                   SELECT
                 </th>
                 <th colSpan={8} className={cn(PIVOT_TH, 'border-b border-l-0 px-2')}>
@@ -418,7 +418,7 @@ export function SelectablePivotRateTable({ pivot, selectedIds, selectedScheduleI
                 ))}
                 {rateTypes.map(rt => (
                   <Fragment key={rt}>
-                    <th className={cn(PIVOT_TH, 'w-7 min-w-7 max-w-7 border-l-2 border-l-white/50')}
+                    <th className={cn(PIVOT_TH, 'w-7 max-w-7 min-w-7 border-l-2 border-l-white/50')}
                       style={{ background: RATE_COLORS_RC[rt] ?? COLOR.muted }}>
                       <span aria-hidden="true">{'\u2713'}</span>
                       <span className="sr-only">Select {rt}</span>
@@ -510,7 +510,7 @@ export function SelectablePivotRateTable({ pivot, selectedIds, selectedScheduleI
                               >
                                 {display ? (
                                   <>
-                                    <div className="whitespace-nowrap font-bold">
+                                    <div className="font-bold whitespace-nowrap">
                                       {display.currency} {display.rate.toLocaleString()}
                                     </div>
                                     {cells!.length > 1 && (
@@ -576,7 +576,7 @@ function InquiryDetailsPanel({ inquiry, container, custData, dest, allContainers
 }) {
   return (
     <div className="mr-6 flex w-[248px] shrink-0 flex-col gap-3.5 border-r border-line-soft pr-5">
-      <div className="text-label font-bold uppercase tracking-label text-fg-muted">
+      <div className="text-label font-bold tracking-label text-fg-muted uppercase">
         Inquiry · {inquiry.id}
       </div>
 
@@ -683,7 +683,7 @@ function RateSectionDivider({ title, selectedCount }: { title: string; selectedC
   return (
     <div className="mt-0.5 flex items-center gap-2.5">
       <div className="h-px flex-1 bg-line-soft" />
-      <span className="text-label font-bold uppercase tracking-label text-accent">{title}</span>
+      <span className="text-label font-bold tracking-label text-accent uppercase">{title}</span>
       {selectedCount > 0 && <span className="text-label font-semibold text-success">{selectedCount} selected</span>}
       <div className="h-px flex-1 bg-line-soft" />
     </div>
@@ -707,7 +707,7 @@ const COMMODITY_ITEMS: ComboBoxItem[] = COMMODITY_TYPES.map(value => ({ value })
 
 function SectionTitle({ action, children }: { action?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex min-h-7 items-center gap-2 border-b border-line-soft pb-2 text-label font-bold uppercase tracking-label text-fg-muted">
+    <div className="flex min-h-7 items-center gap-2 border-b border-line-soft pb-2 text-label font-bold tracking-label text-fg-muted uppercase">
       {children}
       {action && <span className="ml-auto">{action}</span>}
     </div>
@@ -1563,7 +1563,7 @@ export default function RateCheck({
           )
         })}
         {surNames.length > 0 && (
-          <div className="mt-0.5 text-label italic text-fg-muted">
+          <div className="mt-0.5 text-label text-fg-muted italic">
             Inclusive of {surNames.join(', ')}
           </div>
         )}
@@ -1905,7 +1905,7 @@ export default function RateCheck({
                   {/* Fallback: show flat schedule table if aggregate fetch failed but we have incoming schedules */}
                   {!aggregateLoading && !aggregateData && incomingSchedules.length > 0 && (
                     <div className="overflow-hidden rounded-card border border-line-soft">
-                      <div className={cn(FALLBACK_GRID, 'border-b border-line-soft bg-canvas text-label font-bold uppercase tracking-label text-fg-muted')}>
+                      <div className={cn(FALLBACK_GRID, 'border-b border-line-soft bg-canvas text-label font-bold tracking-label text-fg-muted uppercase')}>
                         <div className="px-2.5 py-1.5">Carrier / Vessel</div>
                         <div className="px-2 py-1.5">Route</div>
                         <div className="px-2 py-1.5">ETD</div>
@@ -2337,7 +2337,7 @@ export default function RateCheck({
                                   {entry.isCancelled && <span className="ml-1 font-semibold text-danger">CANCELLED</span>}
                                 </div>
                                 {entrySurNames.length > 0 && (
-                                  <div className="mt-px text-label italic text-fg-muted">
+                                  <div className="mt-px text-label text-fg-muted italic">
                                     Inclusive of {entrySurNames.join(', ')}
                                   </div>
                                 )}

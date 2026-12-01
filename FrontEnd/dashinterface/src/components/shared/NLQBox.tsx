@@ -196,7 +196,7 @@ export default function NLQBox({ inquiries, tasks, missingItems, followups }: NL
                 <thead>
                   <tr>
                     {result.columns.map(c => (
-                      <th key={c} className="border-0 border-b border-line px-2 py-1.5 text-left text-label font-semibold uppercase tracking-label text-fg-label">{c}</th>
+                      <th key={c} className="border-0 border-b border-line px-2 py-1.5 text-left text-label font-semibold tracking-label text-fg-label uppercase">{c}</th>
                     ))}
                   </tr>
                 </thead>

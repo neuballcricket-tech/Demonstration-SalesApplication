@@ -694,7 +694,7 @@ export default function ChatAssistant({
             <span>{aiWaiting ? 'AI thinking...' : aiConnected ? 'AI online' : 'AI offline'}</span>
           </div>
           <span
-            className="inline-flex items-center rounded-full border px-2.5 py-0.5 text-label font-bold uppercase tracking-label"
+            className="inline-flex items-center rounded-full border px-2.5 py-0.5 text-label font-bold tracking-label uppercase"
             style={{ background: roleColor + '12', color: roleColor, borderColor: roleColor + '30' }}
           >
             {activeEmployee.name} - {ROLE_LABELS[activeRole]}
@@ -739,7 +739,7 @@ export default function ChatAssistant({
 
         {/* ---- Quick Commands sidebar ---- */}
         <div className="flex w-[210px] shrink-0 flex-col overflow-hidden rounded-card border border-line-soft bg-surface max-[1080px]:hidden">
-          <div className="flex items-center gap-1.5 border-0 border-b border-line-soft px-3.5 py-3 text-label font-bold uppercase tracking-label text-fg-label">
+          <div className="flex items-center gap-1.5 border-0 border-b border-line-soft px-3.5 py-3 text-label font-bold tracking-label text-fg-label uppercase">
             <ChevronRight size={13} aria-hidden="true" />
             <span>Quick Commands</span>
           </div>
@@ -762,7 +762,7 @@ export default function ChatAssistant({
                   disabled={!allowed}
                 >
                   <span className="flex size-5.5 shrink-0 items-center justify-center" style={{ color: cmd.color }} aria-hidden="true">{cmd.icon}</span>
-                  <span className={cn('whitespace-nowrap font-mono font-semibold', active ? 'text-primary' : 'text-fg-label group-hover:text-fg')}>{cmd.label}</span>
+                  <span className={cn('font-mono font-semibold whitespace-nowrap', active ? 'text-primary' : 'text-fg-label group-hover:text-fg')}>{cmd.label}</span>
                   {!allowed && <Lock size={9} aria-hidden="true" className="ml-auto text-fg/30 opacity-60" />}
                 </button>
               )
@@ -803,7 +803,7 @@ function ChatBubble({ message }: { message: ChatMessage }) {
         </div>
         <div
           className={cn(
-            'whitespace-pre-wrap rounded-card border px-3.5 py-2.5 text-control leading-relaxed',
+            'rounded-card border px-3.5 py-2.5 text-control leading-relaxed whitespace-pre-wrap',
             isUser
               ? 'border-transparent bg-primary text-white'
               : message.variant === 'danger'

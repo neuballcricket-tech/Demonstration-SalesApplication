@@ -373,7 +373,7 @@ export default function InquiryList({ inquiries, followups, customers, quotes, o
       <td className={TD}>
         {q
           ? <span title={`${q.id} · margin ${q.margin_pct}%`}><Badge tone={QUOTE_STATUS_TONE[q.status]}>{q.status}</Badge></span>
-          : <span className="whitespace-nowrap text-label text-fg-muted">No quote</span>}
+          : <span className="text-label whitespace-nowrap text-fg-muted">No quote</span>}
       </td>
     )
   }
@@ -431,7 +431,7 @@ export default function InquiryList({ inquiries, followups, customers, quotes, o
       {/* Table */}
       <div className="rounded-card border border-line-soft bg-surface p-4">
         <div className="mb-3.5">
-          <h3 className="m-0 mb-2.5 text-label font-bold uppercase tracking-label text-fg-label">Inquiries</h3>
+          <h3 className="m-0 mb-2.5 text-label font-bold tracking-label text-fg-label uppercase">Inquiries</h3>
           <div className="text-label text-fg-muted">{isProcurement ? `Showing ${procRows.length} container lines from ${filtered.length} inquiries` : `Showing ${filtered.length} of ${inquiries.length}`}</div>
         </div>
 
@@ -548,7 +548,7 @@ export default function InquiryList({ inquiries, followups, customers, quotes, o
                     <td className={TD}>
                       {confirmDeleteId === i.id ? (
                         <div className="flex items-center gap-1">
-                          <span className="whitespace-nowrap text-label text-danger">Delete?</span>
+                          <span className="text-label whitespace-nowrap text-danger">Delete?</span>
                           <IconAction
                             label="Confirm delete"
                             icon={<Check size={14} aria-hidden="true" />}
@@ -702,7 +702,7 @@ export default function InquiryList({ inquiries, followups, customers, quotes, o
                 {/* Current stage callout */}
                 <div className="flex flex-wrap items-center gap-2">
                   <span
-                    className="whitespace-nowrap rounded-control border px-1.5 py-0.5 text-label font-bold tracking-label"
+                    className="rounded-control border px-1.5 py-0.5 text-label font-bold tracking-label whitespace-nowrap"
                     style={{ background: roleColor + '18', color: roleColor, borderColor: roleColor + '30' }}
                   >
                     {isCompleted ? `${stages.length} / ${stages.length}` : `Step ${currentIdx + 1} of ${stages.length}`}
@@ -710,7 +710,7 @@ export default function InquiryList({ inquiries, followups, customers, quotes, o
                   <span className="text-control font-bold text-fg">
                     {current.label}
                   </span>
-                  <span className="ml-auto whitespace-nowrap text-label font-semibold" style={{ color: roleColor }}>
+                  <span className="ml-auto text-label font-semibold whitespace-nowrap" style={{ color: roleColor }}>
                     {isCompleted ? '✓ Complete' : `Handled by ${stageRoleLabel(current)}`}
                   </span>
                 </div>

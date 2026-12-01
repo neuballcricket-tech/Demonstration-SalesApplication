@@ -22,7 +22,7 @@ export default function Profile({ onLogout }: ProfileProps) {
           {activeEmployee.name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2)}
         </div>
         <h2 className="m-0 mb-1.5 text-title font-extrabold text-fg">{activeEmployee.name}</h2>
-        <span className="mb-6 inline-flex rounded-full border border-primary/20 bg-primary-subtle px-3 py-0.5 text-label font-bold uppercase tracking-label text-primary">{ROLE_LABELS[activeRole]}</span>
+        <span className="mb-6 inline-flex rounded-full border border-primary/20 bg-primary-subtle px-3 py-0.5 text-label font-bold tracking-label text-primary uppercase">{ROLE_LABELS[activeRole]}</span>
 
         <div className="mb-6 flex w-full flex-col overflow-hidden rounded-card border border-line-soft">
           <div className={ROW}>

@@ -20,10 +20,10 @@ const TREND_CLASS: Record<KPIItem['trend'], string> = {
 
 export default function KPICard({ label, value, change, trend, color, sub }: KPIItem) {
   return (
-    <div className="relative h-full overflow-hidden rounded-card border border-line-soft bg-surface px-4 pb-4 pt-5 transition hover:-translate-y-px hover:border-line">
+    <div className="relative h-full overflow-hidden rounded-card border border-line-soft bg-surface px-4 pt-5 pb-4 transition hover:-translate-y-px hover:border-line">
       <div aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5" style={{ background: BAR_COLORS[color] }} />
-      <div className="mb-2 text-label font-semibold uppercase tracking-label text-fg-label">{label}</div>
-      <div className="mb-2 text-2xl font-extrabold leading-none tracking-tight text-fg">{value}</div>
+      <div className="mb-2 text-label font-semibold tracking-label text-fg-label uppercase">{label}</div>
+      <div className="mb-2 text-2xl leading-none font-extrabold tracking-tight text-fg">{value}</div>
       <div className={cn('flex items-center gap-1 text-label font-semibold', TREND_CLASS[trend])}>
         {trend === 'up' && <TrendingUp size={12} aria-hidden="true" />}
         {trend === 'down' && <TrendingDown size={12} aria-hidden="true" />}

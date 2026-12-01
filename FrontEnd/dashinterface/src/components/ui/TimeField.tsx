@@ -99,13 +99,13 @@ export function TimeField({
           'ui-control',
           controlModifier(controlSize),
           control({ controlSize }),
-          'flex items-center focus-within:border-primary focus-within:shadow-focus data-disabled:bg-disabled group-data-invalid:border-danger group-data-invalid:focus-within:border-danger',
+          'flex items-center group-data-invalid:border-danger focus-within:border-primary focus-within:shadow-focus group-data-invalid:focus-within:border-danger data-disabled:bg-disabled',
         )}
       >
         {(segment) => (
           <DateSegment
             segment={segment}
-            className="rounded-option px-0.5 tabular-nums focus:bg-primary focus:text-white focus-visible:shadow-none placeholder-shown:text-fg-muted"
+            className="rounded-option px-0.5 tabular-nums placeholder-shown:text-fg-muted focus:bg-primary focus:text-white focus-visible:shadow-none"
           />
         )}
       </DateInput>

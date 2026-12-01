@@ -54,7 +54,7 @@ export default function Login({ onLogin }: LoginProps) {
 
   return (
     <div className="flex h-screen items-center justify-center bg-primary-strong">
-      <div className="w-[380px] rounded-card bg-surface px-8 pb-8 pt-9 shadow-popover">
+      <div className="w-[380px] rounded-card bg-surface px-8 pt-9 pb-8 shadow-popover">
         <div className="mb-1 text-center text-3xl font-extrabold tracking-tight">
           <span className="text-accent">CLS</span>
           <span className="text-primary-strong">ynergy</span>
@@ -76,7 +76,7 @@ export default function Login({ onLogin }: LoginProps) {
               onClick={() => { setSelectedUser(u); setError(''); setPassword('') }}
             >
               <span className="text-control font-bold text-fg">{u.name}</span>
-              <span className="text-label font-semibold uppercase tracking-label text-fg-muted">{DEPT_LABELS[u.dept] ?? u.dept}</span>
+              <span className="text-label font-semibold tracking-label text-fg-muted uppercase">{DEPT_LABELS[u.dept] ?? u.dept}</span>
             </button>
           ))}
         </div>

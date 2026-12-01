@@ -130,7 +130,7 @@ export default function Customers({ inquiries, customers, onUpdateCustomer, onFl
                       {c.id}{c.contact_person ? ` · ${c.contact_person}` : ''}
                     </div>
                     {c.notes && (
-                      <div className="mt-0.5 text-label font-normal italic text-fg-muted">
+                      <div className="mt-0.5 text-label font-normal text-fg-muted italic">
                         {c.notes}
                       </div>
                     )}

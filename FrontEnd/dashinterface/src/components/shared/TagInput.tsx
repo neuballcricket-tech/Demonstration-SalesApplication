@@ -97,7 +97,7 @@ export default function TagInput({ values, onChange, suggestions, placeholder, f
                 key={i}
                 id={String(i)}
                 textValue={display(v)}
-                className="inline-flex items-center whitespace-nowrap rounded-control bg-primary-subtle pl-2 text-label font-semibold text-primary"
+                className="inline-flex items-center rounded-control bg-primary-subtle pl-2 text-label font-semibold whitespace-nowrap text-primary"
               >
                 {display(v)}
                 {/* Named "Remove <label>" by RAC: its "Remove" label plus the tag's text */}
