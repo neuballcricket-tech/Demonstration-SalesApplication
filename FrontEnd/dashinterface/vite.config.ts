@@ -13,6 +13,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
+    testTimeout: 15000, // form tests drive many controls; over the 5s default on a busy machine
     css: { include: [/styles\/app\.css\?raw/] },
   },
 })

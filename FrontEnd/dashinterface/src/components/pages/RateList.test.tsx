@@ -97,7 +97,7 @@ describe('RateList filters', () => {
     await user.clear(screen.getByRole('textbox', { name: 'Destination' }))
     await user.type(screen.getByRole('textbox', { name: 'Container Type' }), 'zz')
     expect(screen.getByText('No rates match these filters.')).toBeInTheDocument()
-  }, 15000)
+  })
 
   it('limits CS and Sales to FAK, Tariff and Spot rates with no edit action', async () => {
     const { user } = renderList('CS')
@@ -184,7 +184,7 @@ describe('RateList dialogs', () => {
     await act(async () => resolve({ success: true }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(api.apiUpdateRate).toHaveBeenCalledTimes(1)
-  }, 15000)
+  })
 
   it('flashes the error and stays open (and dismissable) after a failed save', async () => {
     api.apiUpdateRate.mockRejectedValue(new Error('boom'))

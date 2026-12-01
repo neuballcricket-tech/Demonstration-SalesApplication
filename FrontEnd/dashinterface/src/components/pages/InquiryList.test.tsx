@@ -108,7 +108,7 @@ describe('InquiryList filters', () => {
     await user.click(within(screen.getByRole('group', { name: 'By Date' })).getAllByRole('spinbutton')[0])
     await user.keyboard('21112026')
     expect(rowNames()).toEqual(['Acme Exports Ltd'])
-  }, 15000)
+  })
 
   it('shows the empty state when nothing matches', async () => {
     const { user } = renderList()
@@ -217,7 +217,7 @@ describe('InquiryList edit dialog', () => {
       [{ cont_id: 51, data: { container_type: '40HC', qty: 3, destination: 'DEHAM', zip_code: undefined, address: undefined, is_fully_loaded: false, free_time: '14', temperature: -18 } }],
     )
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  }, 15000)
+  })
 
   it('lets SBU and Priority return to the empty choice', async () => {
     const { user, onPatchInquiry } = renderList()

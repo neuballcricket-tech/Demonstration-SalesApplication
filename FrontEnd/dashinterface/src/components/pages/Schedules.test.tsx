@@ -136,7 +136,7 @@ describe('Schedule Rates tab', () => {
     api.apiGetEnrichedScheduleRates.mockRejectedValueOnce(new Error('down'))
     await user.click(screen.getByRole('button', { name: 'Search Rates' }))
     await waitFor(() => expect(onFlash).toHaveBeenCalledWith('Failed to load schedule rates'))
-  }, 15000)
+  })
 })
 
 describe('Search Schedules tab', () => {
@@ -218,5 +218,5 @@ describe('Search Schedules tab', () => {
     await user.click(visible(screen.getAllByRole('button', { name: 'Search Schedules' })).at(-1)!)
     await waitFor(() => expect(onFlash).toHaveBeenCalledWith('Failed to search schedules'))
     expect(await screen.findByText('No schedules found for the selected port pairs and carriers.')).toBeInTheDocument()
-  }, 15000)
+  })
 })

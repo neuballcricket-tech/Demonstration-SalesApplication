@@ -191,7 +191,7 @@ describe('Quote builder', () => {
       ],
     })
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  }, 15000)
+  })
 
   it('picks a customer, flags a margin under the floor for approval, and only saves a complete quote', async () => {
     const { user, onAddQuote } = renderPage({ inquiries: [] })
@@ -228,5 +228,5 @@ describe('Quote builder', () => {
     expect(onAddQuote).toHaveBeenCalledWith(expect.objectContaining({
       customer_name: 'Global Trading Co', origin: 'Colombo', destination: 'USNYC', quote_type: 'FCA', margin_pct: 2, created_by: 1, inquiry_id: undefined,
     }))
-  }, 15000)
+  })
 })

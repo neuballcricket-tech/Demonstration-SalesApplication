@@ -168,8 +168,14 @@ const pick = async (user: User, label: string, option: string, nth = 0) => {
   await user.click(within(form()).getAllByRole('button', { name: new RegExp(` ${label.replace(/[/()]/g, '\\$&')}$`) })[nth])
   await user.click(screen.getByRole('option', { name: option }))
 }
-const typeIn = (user: User, name: string, text: string, nth = 0) =>
-  user.type(within(form()).getAllByLabelText(new RegExp(`^${name.replace(/[/()]/g, '\\$&')}`))[nth], text)
+const field = (name: string, nth = 0) =>
+  within(form()).getAllByLabelText(new RegExp(`^${name.replace(/[/()]/g, '\\$&')}`))[nth]
+const typeIn = (user: User, name: string, text: string, nth = 0) => user.type(field(name, nth), text)
+// For long text: every typed character re-renders the whole form
+const pasteIn = async (user: User, name: string, text: string) => {
+  await user.click(field(name))
+  await user.paste(text)
+}
 const submit = async (user: User) => {
   await user.click(within(form()).getByRole('button', { name: 'Send to AI' }))
   const sent = socket().sent.slice()
@@ -216,18 +222,18 @@ describe('Command Center quick-command forms', () => {
     await user.type(customer, 'acm')
     expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['Acme Exports Ltd'])
     await user.click(screen.getByRole('option', { name: 'Acme Exports Ltd' }))
-    await typeIn(user, 'Contact Person', 'Ravi Perera')
-    await typeIn(user, 'Request / Description', '2x 40HC Colombo to Hamburg - garments')
-    await typeIn(user, 'Origin', 'Colombo/Sri Lanka')
+    await pasteIn(user, 'Contact Person', 'Ravi Perera')
+    await pasteIn(user, 'Request / Description', '2x 40HC Colombo to Hamburg - garments')
+    await pasteIn(user, 'Origin', 'Colombo/Sri Lanka')
     await pick(user, 'Priority', 'High')
     await pick(user, 'Channel', 'WhatsApp')
-    await typeIn(user, 'WhatsApp Number', '+94 77 123 4567')
+    await pasteIn(user, 'WhatsApp Number', '+94 77 123 4567')
     await pick(user, 'SBU', 'Ocean Imports')
     await pick(user, 'Delivery Type', 'Door to Door')
-    await typeIn(user, 'Remarks', 'Handle with care')
+    await pasteIn(user, 'Remarks', 'Handle with care')
     await pick(user, 'Commodity Type', 'Textiles and textile articles')
-    await typeIn(user, 'Commodity Name', 'Cotton T-shirts')
-    await typeIn(user, 'Destination', 'Hamburg/Germany')
+    await pasteIn(user, 'Commodity Name', 'Cotton T-shirts')
+    await pasteIn(user, 'Destination', 'Hamburg/Germany')
     await pick(user, 'Container Type', '40HC')
     const qty = within(form()).getByRole('spinbutton', { name: 'Qty' })
     // Replace the 1 (clearing the field snaps it back to 1, as before)

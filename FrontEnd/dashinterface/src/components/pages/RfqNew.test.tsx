@@ -149,7 +149,7 @@ describe('New RFQ form', () => {
     })
     await waitFor(() => expect(onGoBack).toHaveBeenCalledOnce())
     expect(onFlash).toHaveBeenLastCalledWith('RFQ-7 created - 2 routes')
-  }, 15000)
+  })
 
   it('stays on the page when the create fails and blocks a second click while saving', async () => {
     api.apiPreviewRfq.mockResolvedValue({ ...PREVIEW, rows: [PREVIEW.rows[0]] })
