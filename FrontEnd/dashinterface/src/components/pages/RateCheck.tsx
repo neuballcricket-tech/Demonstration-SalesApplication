@@ -1982,13 +1982,13 @@ export default function RateCheck({
           </div>
         ) : mode === 'manual-entry' ? (
           /* ════════════════ MANUAL-ENTRY SCREEN ════════════════ */
-          <div className="flex">
+          <div className="flex max-[1360px]:flex-wrap">
 
             {/* ── LEFT: Inquiry details (same panel as db-select) ── */}
             {inquiryPanel}
 
             {/* ── CENTER: Manual entry form ── */}
-            <div className={cn('min-w-0 flex-1', sidebarOpen && 'pr-6')}>
+            <div className={cn('min-w-0 flex-1', sidebarOpen && 'pr-6 max-[1360px]:pr-0')}>
               <div className="flex flex-col gap-4">
 
                 {/* Schedule-linked banner (Path 3) */}
@@ -2278,9 +2278,9 @@ export default function RateCheck({
               </div>
             </div>
 
-            {/* Right sidebar */}
+            {/* Right sidebar, below the form where there is no room for three columns */}
             {sidebarOpen ? (
-              <div className="w-[340px] shrink-0 border-l border-line-soft pl-5">
+              <div className="w-[340px] shrink-0 border-l border-line-soft pl-5 max-[1360px]:mt-5 max-[1360px]:w-full max-[1360px]:border-t max-[1360px]:border-l-0 max-[1360px]:pt-4 max-[1360px]:pl-0">
                 <div className="flex h-full flex-col gap-3.5">
                   {/* Sidebar header */}
                   <div className="flex items-center justify-between">

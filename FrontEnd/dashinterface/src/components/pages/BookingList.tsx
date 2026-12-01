@@ -87,7 +87,8 @@ export default function BookingList({ bookings, activityLog }: BookingListProps)
 
       {/* Filters */}
       <div className={cn(CARD, 'mb-4 px-5 py-4')}>
-        <div className="grid grid-cols-6 gap-3">
+        {/* Six columns only where the date field also fits next to its clear button */}
+        <div className="grid grid-cols-3 gap-3 min-[1440px]:grid-cols-6">
           <Field label="Customer">
             {ids => <Input {...ids} value={filterCustomer} onChange={e => setFilterCustomer(e.target.value)} placeholder="Search..." />}
           </Field>

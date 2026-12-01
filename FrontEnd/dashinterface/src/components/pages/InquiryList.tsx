@@ -392,7 +392,7 @@ export default function InquiryList({ inquiries, followups, customers, quotes, o
 
       {/* Filters */}
       <div className="mb-4 rounded-card border border-line-soft bg-surface p-4">
-        <div className="grid grid-cols-6 gap-3">
+        <div className="grid grid-cols-3 gap-3 xl:grid-cols-6">
           <Field label="By Customer">
             {ids => (
               <Input
