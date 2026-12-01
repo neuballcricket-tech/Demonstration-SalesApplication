@@ -48,6 +48,9 @@ function isPartiallyFilled(group: HTMLElement, nextFocus: EventTarget | null): b
   return filled > 0 && filled < all
 }
 
+/** Shown in an empty segment, like the date field's dd / mm / yyyy. Display only: RAC keeps its own segment text. */
+const PLACEHOLDERS: Record<string, string> = { hour: 'hh', minute: 'mm' }
+
 const pad = (n: number) => String(n).padStart(2, '0')
 
 export function TimeField({
@@ -106,7 +109,9 @@ export function TimeField({
           <DateSegment
             segment={segment}
             className="rounded-option px-0.5 tabular-nums placeholder-shown:text-fg-muted focus:bg-primary focus:text-white focus-visible:shadow-none"
-          />
+          >
+            {({ isPlaceholder, type, text }) => (isPlaceholder ? (PLACEHOLDERS[type] ?? text) : text)}
+          </DateSegment>
         )}
       </DateInput>
     </AriaTimeField>

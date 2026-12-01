@@ -166,7 +166,7 @@ export const SELECTED_SUCCESS = 'border-success bg-success text-white hover:bg-s
 /** Danger state: the selected "Rejected" decision. */
 export const SELECTED_DANGER = 'border-danger bg-danger text-white hover:bg-danger hover:opacity-90'
 /** Column layout of the Prepare Quotation rate-option table (header and rows). */
-const PQ_GRID = 'grid grid-cols-[48px_1fr_110px_80px_104px_80px_1fr]'
+const PQ_GRID = 'grid min-w-[640px] grid-cols-[48px_minmax(0,1fr)_110px_80px_104px_80px_minmax(0,1fr)]'
 
 /** Navy title bar at the top of a step form. */
 function StepHeader({ icon, title, subtitle, className }: { icon?: ReactNode; title: string; subtitle?: string; className?: string }) {
@@ -643,123 +643,125 @@ export default function InlineStepForms({
           <span className="ml-2 text-label text-fg-muted">{pqOptions.length} option{pqOptions.length !== 1 ? 's' : ''}</span>
         </div>
 
-        {/* Rate options table header */}
-        {pqOptions.length > 0 && (
-          <div className={cn(PQ_GRID, 'border-b border-line-soft bg-canvas text-label font-bold text-fg-muted')}>
-            <div className="px-1 py-1.5"></div>
-            <div className="border-r border-line-soft px-2 py-1.5">LINER / VESSEL</div>
-            <div className="border-r border-line-soft px-2 py-1.5 text-center">SCHEDULE</div>
-            <div className="border-r border-line-soft px-2 py-1.5 text-right">RATE</div>
-            <div className="border-r border-line-soft px-2 py-1.5 text-center">MARGIN</div>
-            <div className="border-r border-line-soft px-2 py-1.5 text-right">FINAL</div>
-            <div className="px-2 py-1.5">REMARK</div>
-          </div>
-        )}
-
-        {/* Rate option rows */}
-        {pqOptions.map((opt, idx) => {
-          const r = opt.rate!
-          const isSelected = selectedRateOptionIds.has(opt.option_id)
-          const isBest = bestRateOptionId === opt.option_id
-          const ovr = optionOverrides[opt.option_id] ?? { margin: 0, isPercentage: true, remark: '' }
-          const baseRate = r.rate ?? 0
-          const finalAmt = computeFinal(opt.option_id, baseRate)
-          const linerName = r.lin_id ? (linerList.find(l => l.lin_id === r.lin_id)?.name ?? `Liner #${r.lin_id}`) : opt.rate_type.replace(/_/g, ' ')
-          const typeLabel = opt.rate_type.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
-          const isLast = idx === pqOptions.length - 1
-          const fmtShort = (d: string | null | undefined) => d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : null
-          const vesselLabel = opt.vessel_name || r.vessel_name || null
-          const voyageLabel = opt.voyage_number || null
-          const optionName = `${linerName}${vesselLabel ? ` ${vesselLabel}` : ''}${voyageLabel ? ` / ${voyageLabel}` : ''}`
-          const marginInvalid = isSelected && ovr.margin <= 0
-          const markupLabel = ovr.isPercentage ? 'Percentage markup' : 'Flat amount markup'
-          // A disabled button can't be focused or hovered, so it gets no tooltip.
-          const markupButton = (
-            <Button className={cn('w-8 px-0', ovr.isPercentage ? 'text-primary' : 'text-fg-muted')}
-              onClick={() => setOptionOverrides(prev => ({ ...prev, [opt.option_id]: { ...ovr, isPercentage: !ovr.isPercentage } }))}
-              disabled={!isSelected}>
-              {ovr.isPercentage ? '%' : '$'}
-            </Button>
-          )
-
-          return (
-            <div key={opt.option_id} className={cn(PQ_GRID, !isLast && 'border-b border-line-soft', !isSelected && 'opacity-40', isBest && 'bg-success-bg')}>
-              {/* Checkbox + best star */}
-              <div className="flex items-center justify-center gap-1 px-1 py-1.5">
-                <Checkbox checked={isSelected} aria-label={`Include ${optionName}`}
-                  onChange={() => {
-                    setSelectedRateOptionIds(prev => {
-                      const next = new Set(prev)
-                      if (next.has(opt.option_id)) next.delete(opt.option_id)
-                      else next.add(opt.option_id)
-                      return next
-                    })
-                  }}
-                />
-                <Tooltip content={isBest ? 'Best rate' : 'Mark as best'}>
-                  <button type="button" aria-label={`Best rate: ${optionName}`} aria-pressed={isBest}
-                    onClick={() => setBestRateOptionId(isBest ? null : opt.option_id)}
-                    className={cn('border-none bg-transparent p-0 text-body leading-none', isBest ? 'text-warning' : 'text-fg-muted')}>
-                    {isBest ? '★' : '☆'}
-                  </button>
-                </Tooltip>
-              </div>
-
-              {/* Liner / Vessel info */}
-              <div className="flex flex-col justify-center gap-px border-r border-line-soft px-2 py-1.5">
-                <span className="text-control font-semibold text-fg">{linerName}</span>
-                {vesselLabel && <span className="text-label text-fg-label">{vesselLabel}{voyageLabel ? ` / ${voyageLabel}` : ''}</span>}
-                <span className="text-label text-fg-muted">{typeLabel}{opt.service_name ? ` · ${opt.service_name}` : ''}</span>
-              </div>
-
-              {/* Schedule - ETD / ETA / Cutoff */}
-              <div className="flex flex-col justify-center gap-px border-r border-line-soft px-2 py-1.5 text-label">
-                {(opt.etd_pol || opt.eta_pod) ? (<>
-                  {opt.etd_pol && <div className="text-fg-label">ETD {fmtShort(opt.etd_pol)}</div>}
-                  {opt.eta_pod && <div className="text-fg-label">ETA {fmtShort(opt.eta_pod)}</div>}
-                  {opt.bk_cutoff && <div className="text-warning">Cut {fmtShort(opt.bk_cutoff)}</div>}
-                </>) : (
-                  <span className="text-fg-muted">{r.transit ? `${r.transit}d transit` : '-'}</span>
-                )}
-              </div>
-
-              {/* Base rate */}
-              <div className="flex items-center justify-end border-r border-line-soft px-2 py-1.5 text-control font-semibold text-fg">
-                {baseRate.toLocaleString()} {r.currency ?? 'USD'}
-              </div>
-
-              {/* Margin input + toggle */}
-              <div className="flex items-center gap-1 border-r border-line-soft px-1 py-1">
-                <NumberInput step="any" aria-label={`Margin: ${optionName}`}
-                  className={cn('w-12 text-right', marginInvalid && 'bg-danger-bg')}
-                  aria-invalid={marginInvalid || undefined}
-                  value={ovr.margin}
-                  onChange={e => {
-                    const val = parseFloat(e.target.value) || 0
-                    setOptionOverrides(prev => ({ ...prev, [opt.option_id]: { ...ovr, margin: val } }))
-                  }}
-                  disabled={!isSelected}
-                />
-                {isSelected ? <Tooltip content={markupLabel}>{markupButton}</Tooltip> : markupButton}
-              </div>
-
-              {/* Final amount */}
-              <div className={cn('flex items-center justify-end border-r border-line-soft px-2 py-1.5 text-control font-bold', isBest ? 'text-success' : 'text-fg')}>
-                {(Math.round(finalAmt * 100) / 100).toLocaleString()}
-              </div>
-
-              {/* Remark input */}
-              <div className="flex items-center px-1.5 py-1">
-                <Input aria-label={`Remark: ${optionName}`}
-                  value={ovr.remark}
-                  onChange={e => setOptionOverrides(prev => ({ ...prev, [opt.option_id]: { ...ovr, remark: e.target.value } }))}
-                  placeholder="Add remark…"
-                  disabled={!isSelected}
-                />
-              </div>
+        <div className="overflow-x-auto">
+          {/* Rate options table header */}
+          {pqOptions.length > 0 && (
+            <div className={cn(PQ_GRID, 'border-b border-line-soft bg-canvas text-label font-bold text-fg-muted')}>
+              <div className="px-1 py-1.5"></div>
+              <div className="border-r border-line-soft px-2 py-1.5">LINER / VESSEL</div>
+              <div className="border-r border-line-soft px-2 py-1.5 text-center">SCHEDULE</div>
+              <div className="border-r border-line-soft px-2 py-1.5 text-right">RATE</div>
+              <div className="border-r border-line-soft px-2 py-1.5 text-center">MARGIN</div>
+              <div className="border-r border-line-soft px-2 py-1.5 text-right">FINAL</div>
+              <div className="px-2 py-1.5">REMARK</div>
             </div>
-          )
-        })}
+          )}
+
+          {/* Rate option rows */}
+          {pqOptions.map((opt, idx) => {
+            const r = opt.rate!
+            const isSelected = selectedRateOptionIds.has(opt.option_id)
+            const isBest = bestRateOptionId === opt.option_id
+            const ovr = optionOverrides[opt.option_id] ?? { margin: 0, isPercentage: true, remark: '' }
+            const baseRate = r.rate ?? 0
+            const finalAmt = computeFinal(opt.option_id, baseRate)
+            const linerName = r.lin_id ? (linerList.find(l => l.lin_id === r.lin_id)?.name ?? `Liner #${r.lin_id}`) : opt.rate_type.replace(/_/g, ' ')
+            const typeLabel = opt.rate_type.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+            const isLast = idx === pqOptions.length - 1
+            const fmtShort = (d: string | null | undefined) => d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : null
+            const vesselLabel = opt.vessel_name || r.vessel_name || null
+            const voyageLabel = opt.voyage_number || null
+            const optionName = `${linerName}${vesselLabel ? ` ${vesselLabel}` : ''}${voyageLabel ? ` / ${voyageLabel}` : ''}`
+            const marginInvalid = isSelected && ovr.margin <= 0
+            const markupLabel = ovr.isPercentage ? 'Percentage markup' : 'Flat amount markup'
+            // A disabled button can't be focused or hovered, so it gets no tooltip.
+            const markupButton = (
+              <Button className={cn('w-8 px-0', ovr.isPercentage ? 'text-primary' : 'text-fg-muted')}
+                onClick={() => setOptionOverrides(prev => ({ ...prev, [opt.option_id]: { ...ovr, isPercentage: !ovr.isPercentage } }))}
+                disabled={!isSelected}>
+                {ovr.isPercentage ? '%' : '$'}
+              </Button>
+            )
+
+            return (
+              <div key={opt.option_id} className={cn(PQ_GRID, !isLast && 'border-b border-line-soft', !isSelected && 'opacity-40', isBest && 'bg-success-bg')}>
+                {/* Checkbox + best star */}
+                <div className="flex items-center justify-center gap-1 px-1 py-1.5">
+                  <Checkbox checked={isSelected} aria-label={`Include ${optionName}`}
+                    onChange={() => {
+                      setSelectedRateOptionIds(prev => {
+                        const next = new Set(prev)
+                        if (next.has(opt.option_id)) next.delete(opt.option_id)
+                        else next.add(opt.option_id)
+                        return next
+                      })
+                    }}
+                  />
+                  <Tooltip content={isBest ? 'Best rate' : 'Mark as best'}>
+                    <button type="button" aria-label={`Best rate: ${optionName}`} aria-pressed={isBest}
+                      onClick={() => setBestRateOptionId(isBest ? null : opt.option_id)}
+                      className={cn('border-none bg-transparent p-0 text-body leading-none', isBest ? 'text-warning' : 'text-fg-muted')}>
+                      {isBest ? '★' : '☆'}
+                    </button>
+                  </Tooltip>
+                </div>
+
+                {/* Liner / Vessel info */}
+                <div className="flex flex-col justify-center gap-px border-r border-line-soft px-2 py-1.5">
+                  <span className="text-control font-semibold text-fg">{linerName}</span>
+                  {vesselLabel && <span className="text-label text-fg-label">{vesselLabel}{voyageLabel ? ` / ${voyageLabel}` : ''}</span>}
+                  <span className="text-label text-fg-muted">{typeLabel}{opt.service_name ? ` · ${opt.service_name}` : ''}</span>
+                </div>
+
+                {/* Schedule - ETD / ETA / Cutoff */}
+                <div className="flex flex-col justify-center gap-px border-r border-line-soft px-2 py-1.5 text-label">
+                  {(opt.etd_pol || opt.eta_pod) ? (<>
+                    {opt.etd_pol && <div className="text-fg-label">ETD {fmtShort(opt.etd_pol)}</div>}
+                    {opt.eta_pod && <div className="text-fg-label">ETA {fmtShort(opt.eta_pod)}</div>}
+                    {opt.bk_cutoff && <div className="text-warning">Cut {fmtShort(opt.bk_cutoff)}</div>}
+                  </>) : (
+                    <span className="text-fg-muted">{r.transit ? `${r.transit}d transit` : '-'}</span>
+                  )}
+                </div>
+
+                {/* Base rate */}
+                <div className="flex items-center justify-end border-r border-line-soft px-2 py-1.5 text-control font-semibold text-fg">
+                  {baseRate.toLocaleString()} {r.currency ?? 'USD'}
+                </div>
+
+                {/* Margin input + toggle */}
+                <div className="flex items-center gap-1 border-r border-line-soft px-1 py-1">
+                  <NumberInput step="any" aria-label={`Margin: ${optionName}`}
+                    className={cn('w-12 text-right', marginInvalid && 'bg-danger-bg')}
+                    aria-invalid={marginInvalid || undefined}
+                    value={ovr.margin}
+                    onChange={e => {
+                      const val = parseFloat(e.target.value) || 0
+                      setOptionOverrides(prev => ({ ...prev, [opt.option_id]: { ...ovr, margin: val } }))
+                    }}
+                    disabled={!isSelected}
+                  />
+                  {isSelected ? <Tooltip content={markupLabel}>{markupButton}</Tooltip> : markupButton}
+                </div>
+
+                {/* Final amount */}
+                <div className={cn('flex items-center justify-end border-r border-line-soft px-2 py-1.5 text-control font-bold', isBest ? 'text-success' : 'text-fg')}>
+                  {(Math.round(finalAmt * 100) / 100).toLocaleString()}
+                </div>
+
+                {/* Remark input */}
+                <div className="flex items-center px-2 py-1">
+                  <Input aria-label={`Remark: ${optionName}`}
+                    value={ovr.remark}
+                    onChange={e => setOptionOverrides(prev => ({ ...prev, [opt.option_id]: { ...ovr, remark: e.target.value } }))}
+                    placeholder="Add remark…"
+                    disabled={!isSelected}
+                  />
+                </div>
+              </div>
+            )
+          })}
+        </div>
 
         {pqOptions.length === 0 && (
           <div className="px-3 py-4 text-center text-control text-fg-muted">
@@ -2699,7 +2701,7 @@ export default function InlineStepForms({
               <thead>
                 <tr className="bg-canvas">
                   {hblColumns.map(c => (
-                    <th key={c.key} className={cn(c.width, 'border-b border-line-soft px-1 py-1.5 text-left font-semibold text-fg-label')}>{c.label}</th>
+                    <th key={c.key} className={cn(c.width, 'border-b border-line-soft px-0.5 py-1.5 text-left font-semibold text-fg-label')}>{c.label}</th>
                   ))}
                   <th className="w-[7%] border-b border-line-soft"><span className="sr-only">Remove</span></th>
                 </tr>
@@ -2996,7 +2998,7 @@ export default function InlineStepForms({
             </div>
           ) : (
             <div className="overflow-x-auto text-label">
-              <div className={cn(cbTableGrid, 'mb-1 pl-0.5 font-semibold text-fg-muted')}>
+              <div className={cn(cbTableGrid, 'mb-1 font-semibold text-fg-muted')}>
                 <span>BL No.</span><span>Shipper</span><span>Final Dest</span><span>Cargo Type</span><span>No. of Pkgs</span><span>Pkg Type</span><span>GW (kg)</span><span>CBM</span><span>Container / Seal</span>
               </div>
               {selectedHblBookings.map((hb) => (

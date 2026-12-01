@@ -30,6 +30,32 @@ describe('TimeField', () => {
     expect(segmentTexts()).toEqual(['09', '30'])
   })
 
+  it('shows hh and mm in empty segments and leaves their state alone', async () => {
+    const user = userEvent.setup()
+    render(wrap(<Harness initial="" onChange={() => {}} />))
+    expect(screen.getByRole('group')).toHaveTextContent('hh:mm')
+    for (const seg of segments()) {
+      expect(seg).toHaveAttribute('data-placeholder')
+      expect(seg).toHaveAttribute('aria-valuetext', 'Empty')
+    }
+    await user.click(segments()[0])
+    await user.keyboard('9')
+    expect(segmentTexts()).toEqual(['09', 'mm'])
+    expect(segments()[0]).not.toHaveAttribute('data-placeholder')
+    await user.click(segments()[0])
+    await user.keyboard('{Backspace}{Backspace}')
+    expect(segmentTexts()).toEqual(['hh', 'mm'])
+    expect(segments()[0]).toHaveAttribute('data-placeholder')
+  })
+
+  it('Backspace in an empty segment moves to the one before it', async () => {
+    const user = userEvent.setup()
+    render(wrap(<Harness initial="" onChange={() => {}} />))
+    await user.click(segments()[1])
+    await user.keyboard('{Backspace}')
+    expect(segments()[0]).toHaveFocus()
+  })
+
   it('typing emits HH:mm', async () => {
     const onChange = vi.fn()
     const user = userEvent.setup()
@@ -67,7 +93,7 @@ describe('TimeField', () => {
     await user.keyboard('{Backspace}{Backspace}')
     await user.tab()
     expect(onChange).toHaveBeenLastCalledWith('')
-    expect(segmentTexts().join('')).toBe('––––')
+    expect(segmentTexts().join('')).toBe('hhmm')
   })
 
   it('does not emit on blur for a complete time', async () => {
@@ -84,7 +110,7 @@ describe('TimeField', () => {
   it.each([['abc'], ['']])('tolerates an invalid value (%s) without onChange', (value) => {
     const onChange = vi.fn()
     render(wrap(<TimeField aria-label="Time" value={value} onChange={onChange} />))
-    expect(segmentTexts().join('')).toBe('––––')
+    expect(segmentTexts().join('')).toBe('hhmm')
     expect(onChange).not.toHaveBeenCalled()
   })
 

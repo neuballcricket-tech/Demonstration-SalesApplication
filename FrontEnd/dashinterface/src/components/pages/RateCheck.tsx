@@ -564,7 +564,7 @@ const DETAIL_LABEL = 'mb-0.5 text-label text-fg-muted'
 const DETAIL_VALUE = 'text-control font-semibold text-fg'
 const DETAIL_META = 'mt-px text-label text-fg-label'
 const NOTICE_BOX = 'rounded-card border border-line-soft bg-canvas p-3.5 text-center text-control text-fg-muted'
-const FALLBACK_GRID = 'grid grid-cols-[1fr_100px_80px_80px_70px_90px]'
+const FALLBACK_GRID = 'grid min-w-[560px] grid-cols-[minmax(0,1fr)_100px_80px_80px_70px_90px]'
 
 function InquiryDetailsPanel({ inquiry, container, custData, dest, allContainers, containerLabel }: {
   inquiry: Inquiry
@@ -694,7 +694,9 @@ function RateSectionDivider({ title, selectedCount }: { title: string; selectedC
 
 const SELECTED_TOGGLE = 'border-primary bg-primary text-white hover:bg-primary-hover'
 const READ_ONLY = 'bg-canvas text-fg-muted'
-const CONTAINER_GRID = 'grid grid-cols-[1.1fr_0.7fr_0.9fr_0.9fr_0.8fr_32px] gap-2'
+// The header and the rows are separate grids, so no track may depend on its content. Below 446px of room the tracks
+// follow what the values need instead (with px-1 on the inputs).
+const CONTAINER_GRID = 'grid grid-cols-[minmax(0,1.1fr)_minmax(0,0.7fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.8fr)_32px] gap-2 @max-[446px]:grid-cols-[minmax(0,84fr)_minmax(0,34fr)_minmax(0,70fr)_minmax(0,49fr)_minmax(0,69fr)_32px] @max-[446px]:gap-1'
 const SIDEBAR_HEAD = 'mb-1.5 text-label font-bold tracking-label text-fg-muted uppercase'
 const TYPE_PILL = 'rounded-control border px-1.5 py-px text-label font-semibold'
 
@@ -1904,7 +1906,7 @@ export default function RateCheck({
 
                   {/* Fallback: show flat schedule table if aggregate fetch failed but we have incoming schedules */}
                   {!aggregateLoading && !aggregateData && incomingSchedules.length > 0 && (
-                    <div className="overflow-hidden rounded-card border border-line-soft">
+                    <div className="overflow-x-auto rounded-card border border-line-soft">
                       <div className={cn(FALLBACK_GRID, 'border-b border-line-soft bg-canvas text-label font-bold tracking-label text-fg-muted uppercase')}>
                         <div className="px-2.5 py-1.5">Carrier / Vessel</div>
                         <div className="px-2 py-1.5">Route</div>
@@ -2163,7 +2165,7 @@ export default function RateCheck({
                     <SectionTitle action={<Button size="sm" icon={<Plus size={14} aria-hidden="true" />} onClick={addMrContainer}>Add container</Button>}>
                       Container rates
                     </SectionTitle>
-                    <div className="flex flex-col gap-2">
+                    <div className="@container flex flex-col gap-2">
                       <div className={cn(CONTAINER_GRID, 'items-end')}>
                         <ColumnLabel>Type</ColumnLabel>
                         <ColumnLabel>TUs</ColumnLabel>
@@ -2175,9 +2177,9 @@ export default function RateCheck({
                       {mrContainers.map((ct, idx) => (
                         <div key={idx} className={cn(CONTAINER_GRID, 'items-center')}>
                           <Select aria-label={`Container type, row ${idx + 1}`} value={ct.containerType} onChange={v => updateMrContainer(idx, { containerType: v })} options={CONTAINER_TYPE_OPTIONS} />
-                          <Input aria-label={`TUs, row ${idx + 1}`} value={ct.tus} onChange={e => updateMrContainer(idx, { tus: e.target.value })} placeholder="10" />
-                          <Input aria-label={`Max weight, row ${idx + 1}`} value={ct.maxWeight} onChange={e => updateMrContainer(idx, { maxWeight: e.target.value })} placeholder="28000 kg" />
-                          <NumberInput aria-label={`Rate, row ${idx + 1}`} value={ct.rate} onChange={e => updateMrContainer(idx, { rate: e.target.value })} placeholder="1650" min={0} />
+                          <Input aria-label={`TUs, row ${idx + 1}`} className="@max-[446px]:px-1" value={ct.tus} onChange={e => updateMrContainer(idx, { tus: e.target.value })} placeholder="10" />
+                          <Input aria-label={`Max weight, row ${idx + 1}`} className="@max-[446px]:px-1" value={ct.maxWeight} onChange={e => updateMrContainer(idx, { maxWeight: e.target.value })} placeholder="28000 kg" />
+                          <NumberInput aria-label={`Rate, row ${idx + 1}`} className="@max-[446px]:px-1" value={ct.rate} onChange={e => updateMrContainer(idx, { rate: e.target.value })} placeholder="1650" min={0} />
                           <Select aria-label={`Currency, row ${idx + 1}`} value={ct.currency} onChange={v => updateMrContainer(idx, { currency: v })} options={RATE_CURRENCY_OPTIONS} />
                           <RemoveButton label={`Remove container row ${idx + 1}`} disabled={mrContainers.length === 1} onClick={() => removeMrContainer(idx)} />
                         </div>
