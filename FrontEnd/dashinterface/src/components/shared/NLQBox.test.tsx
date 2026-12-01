@@ -46,6 +46,7 @@ describe('NLQBox', () => {
     const { user, input } = renderBox()
     await user.click(screen.getByRole('button', { name: 'What is missing for Hayleys?' }))
     expect(input).toHaveValue('What is missing for Hayleys?')
+    // Known bug, see backlog (docs/09): the "?" stays in the name, so this suggestion never matches
     expect(screen.getByText('Nothing flagged as missing for "hayleys?".')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Which tasks are overdue?' }))
     expect(screen.getByText('1 overdue item:')).toBeInTheDocument()

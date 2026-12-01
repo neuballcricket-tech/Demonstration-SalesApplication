@@ -95,6 +95,7 @@ describe('Track & Trace', () => {
     const { user, search, onFlash } = renderPage()
     await user.type(screen.getByRole('textbox', { name: 'Carrier Booking Ref' }), '27')
     await user.click(search)
+    // Known bug, see backlog (docs/09): a failed search also says that nothing was found
     await screen.findByText('No tracking events found for the provided references.')
     expect(onFlash).toHaveBeenCalledWith('Failed to fetch tracking events')
   })
