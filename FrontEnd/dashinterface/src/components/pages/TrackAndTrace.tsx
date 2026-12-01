@@ -45,7 +45,7 @@ const CARD = 'rounded-card border border-line-soft bg-surface'
 
 /** Event type colour-code, as a small chip */
 function EventChip({ style, children }: { style: { color: string; bg: string }; children: string }) {
-  return <Badge style={{ background: style.bg, color: style.color, borderColor: 'transparent' }}>{children}</Badge>
+  return <Badge className="border-transparent" style={{ background: style.bg, color: style.color }}>{children}</Badge>
 }
 
 // ---------------------------------------------------------------------------

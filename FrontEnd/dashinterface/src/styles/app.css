@@ -157,14 +157,4 @@
       scroll-behavior: auto !important;
     }
   }
-
-  /* A <button> that should look like the <div> it replaced */
-  .is-clickable-reset {
-    border: none;
-    background: none;
-    padding: 0;
-    font: inherit;
-    color: inherit;
-    text-align: inherit;
-  }
 }
