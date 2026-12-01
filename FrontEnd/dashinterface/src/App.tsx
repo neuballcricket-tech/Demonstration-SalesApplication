@@ -1,26 +1,8 @@
-import { useState, useEffect } from 'react'
+import { lazy, Suspense, useState, useEffect, type ComponentType } from 'react'
 import TopBar from './components/layout/TopBar'
 import Sidebar from './components/layout/Sidebar'
-import { Button, LoadingState } from './components/ui'
-import Dashboard from './components/pages/Dashboard'
-import ChatAssistant from './components/pages/ChatAssistant'
-import InquiryList from './components/pages/InquiryList'
-import RateList from './components/pages/RateList'
-import Followups from './components/pages/Followups'
-import Customers from './components/pages/Customers'
-import Quotations from './components/pages/Quotations'
-import Shipments from './components/pages/Shipments'
-import KYCForm from './components/pages/KYCForm'
-import Workspace from './components/pages/Workspace'
-import BookingList from './components/pages/BookingList'
-import NewInquiry from './components/pages/NewInquiry'
-import RfqNew from './components/pages/RfqNew'
-import RecordRate from './components/pages/RecordRate'
-import RateCheck from './components/pages/RateCheck'
-import Schedules from './components/pages/Schedules'
-import TrackAndTrace from './components/pages/TrackAndTrace'
+import { Button, ErrorState, LoadingState } from './components/ui'
 import Login from './components/pages/Login'
-import Profile from './components/pages/Profile'
 import {
   PAGE_LABELS, nowStamp,
   EMPLOYEES, EMPLOYEE_ROLE_MAP, ROLE_ACTIONS, ROLE_LABELS,
@@ -54,6 +36,36 @@ import {
   type BackendBookingRecord, type BackendReleaseOrderRecord,
   BACKEND_ACTOR_ID,
 } from './api'
+
+// Pages load on first visit. The menu and top bar stay usable when a page file cannot be fetched
+// (offline, or an old file removed by a new deploy).
+function PageLoadError() {
+  return <ErrorState message="This page could not be loaded. Check your connection, then retry." onRetry={() => window.location.reload()} />
+}
+const lazyPage = <P,>(load: () => Promise<{ default: ComponentType<P> }>) =>
+  lazy<ComponentType<P>>(() => load().catch(err => {
+    console.error('Page load failed:', err)
+    return { default: PageLoadError }
+  }))
+
+const Dashboard = lazyPage(() => import('./components/pages/Dashboard'))
+const ChatAssistant = lazyPage(() => import('./components/pages/ChatAssistant'))
+const InquiryList = lazyPage(() => import('./components/pages/InquiryList'))
+const RateList = lazyPage(() => import('./components/pages/RateList'))
+const Followups = lazyPage(() => import('./components/pages/Followups'))
+const Customers = lazyPage(() => import('./components/pages/Customers'))
+const Quotations = lazyPage(() => import('./components/pages/Quotations'))
+const Shipments = lazyPage(() => import('./components/pages/Shipments'))
+const KYCForm = lazyPage(() => import('./components/pages/KYCForm'))
+const Workspace = lazyPage(() => import('./components/pages/Workspace'))
+const BookingList = lazyPage(() => import('./components/pages/BookingList'))
+const NewInquiry = lazyPage(() => import('./components/pages/NewInquiry'))
+const RfqNew = lazyPage(() => import('./components/pages/RfqNew'))
+const RecordRate = lazyPage(() => import('./components/pages/RecordRate'))
+const RateCheck = lazyPage(() => import('./components/pages/RateCheck'))
+const Schedules = lazyPage(() => import('./components/pages/Schedules'))
+const TrackAndTrace = lazyPage(() => import('./components/pages/TrackAndTrace'))
+const Profile = lazyPage(() => import('./components/pages/Profile'))
 
 // crypto.randomUUID() requires HTTPS (secure context). Fall back for plain HTTP deployments.
 const uuid = (): string =>
@@ -1342,7 +1354,8 @@ export default function App() {
         <div className="flex flex-1 overflow-hidden print:block">
           <Sidebar current={currentPage} onNav={navigateTo} activeRole={activeRole} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(c => !c)} />
           <main className={`min-w-0 flex-1 bg-canvas print:overflow-visible print:p-0 ${currentPage === 'workspace' ? 'overflow-hidden' : 'overflow-y-auto px-8.5 py-7'}`}>
-            {renderPage()}
+            {/* Keyed so that leaving a page unmounts it at once, also while the next one is loading */}
+            <Suspense key={currentPage} fallback={<LoadingState />}>{renderPage()}</Suspense>
           </main>
         </div>
 
