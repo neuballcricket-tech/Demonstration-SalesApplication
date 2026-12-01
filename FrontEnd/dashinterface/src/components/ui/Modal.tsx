@@ -27,14 +27,6 @@ export interface ModalProps {
 
 const widths = { sm: 'max-w-[420px]', md: 'max-w-[640px]', lg: 'max-w-[880px]' }
 
-// React Aria counts Enter or Space on a native button as a virtual click and then waits for every running transition
-// on the page before it moves focus. Its count listens for `transitioncancel` once per element, so an interrupted
-// transition of several properties (e.g. the mouse passing over a `transition-colors` button) leaves the rest counted
-// for good, and focus is lost when a Modal closes. Reporting each cancelled property as ended keeps the count right.
-document.addEventListener('transitioncancel', (e) => {
-  e.target?.dispatchEvent(new TransitionEvent('transitionend', { propertyName: e.propertyName, bubbles: true }))
-})
-
 export function Modal({
   isOpen,
   onClose,
@@ -50,6 +42,7 @@ export function Modal({
 
   // Moved here rather than left to React Aria, which would wait for the trigger's focus border to fade out first:
   // meanwhile focus is on <body> and Escape does nothing. An autofocused field keeps the focus it already has.
+  // React Aria's own refocus after 500ms, made for VoiceOver on iOS, is skipped because focus is already inside.
   useLayoutEffect(() => {
     const dialog = dialogRef.current
     if (isOpen && dialog && !dialog.contains(document.activeElement)) dialog.focus({ preventScroll: true })

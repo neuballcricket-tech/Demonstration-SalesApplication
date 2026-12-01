@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
+import '../../lib/transitionCancel' // main.tsx loads it in the app
 import { Button } from './Button'
 import { Modal } from './Modal'
 import { Select } from './Select'
