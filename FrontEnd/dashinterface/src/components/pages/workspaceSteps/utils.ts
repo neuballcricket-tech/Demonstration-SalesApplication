@@ -486,8 +486,11 @@ export async function generateQuotationPdfBlob(
   try {
     document.head.append(inlineImages)
     await new Promise((resolve, reject) => {
-      frame.onload = resolve
-      setTimeout(() => reject(new Error('The quotation page did not load')), PDF_FRAME_TIMEOUT_MS)
+      const timer = setTimeout(() => reject(new Error('The quotation page did not load')), PDF_FRAME_TIMEOUT_MS)
+      frame.onload = event => {
+        clearTimeout(timer)
+        resolve(event)
+      }
       document.body.append(frame)
     })
     const doc = frame.contentDocument!

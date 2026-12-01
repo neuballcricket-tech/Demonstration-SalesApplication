@@ -25,6 +25,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
   // Nothing may stay behind in the app's document, whatever the outcome
   expect(document.body.innerHTML).toBe('')
@@ -108,13 +109,18 @@ describe('generateQuotationPdfBlob', () => {
     await expect(generateQuotationPdfBlob(...args)).rejects.toThrow('pdf failed')
   })
 
+  it('stops its load timer once the frame has loaded', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await generateQuotationPdfBlob(...args)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('gives up on a frame that never loads', async () => {
     vi.useFakeTimers()
     vi.spyOn(document.body, 'append').mockImplementation(() => {})
     const result = expect(generateQuotationPdfBlob(...args)).rejects.toThrow('did not load')
     await vi.advanceTimersByTimeAsync(15_000)
     await result
-    vi.useRealTimers()
     expect(html2canvas).not.toHaveBeenCalled()
   })
 })
