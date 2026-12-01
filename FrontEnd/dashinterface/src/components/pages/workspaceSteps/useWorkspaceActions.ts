@@ -1832,6 +1832,10 @@ CLSynergy (Pvt) Ltd`
         const { inquiry, rateRequest: saveRr, container: pqContainer } = actionModal.sourceData as {
           inquiry: Inquiry; rateRequest?: CompletedRateRequest; container?: ContainerLine
         }
+        if (!saveRr?.options.some(opt => opt.rate && selectedRateOptionIds.has(opt.option_id))) {
+          onFlash('Select a matching rate before saving the quotation')
+          return
+        }
         // Create quotation record in backend (status = in_prep).
         // Do NOT mark as sent here — that happens in the send-to-customer step.
         if (inquiry.inq_id) {

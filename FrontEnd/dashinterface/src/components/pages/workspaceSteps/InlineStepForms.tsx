@@ -234,6 +234,7 @@ export default function InlineStepForms({
 }: InlineStepFormsProps) {
   // PDF download state for send-to-customer step
   const [pdfDownloading, setPdfDownloading] = React.useState(false)
+  const [finalAmountDraft, setFinalAmountDraft] = React.useState<{ optionId: number; value: string } | null>(null)
   const [pdfDownloaded, setPdfDownloaded] = React.useState(false)
 
   // Auto-initialise state when send-to-customer is auto-selected (no card click yet)
@@ -436,12 +437,7 @@ export default function InlineStepForms({
   const { inquiry: pqInq, container: pqCont, rateRequest: pqRr } = actionModal.sourceData as {
     inquiry: import('../../../types').Inquiry; container: import('../../../types').ContainerLine; rateRequest?: CompletedRateRequest
   }
-  const pqOptions = (() => {
-    const raw = pqRr?.options.filter(o => o.rate) ?? []
-    // Deduplicate by option_id — backend may return repeated rows
-    const seen = new Set<number>()
-    return raw.filter(o => { if (seen.has(o.option_id)) return false; seen.add(o.option_id); return true })
-  })()
+  const pqOptions = pqRr?.options ?? []
   const pqDest = pqCont?.destination || pqInq.destination
   const pqContainerLabel = quotationContainerLabel(pqInq, pqCont)
   const pqCommodity = pqCont?.commodityType || pqInq.commodity_type || ''
@@ -593,6 +589,7 @@ export default function InlineStepForms({
               {/* Margin input + toggle */}
               <div style={{ padding: '4px 4px', borderRight: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 2 }}>
                 <input className="lt-input" type="number" step="any"
+                  aria-label={`Margin for ${r.container_type ?? 'rate'} option ${opt.option_id}`}
                   style={{ width: 48, border: `1px solid ${isSelected && ovr.margin <= 0 ? '#dc2626' : 'var(--border)'}`, borderRadius: 4, background: isSelected && ovr.margin <= 0 ? 'rgba(220,38,38,0.04)' : 'transparent', padding: '3px 4px', textAlign: 'right', fontSize: 11 }}
                   value={ovr.margin}
                   onChange={e => {
@@ -611,8 +608,25 @@ export default function InlineStepForms({
               </div>
 
               {/* Final amount */}
-              <div style={{ padding: '6px 8px', borderRight: '1px solid var(--border)', textAlign: 'right', fontSize: 12, fontWeight: 700, color: isBest ? '#16a34a' : 'var(--text)', display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
-                {(Math.round(finalAmt * 100) / 100).toLocaleString()}
+              <div style={{ padding: '4px 6px', borderRight: '1px solid var(--border)', display: 'flex', alignItems: 'center' }}>
+                <input className="lt-input" type="number" step="0.01"
+                  aria-label={`Final amount for ${r.container_type ?? 'rate'} option ${opt.option_id}`}
+                  style={{ width: '100%', minWidth: 0, border: '1px solid var(--border)', borderRadius: 4, background: 'transparent', padding: '3px 4px', textAlign: 'right', fontSize: 11, fontWeight: 700, color: isBest ? '#16a34a' : 'var(--text)' }}
+                  value={finalAmountDraft?.optionId === opt.option_id ? finalAmountDraft.value : Math.round(finalAmt * 100) / 100}
+                  onChange={e => {
+                    const { value, valueAsNumber } = e.currentTarget
+                    setFinalAmountDraft({ optionId: opt.option_id, value })
+                    if (!Number.isFinite(valueAsNumber)) return
+
+                    const final = Math.round(valueAsNumber * 100) / 100
+                    const isPercentage = ovr.isPercentage && baseRate !== 0
+                    const difference = final - baseRate
+                    const margin = isPercentage ? Number((difference / baseRate * 100).toPrecision(14)) : difference
+                    setOptionOverrides(prev => ({ ...prev, [opt.option_id]: { ...ovr, margin, isPercentage } }))
+                  }}
+                  onBlur={() => setFinalAmountDraft(null)}
+                  disabled={!isSelected}
+                />
               </div>
 
               {/* Remark input */}
@@ -632,7 +646,7 @@ export default function InlineStepForms({
 
         {pqOptions.length === 0 && (
           <div style={{ padding: '16px 12px', fontSize: 12, color: 'var(--text-muted)', textAlign: 'center' }}>
-            No rate options available. Rate check may not have been completed.
+            No rate options match the container types in this inquiry.
           </div>
         )}
 
@@ -696,7 +710,7 @@ export default function InlineStepForms({
       {/* Submit */}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 20 }}>
         <button className="db-btn primary"
-          disabled={(selectedRateOptionIds.size === 0 && pqOptions.length > 0) || hasInvalidMargin}
+          disabled={!pqOptions.some(opt => selectedRateOptionIds.has(opt.option_id)) || hasInvalidMargin}
           onClick={handleModalSubmit}>
           <Send size={12} /> Save Quotation
         </button>
