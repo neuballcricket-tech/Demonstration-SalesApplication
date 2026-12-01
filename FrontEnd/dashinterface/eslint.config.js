@@ -48,7 +48,7 @@ export default defineConfig([
         { selector: "JSXOpeningElement[name.name='select']", message: 'Use <Select> from components/ui.' },
         { selector: "JSXOpeningElement[name.name='datalist']", message: 'Use <ComboBox> from components/ui.' },
         {
-          selector: "JSXOpeningElement[name.name='input'] > JSXAttribute[name.name='type'] Literal[value=/^(date|time|checkbox|radio|file)$/]",
+          selector: "JSXOpeningElement[name.name=/^(input|Input)$/] > JSXAttribute[name.name='type'] Literal[value=/^(date|time|checkbox|radio|file)$/]",
           message: 'Use the components/ui equivalent (DatePicker, TimeField, Checkbox, Radio, FileButton).',
         },
         { selector: "CallExpression[callee.name='alert'], CallExpression[callee.property.name='alert']", message: 'Use onFlash.' },
