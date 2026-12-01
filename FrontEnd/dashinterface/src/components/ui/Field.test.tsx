@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { Field } from './Field'
+import { Input, NumberInput, Textarea } from './Input'
 
 describe('Field', () => {
   it('label is associated with the control', async () => {
@@ -53,5 +54,32 @@ describe('Field', () => {
   it('label is uppercase and tracked', () => {
     render(<Field label="Valid until">{(ids) => <input {...ids} />}</Field>)
     expect(screen.getByText('Valid until')).toHaveClass('text-label', 'font-semibold', 'uppercase', 'tracking-label')
+  })
+
+  it('required passes aria-required to the control, without native validation', () => {
+    render(
+      <>
+        <Field label="Client" required>{ids => <input {...ids} />}</Field>
+        <Field label="Phone">{ids => <input {...ids} />}</Field>
+      </>,
+    )
+    const client = screen.getByRole('textbox', { name: 'Client' }) // the star is not part of the name
+    expect(client).toBeRequired()
+    expect(client).not.toHaveAttribute('required')
+    expect(screen.getByRole('textbox', { name: 'Phone' })).not.toHaveAttribute('aria-required')
+  })
+
+  it('every text control takes aria-required from it', () => {
+    render(
+      <>
+        <Field label="Text" required>{ids => <Input {...ids} />}</Field>
+        <Field label="Number" required>{ids => <NumberInput {...ids} />}</Field>
+        <Field label="Area" required>{ids => <Textarea {...ids} />}</Field>
+      </>,
+    )
+    for (const [role, name] of [['textbox', 'Text'], ['spinbutton', 'Number'], ['textbox', 'Area']]) {
+      expect(screen.getByRole(role, { name })).toBeRequired()
+      expect(screen.getByRole(role, { name })).not.toHaveAttribute('required')
+    }
   })
 })

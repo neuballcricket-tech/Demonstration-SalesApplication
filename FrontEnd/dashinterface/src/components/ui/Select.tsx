@@ -1,5 +1,5 @@
 import { Check, ChevronDown } from 'lucide-react'
-import type { AriaAttributes, CSSProperties } from 'react'
+import { useId, type AriaAttributes, type CSSProperties } from 'react'
 import {
   Button,
   Header,
@@ -34,6 +34,8 @@ export interface SelectProps {
   'aria-labelledby'?: string
   'aria-describedby'?: string
   'aria-invalid'?: AriaAttributes['aria-invalid']
+  /** Told to screen readers as the trigger's description (a button cannot have aria-required). No validation. */
+  'aria-required'?: AriaAttributes['aria-required']
   isDisabled?: boolean
   isInvalid?: boolean
   isRequired?: boolean
@@ -94,6 +96,7 @@ export function Select({
   'aria-labelledby': ariaLabelledby,
   'aria-describedby': ariaDescribedby,
   'aria-invalid': ariaInvalid,
+  'aria-required': ariaRequired,
   isDisabled,
   isInvalid,
   isRequired,
@@ -106,6 +109,8 @@ export function Select({
   const known = options.some((o) => (isGroup(o) ? o.options.some((x) => x.value === value) : o.value === value))
   // A value that matches no option (e.g. legacy data) is shown as raw text; it is never rewritten.
   const unknown = value !== '' && !known
+  const requiredId = useId()
+  const required = ariaRequired === true || ariaRequired === 'true'
 
   return (
     <AriaSelect
@@ -116,7 +121,7 @@ export function Select({
       placeholder={placeholder}
       aria-label={ariaLabel}
       aria-labelledby={ariaLabelledby}
-      aria-describedby={ariaDescribedby}
+      aria-describedby={[ariaDescribedby, required && requiredId].filter(Boolean).join(' ') || undefined}
       isDisabled={isDisabled}
       isInvalid={isInvalid || ariaInvalid === true || ariaInvalid === 'true'}
       isRequired={isRequired}
@@ -139,6 +144,7 @@ export function Select({
         </SelectValue>
         <ChevronDown size={16} aria-hidden="true" className="shrink-0 text-fg-muted" />
       </Button>
+      {required && <span id={requiredId} hidden>Required</span>}
       <Popover
         placement="bottom start"
         className="w-(--trigger-width) rounded-card border border-line-popover bg-surface shadow-popover"

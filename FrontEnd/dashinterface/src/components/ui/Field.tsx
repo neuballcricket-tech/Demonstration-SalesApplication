@@ -7,6 +7,7 @@ export interface FieldControlProps {
   'aria-labelledby': string
   'aria-describedby'?: string
   'aria-invalid'?: true
+  'aria-required'?: true
 }
 
 export interface FieldProps {
@@ -37,6 +38,7 @@ export function Field({ label, required, hint, error, children, className, style
         'aria-labelledby': labelId,
         ...(describedBy ? { 'aria-describedby': describedBy } : {}),
         ...(error ? { 'aria-invalid': true as const } : {}),
+        ...(required ? { 'aria-required': true as const } : {}),
       })}
       {hint && <p id={hintId} className="text-label text-fg-muted">{hint}</p>}
       {error && <p id={errorId} className="text-label text-danger">{error}</p>}

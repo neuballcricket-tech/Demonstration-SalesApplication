@@ -16,6 +16,7 @@ export interface RadioGroupProps {
   'aria-labelledby'?: string
   'aria-describedby'?: string
   'aria-invalid'?: AriaAttributes['aria-invalid']
+  'aria-required'?: AriaAttributes['aria-required']
   id?: string
   name?: string
   /** Applied to the root element. */
@@ -39,6 +40,7 @@ export function RadioGroup({
   children,
   isInvalid,
   'aria-invalid': ariaInvalid,
+  'aria-required': ariaRequired,
   className,
   ...rest
 }: RadioGroupProps) {
@@ -49,6 +51,7 @@ export function RadioGroup({
       orientation={orientation}
       isInvalid={isInvalid || ariaInvalid === true || ariaInvalid === 'true'}
       className={cn('group flex flex-col gap-1', className)}
+      render={(props) => <div {...props} aria-required={ariaRequired} />}
       {...rest}
     >
       {label && <Label className={labelClass}>{label}</Label>}

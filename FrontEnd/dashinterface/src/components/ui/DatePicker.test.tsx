@@ -245,4 +245,25 @@ describe('DatePicker', () => {
     expect(group.parentElement).toHaveAttribute('data-invalid')
     expect(group).toHaveAccessibleDescription('Required')
   })
+
+  // A group cannot have aria-required, so each segment carries it
+  it('marks its segments required from Field, without native validation', () => {
+    const { container } = render(
+      wrap(
+        <>
+          <Field label="Valid until" required>
+            {(ids) => <DatePicker {...ids} value="" onChange={() => {}} />}
+          </Field>
+          <Field label="Other">
+            {(ids) => <DatePicker {...ids} value="" onChange={() => {}} />}
+          </Field>
+        </>,
+      ),
+    )
+    const segments = (name: string) => within(screen.getByRole('group', { name })).getAllByRole('spinbutton')
+    for (const segment of segments('Valid until')) expect(segment).toBeRequired()
+    for (const segment of segments('Other')) expect(segment).not.toHaveAttribute('aria-required')
+    expect(container.querySelectorAll('[aria-required]')).toHaveLength(segments('Valid until').length)
+    expect(container.querySelector('[required]')).toBeNull()
+  })
 })

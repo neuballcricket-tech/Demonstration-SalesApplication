@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo } from 'react'
+import { useState, useRef, useMemo, type AriaAttributes } from 'react'
 import { X } from 'lucide-react'
 import { Button, Tag, TagGroup, TagList, type Key } from 'react-aria-components'
 import { ComboBox, type ComboBoxItem } from '../ui'
@@ -15,9 +15,12 @@ interface TagInputProps {
   id?: string
   /** Names the input from a visible label. When set, the placeholder-based aria-label is dropped so the name is exactly the label. */
   'aria-labelledby'?: string
+  'aria-describedby'?: string
+  'aria-invalid'?: AriaAttributes['aria-invalid']
+  'aria-required'?: AriaAttributes['aria-required']
 }
 
-export default function TagInput({ values, onChange, suggestions, placeholder, formatLabel, id, 'aria-labelledby': ariaLabelledby }: TagInputProps) {
+export default function TagInput({ values, onChange, suggestions, placeholder, formatLabel, id, 'aria-labelledby': ariaLabelledby, ...aria }: TagInputProps) {
   const [input, setInput] = useState('')
   const wrapperRef = useRef<HTMLDivElement>(null)
 
@@ -120,6 +123,7 @@ export default function TagInput({ values, onChange, suggestions, placeholder, f
         placeholder={values.length === 0 ? inputName : ''}
         aria-label={ariaLabelledby ? undefined : inputName}
         aria-labelledby={ariaLabelledby}
+        {...aria}
         id={id}
         menuTrigger="focus"
         className="min-w-40 flex-1"

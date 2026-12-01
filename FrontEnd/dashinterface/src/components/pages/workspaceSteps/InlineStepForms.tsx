@@ -3110,11 +3110,11 @@ export default function InlineStepForms({
           <div role="group" aria-labelledby="ws-br-containers-label" className="flex flex-col gap-2">
             {bkContainers.map((ctn, ci) => (
               <div key={ci} className="flex items-center gap-2">
-                <NumberInput aria-label={`Quantity, container ${ci + 1}`} className="w-18 text-center"
+                <NumberInput aria-label={`Quantity, container ${ci + 1}`} aria-required className="w-18 text-center"
                   min={1} value={ctn.qty}
                   onChange={e => setBkContainers((prev: {type: string; qty: number}[]) => prev.map((c: {type: string; qty: number}, i: number) => i === ci ? { ...c, qty: Math.max(1, parseInt(e.target.value) || 1) } : c))} />
                 <span aria-hidden="true" className="text-control text-fg-muted">×</span>
-                <Select aria-label={`Type, container ${ci + 1}`} className="flex-1" options={brContainerOptions}
+                <Select aria-label={`Type, container ${ci + 1}`} aria-required className="flex-1" options={brContainerOptions}
                   value={ctn.type} onChange={v => setBkContainers((prev: {type: string; qty: number}[]) => prev.map((c: {type: string; qty: number}, i: number) => i === ci ? { ...c, type: v } : c))} />
                 {bkContainers.length > 1 && (
                   <Tooltip content="Remove">
@@ -3183,7 +3183,7 @@ export default function InlineStepForms({
           </div>
           <div className="flex flex-col gap-1">
             <span id="ws-br-bltype-label" className={labelClass}>BL Type<span aria-hidden="true" className="ml-0.5 text-danger">*</span></span>
-            <RadioGroup aria-labelledby="ws-br-bltype-label" orientation="horizontal" className="min-h-8 justify-center"
+            <RadioGroup aria-labelledby="ws-br-bltype-label" aria-required orientation="horizontal" className="min-h-8 justify-center"
               value={bkBlType} onChange={v => setBkBlType(v as 'OBL' | 'Seaway Bill')}>
               {(['OBL', 'Seaway Bill'] as const).map(t => <Radio key={t} value={t}>{t}</Radio>)}
             </RadioGroup>

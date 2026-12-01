@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { I18nProvider } from 'react-aria-components'
 import { useState } from 'react'
@@ -151,5 +151,26 @@ describe('TimeField', () => {
     const group = screen.getByRole('group', { name: /pickup time/i })
     expect(group.parentElement).toHaveAttribute('data-invalid')
     expect(group).toHaveAccessibleDescription('Required')
+  })
+
+  // A group cannot have aria-required, so each segment carries it
+  it('marks its segments required from Field, without native validation', () => {
+    const { container } = render(
+      wrap(
+        <>
+          <Field label="Pickup time" required>
+            {(ids) => <TimeField {...ids} value="" onChange={() => {}} />}
+          </Field>
+          <Field label="Other">
+            {(ids) => <TimeField {...ids} value="" onChange={() => {}} />}
+          </Field>
+        </>,
+      ),
+    )
+    const segments = (name: string) => within(screen.getByRole('group', { name })).getAllByRole('spinbutton')
+    for (const segment of segments('Pickup time')) expect(segment).toBeRequired()
+    for (const segment of segments('Other')) expect(segment).not.toHaveAttribute('aria-required')
+    expect(container.querySelectorAll('[aria-required]')).toHaveLength(segments('Pickup time').length)
+    expect(container.querySelector('[required]')).toBeNull()
   })
 })

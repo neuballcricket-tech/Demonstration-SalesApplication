@@ -389,7 +389,7 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
         {/* Rate Type Selector */}
         <div className="mb-4 flex flex-col gap-1">
           <span id="rr-rate-type-label" className={labelClass}>Rate Type<span aria-hidden="true" className="ml-0.5 text-danger">*</span></span>
-          <div role="group" aria-labelledby="rr-rate-type-label" className="flex flex-wrap gap-2">
+          <div role="group" aria-labelledby="rr-rate-type-label" aria-description="Required" className="flex flex-wrap gap-2">
             {(['Tariff Rate', 'Contracted', 'NAC'] as RateSourceType[]).map(t => (
               <Button
                 key={t}
@@ -577,9 +577,9 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
               </div>
               {rrTariffContainers.map((ct, idx) => (
                 <div key={idx} className="grid grid-cols-[1.2fr_0.8fr_1fr_0.65fr_32px] items-center gap-2">
-                  <Select aria-label={`Container type, row ${idx + 1}`} value={ct.containerType} onChange={v => updateTariffContainer(idx, { containerType: v })} placeholder="- Select -" options={TARIFF_CONTAINER_OPTIONS} />
+                  <Select aria-label={`Container type, row ${idx + 1}`} aria-required value={ct.containerType} onChange={v => updateTariffContainer(idx, { containerType: v })} placeholder="- Select -" options={TARIFF_CONTAINER_OPTIONS} />
                   <Input aria-label={`Max weight, row ${idx + 1}`} value={ct.weight} onChange={e => updateTariffContainer(idx, { weight: e.target.value })} placeholder="e.g. 28000 kg" />
-                  <NumberInput aria-label={`Rate, row ${idx + 1}`} value={ct.rate} onChange={e => updateTariffContainer(idx, { rate: e.target.value === '' ? '' : Number(e.target.value) })} min={0} placeholder="e.g. 2100.00" />
+                  <NumberInput aria-label={`Rate, row ${idx + 1}`} aria-required value={ct.rate} onChange={e => updateTariffContainer(idx, { rate: e.target.value === '' ? '' : Number(e.target.value) })} min={0} placeholder="e.g. 2100.00" />
                   <Select aria-label={`Currency, row ${idx + 1}`} value={ct.currency} onChange={v => updateTariffContainer(idx, { currency: v })} placeholder="- Select -" options={CURRENCY_OPTIONS} />
                   <RemoveButton label={`Remove row ${idx + 1}`} disabled={rrTariffContainers.length === 1} onClick={() => removeTariffContainer(idx)} />
                 </div>
@@ -657,10 +657,10 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
               </div>
               {rrContractedContainers.map((cc, idx) => (
                 <div key={idx} className="grid grid-cols-[1.1fr_0.65fr_0.75fr_0.85fr_0.6fr_32px] items-center gap-2">
-                  <Select aria-label={`Container type, row ${idx + 1}`} value={cc.containerType} onChange={v => updateContractedContainer(idx, { containerType: v })} placeholder="- Select -" options={CONTRACTED_CONTAINER_OPTIONS} />
+                  <Select aria-label={`Container type, row ${idx + 1}`} aria-required value={cc.containerType} onChange={v => updateContractedContainer(idx, { containerType: v })} placeholder="- Select -" options={CONTRACTED_CONTAINER_OPTIONS} />
                   <NumberInput aria-label={`Contracted TUs, row ${idx + 1}`} value={cc.contractedVolume} onChange={e => updateContractedContainer(idx, { contractedVolume: e.target.value })} min={0} placeholder="e.g. 500" />
                   <Input aria-label={`Max weight, row ${idx + 1}`} value={cc.weight} onChange={e => updateContractedContainer(idx, { weight: e.target.value })} placeholder="e.g. 28000 kg" />
-                  <NumberInput aria-label={`Rate, row ${idx + 1}`} value={cc.rate} onChange={e => updateContractedContainer(idx, { rate: e.target.value === '' ? '' : Number(e.target.value) })} min={0} placeholder="e.g. 2450.00" />
+                  <NumberInput aria-label={`Rate, row ${idx + 1}`} aria-required value={cc.rate} onChange={e => updateContractedContainer(idx, { rate: e.target.value === '' ? '' : Number(e.target.value) })} min={0} placeholder="e.g. 2450.00" />
                   <Select aria-label={`Currency, row ${idx + 1}`} value={cc.currency} onChange={v => updateContractedContainer(idx, { currency: v })} placeholder="- Select -" options={CURRENCY_OPTIONS} />
                   <RemoveButton label={`Remove row ${idx + 1}`} disabled={rrContractedContainers.length === 1} onClick={() => removeContractedContainer(idx)} />
                 </div>
@@ -730,10 +730,10 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
               </div>
               {rrNacContainers.map((nc, idx) => (
                 <div key={idx} className="grid grid-cols-[1.1fr_0.65fr_0.75fr_0.85fr_0.6fr_32px] items-center gap-2">
-                  <Select aria-label={`Container type, row ${idx + 1}`} value={nc.containerType} onChange={v => updateNacContainer(idx, { containerType: v })} placeholder="- Select -" options={CONTRACTED_CONTAINER_OPTIONS} />
+                  <Select aria-label={`Container type, row ${idx + 1}`} aria-required value={nc.containerType} onChange={v => updateNacContainer(idx, { containerType: v })} placeholder="- Select -" options={CONTRACTED_CONTAINER_OPTIONS} />
                   <NumberInput aria-label={`Contracted TUs, row ${idx + 1}`} value={nc.contractedVolume} onChange={e => updateNacContainer(idx, { contractedVolume: e.target.value })} min={0} placeholder="e.g. 500" />
                   <Input aria-label={`Max weight, row ${idx + 1}`} value={nc.weight} onChange={e => updateNacContainer(idx, { weight: e.target.value })} placeholder="e.g. 28000 kg" />
-                  <NumberInput aria-label={`Rate, row ${idx + 1}`} value={nc.rate} onChange={e => updateNacContainer(idx, { rate: e.target.value === '' ? '' : Number(e.target.value) })} min={0} placeholder="e.g. 3200.00" />
+                  <NumberInput aria-label={`Rate, row ${idx + 1}`} aria-required value={nc.rate} onChange={e => updateNacContainer(idx, { rate: e.target.value === '' ? '' : Number(e.target.value) })} min={0} placeholder="e.g. 3200.00" />
                   <Select aria-label={`Currency, row ${idx + 1}`} value={nc.currency} onChange={v => updateNacContainer(idx, { currency: v })} placeholder="- Select -" options={CURRENCY_OPTIONS} />
                   <RemoveButton label={`Remove row ${idx + 1}`} disabled={rrNacContainers.length === 1} onClick={() => removeNacContainer(idx)} />
                 </div>

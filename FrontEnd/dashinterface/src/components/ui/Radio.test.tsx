@@ -130,5 +130,14 @@ describe('RadioGroup', () => {
     }
     expect(positioned(hidden.parentElement)).toBe(input.closest('label'))
   })
-})
 
+  it('takes aria-required on the group, without native validation', () => {
+    const { container } = render(
+      <RadioGroup aria-label="Mode" aria-required value="air" onChange={() => {}}>
+        <Radio value="air">Air</Radio>
+      </RadioGroup>,
+    )
+    expect(screen.getByRole('radiogroup', { name: 'Mode' })).toBeRequired()
+    expect(container.querySelector('[required]')).toBeNull()
+  })
+})

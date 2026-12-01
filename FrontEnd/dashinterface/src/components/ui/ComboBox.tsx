@@ -31,6 +31,7 @@ export interface ComboBoxProps {
   'aria-labelledby'?: string
   'aria-describedby'?: string
   'aria-invalid'?: AriaAttributes['aria-invalid']
+  'aria-required'?: AriaAttributes['aria-required']
   isDisabled?: boolean
   isInvalid?: boolean
   controlSize?: 'sm' | 'md'
@@ -67,6 +68,7 @@ export function ComboBox({
   'aria-labelledby': ariaLabelledby,
   'aria-describedby': ariaDescribedby,
   'aria-invalid': ariaInvalid,
+  'aria-required': ariaRequired,
   isDisabled,
   isInvalid,
   controlSize = 'md',
@@ -145,6 +147,7 @@ export function ComboBox({
       <div className="relative">
         <Input
           id={id}
+          aria-required={ariaRequired}
           placeholder={placeholder}
           onBlur={() => {
             if (!allowsCustomValue && !items.some((i) => i.value === value)) onChange(lastPicked.current ?? '')

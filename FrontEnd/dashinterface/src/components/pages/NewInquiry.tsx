@@ -228,8 +228,7 @@ export default function NewInquiry({ clientList, contactPersonList, activeEmploy
             {ids => (
               <>
                 <SearchCombobox
-                  id={ids.id}
-                  aria-labelledby={ids['aria-labelledby']}
+                  {...ids}
                   value={niCustomer}
                   onChange={val => { setNiCustomer(val); setNiContactPerson('') }}
                   items={clientList.map(cl => ({ label: cl.name, sublabel: cl.city ?? undefined }))}
@@ -284,7 +283,7 @@ export default function NewInquiry({ clientList, contactPersonList, activeEmploy
           <SubHead>Routing</SubHead>
 
           <Field label="Origin" required>
-            {ids => <PortCombobox id={ids.id} aria-labelledby={ids['aria-labelledby']} value={niOrigin} onChange={setNiOrigin} placeholder="e.g. Colombo/Sri Lanka" />}
+            {ids => <PortCombobox {...ids} value={niOrigin} onChange={setNiOrigin} placeholder="e.g. Colombo/Sri Lanka" />}
           </Field>
           <Field label="Priority" required>
             {ids => <Select {...ids} value={niPriority} onChange={v => setNiPriority(v as InquiryPriority)} options={PRIORITY_OPTIONS} />}
@@ -335,7 +334,7 @@ export default function NewInquiry({ clientList, contactPersonList, activeEmploy
             </Field>
 
             <Field label="Destination" required>
-              {ids => <PortCombobox id={ids.id} aria-labelledby={ids['aria-labelledby']} value={c.destination} onChange={dest => updateContainer(idx, { destination: dest })} placeholder="e.g. Hamburg/Germany" />}
+              {ids => <PortCombobox {...ids} value={c.destination} onChange={dest => updateContainer(idx, { destination: dest })} placeholder="e.g. Hamburg/Germany" />}
             </Field>
             <Field label="Container" required>
               {ids => <Select {...ids} value={c.containerType} onChange={v => updateContainer(idx, { containerType: v as ContainerType })} options={CONTAINER_OPTIONS} />}

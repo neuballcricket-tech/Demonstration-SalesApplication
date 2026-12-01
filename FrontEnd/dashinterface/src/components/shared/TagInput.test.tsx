@@ -195,4 +195,17 @@ describe('TagInput', () => {
     render(<Harness />)
     expect(screen.getByRole('combobox', { name: 'Type to add liners...' })).toBeInTheDocument()
   })
+
+  it('takes aria-required, aria-invalid and aria-describedby from Field', () => {
+    render(
+      <Field label="Pref. Liners" required error="Pick one">
+        {ids => <TagInput {...ids} values={[]} onChange={() => {}} suggestions={liners} />}
+      </Field>,
+    )
+    const input = screen.getByRole('combobox', { name: 'Pref. Liners' })
+    expect(input).toBeRequired()
+    expect(input).not.toHaveAttribute('required')
+    expect(input).toBeInvalid()
+    expect(input).toHaveAccessibleDescription('Pick one')
+  })
 })

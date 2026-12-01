@@ -935,6 +935,16 @@ describe('InlineStepForms booking-request', () => {
     expect(within(ready).getByRole('spinbutton', { name: /year/ })).toHaveTextContent('2026')
   })
 
+  it('marks the starred controls as required, and only those', () => {
+    renderStep('booking-request', booking(), brProps())
+    expect(screen.getByRole('spinbutton', { name: 'Quantity, container 1' })).toBeRequired()
+    expect(screen.getByRole('button', { name: /Type, container 1$/ })).toHaveAccessibleDescription('Required')
+    expect(screen.getByRole('radiogroup', { name: 'BL Type' })).toBeRequired()
+    expect(screen.getByRole('textbox', { name: 'Vessel' })).toBeRequired()
+    expect(screen.getByRole('radiogroup', { name: /MKL/ })).not.toBeRequired()
+    expect(screen.getByRole('textbox', { name: 'Commodity' })).not.toBeRequired()
+  })
+
   it('carrier is a select, or read-only when the accepted quotation fixed the liner', async () => {
     const user = userEvent.setup()
     const setBkShippingLine = vi.fn()

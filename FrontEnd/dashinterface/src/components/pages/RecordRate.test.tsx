@@ -56,3 +56,15 @@ describe('RecordRate trade lanes', () => {
     expect(api.apiCreateTariffRate.mock.calls[0][0]).toMatchObject({ tr_ln_id: 7, rate: 100 })
   })
 })
+
+describe('RecordRate required fields', () => {
+  it.each(['Tariff Rate', 'Contracted', 'NAC'])('marks the starred container columns as required for %s', async (type) => {
+    const { user } = await renderRecordRate()
+    await user.click(screen.getByRole('button', { name: type }))
+    expect(screen.getByRole('group', { name: 'Rate Type' })).toHaveAccessibleDescription('Required')
+    expect(screen.getByRole('button', { name: /Container type, row 1$/ })).toHaveAccessibleDescription('Required')
+    expect(screen.getByRole('spinbutton', { name: 'Rate, row 1' })).toBeRequired()
+    expect(screen.getByRole('textbox', { name: 'Max weight, row 1' })).not.toBeRequired()
+    expect(screen.getByRole('button', { name: /Currency, row 1$/ })).not.toHaveAccessibleDescription()
+  })
+})

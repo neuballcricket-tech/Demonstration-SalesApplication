@@ -83,6 +83,14 @@ describe('New RFQ form', () => {
     expect(screen.getByRole('textbox', { name: /Contact Person/ })).toHaveAccessibleDescription('Contact person is required')
     expect(route(1).getAllByText('Required')).toHaveLength(2)
     expect(api.apiCreateRfq).not.toHaveBeenCalled()
+    const customer = screen.getByRole('combobox', { name: 'Customer' })
+    expect(customer).toBeInvalid()
+    expect(customer).toHaveAccessibleDescription('Pick an existing customer from the list')
+    for (const name of ['Origin', 'Destination']) {
+      expect(route(1).getByRole('combobox', { name })).toBeInvalid()
+      expect(route(1).getByRole('combobox', { name })).toHaveAccessibleDescription('Required')
+    }
+    expect(route(1).getByRole('spinbutton', { name: 'Qty' })).toBeValid()
   })
 
   it('rejects a route that is not a port code and one that repeats the origin', async () => {
@@ -93,6 +101,14 @@ describe('New RFQ form', () => {
     await user.click(screen.getByRole('button', { name: 'Create RFQ (2 routes)' }))
     expect(route(1).getByText('"Atlantis" is not a port code - pick one')).toBeInTheDocument()
     expect(route(2).getByText('Same as origin')).toBeInTheDocument()
+  })
+
+  it('marks the starred fields as required', () => {
+    renderPage()
+    expect(screen.getByRole('combobox', { name: 'Customer' })).toBeRequired()
+    expect(screen.getByRole('textbox', { name: 'Contact Person' })).toBeRequired()
+    expect(screen.getByRole('textbox', { name: 'Contact Email' })).not.toBeRequired()
+    expect(screen.getByRole('combobox', { name: 'Customer' })).toBeValid()
   })
 
   it('marks a known customer as found, ignoring case', async () => {

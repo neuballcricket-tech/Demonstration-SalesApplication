@@ -28,8 +28,8 @@ interface Props {
   onGoBack: () => void
 }
 
-function FieldError({ message }: { message?: string }) {
-  return message ? <div className="mt-1 text-label text-danger">{message}</div> : null
+function FieldError({ id, message }: { id?: string; message?: string }) {
+  return message ? <div id={id} className="mt-1 text-label text-danger">{message}</div> : null
 }
 
 export default function RfqNew({ clientList, onFlash, onGoBack }: Props) {
@@ -115,6 +115,10 @@ export default function RfqNew({ clientList, onFlash, onGoBack }: Props) {
     return e
   }
 
+  // Ties a control to its FieldError (Field does this itself)
+  const errorProps = (key: string) =>
+    errors[key] ? { 'aria-invalid': true as const, 'aria-describedby': `${id}-${key}-error` } : {}
+
   const save = async () => {
     const found = validate()
     setErrors(found)
@@ -199,12 +203,14 @@ export default function RfqNew({ clientList, onFlash, onGoBack }: Props) {
               <SearchCombobox
                 id={`${id}-customer-input`}
                 aria-labelledby={`${id}-customer`}
+                aria-required
+                {...errorProps('customer')}
                 value={customer}
                 onChange={setCustomer}
                 items={clientList.map(c => ({ label: c.name, sublabel: c.city ?? undefined }))}
                 placeholder="Type or select customer"
               />
-              <FieldError message={errors.customer} />
+              <FieldError id={`${id}-customer-error`} message={errors.customer} />
             </div>
           </div>
           <Field label="Contact Person" required error={errors.contact}>
@@ -253,12 +259,12 @@ export default function RfqNew({ clientList, onFlash, onGoBack }: Props) {
             )}
           >
             <div>
-              <PortCombobox aria-labelledby={`${id}-origin`} value={r.origin} onChange={v => update(i, { origin: v })} placeholder="e.g. Colombo" />
-              <FieldError message={errors[`r${i}.origin`]} />
+              <PortCombobox aria-labelledby={`${id}-origin`} {...errorProps(`r${i}.origin`)} value={r.origin} onChange={v => update(i, { origin: v })} placeholder="e.g. Colombo" />
+              <FieldError id={`${id}-r${i}.origin-error`} message={errors[`r${i}.origin`]} />
             </div>
             <div>
-              <PortCombobox aria-labelledby={`${id}-destination`} value={r.destination} onChange={v => update(i, { destination: v })} placeholder="e.g. Hamburg" />
-              <FieldError message={errors[`r${i}.destination`]} />
+              <PortCombobox aria-labelledby={`${id}-destination`} {...errorProps(`r${i}.destination`)} value={r.destination} onChange={v => update(i, { destination: v })} placeholder="e.g. Hamburg" />
+              <FieldError id={`${id}-r${i}.destination-error`} message={errors[`r${i}.destination`]} />
             </div>
             <Select
               aria-labelledby={`${id}-container`}
@@ -267,8 +273,8 @@ export default function RfqNew({ clientList, onFlash, onGoBack }: Props) {
               options={CONTAINER_OPTIONS}
             />
             <div>
-              <NumberInput aria-labelledby={`${id}-qty`} min={1} value={r.qty} onChange={e => update(i, { qty: Math.max(1, Number(e.target.value)) })} />
-              <FieldError message={errors[`r${i}.qty`]} />
+              <NumberInput aria-labelledby={`${id}-qty`} {...errorProps(`r${i}.qty`)} min={1} value={r.qty} onChange={e => update(i, { qty: Math.max(1, Number(e.target.value)) })} />
+              <FieldError id={`${id}-r${i}.qty-error`} message={errors[`r${i}.qty`]} />
             </div>
             {rows.length === 1 ? (
               <Button className="w-8 px-0" icon={<Trash2 size={14} aria-hidden="true" />} aria-label={`Remove route ${i + 1}`} title={`Remove route ${i + 1}`} disabled />

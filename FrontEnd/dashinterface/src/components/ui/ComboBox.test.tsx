@@ -398,4 +398,14 @@ describe('ComboBox', () => {
       for (const spy of spies) expect(spy).not.toHaveBeenCalled()
     })
   })
+
+  it('takes aria-required from Field, without native validation', () => {
+    render(
+      <Field label="Port" required>
+        {(ids) => <ComboBox {...ids} items={items} value="" onChange={() => {}} />}
+      </Field>,
+    )
+    expect(screen.getByRole('combobox', { name: 'Port' })).toBeRequired()
+    expect(screen.getByRole('combobox', { name: 'Port' })).not.toHaveAttribute('required')
+  })
 })

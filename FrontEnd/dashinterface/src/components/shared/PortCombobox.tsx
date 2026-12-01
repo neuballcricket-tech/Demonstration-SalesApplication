@@ -18,7 +18,7 @@
  * When input is invalid, similar curated suggestions are shown inline.
  */
 
-import { useState, useRef, useEffect, useId } from 'react'
+import { useState, useRef, useEffect, useId, type AriaAttributes } from 'react'
 import { ComboBox } from '../ui'
 
 // ---------------------------------------------------------------------------
@@ -155,8 +155,13 @@ interface PortComboboxProps {
   onChange: (code: string) => void
   placeholder?: string
   id?: string
+  /** Names the input when it has no visible label. Defaults to the placeholder. */
+  'aria-label'?: string
   /** Names the input from a visible label (e.g. Field's). When set, the placeholder-based aria-label is dropped so the name is exactly the label. */
   'aria-labelledby'?: string
+  'aria-describedby'?: string
+  'aria-invalid'?: AriaAttributes['aria-invalid']
+  'aria-required'?: AriaAttributes['aria-required']
   style?: React.CSSProperties
 }
 
@@ -164,7 +169,7 @@ interface PortComboboxProps {
 // ComboBox must not filter it again.
 const showAll = () => true
 
-export default function PortCombobox({ value, onChange, placeholder, id, 'aria-labelledby': ariaLabelledby, style }: PortComboboxProps) {
+export default function PortCombobox({ value, onChange, placeholder, id, 'aria-labelledby': ariaLabelledby, 'aria-label': ariaLabel, 'aria-describedby': ariaDescribedby, style, ...aria }: PortComboboxProps) {
   // inputText is what shows in the input:
   //   - While searching: raw query (e.g. "hamb")
   //   - When committed: the UNLOCODE (e.g. "DEHAM"), with its label in the message below
@@ -299,9 +304,10 @@ export default function PortCombobox({ value, onChange, placeholder, id, 'aria-l
         value={inputText}
         onChange={handleInputChange}
         placeholder={placeholder ?? 'Type port name or UNLOCODE'}
-        aria-label={ariaLabelledby ? undefined : (placeholder ?? 'Type port name or UNLOCODE')}
+        aria-label={ariaLabelledby ? undefined : (ariaLabel ?? placeholder ?? 'Type port name or UNLOCODE')}
         aria-labelledby={ariaLabelledby}
-        aria-describedby={validation.status === 'idle' ? undefined : messageId}
+        aria-describedby={[ariaDescribedby, validation.status !== 'idle' && messageId].filter(Boolean).join(' ') || undefined}
+        {...aria}
         isInvalid={validation.status === 'invalid'}
         id={id}
         menuTrigger="focus"

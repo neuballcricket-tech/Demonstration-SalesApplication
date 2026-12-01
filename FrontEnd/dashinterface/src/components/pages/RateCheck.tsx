@@ -2179,7 +2179,7 @@ export default function RateCheck({
                           <Select aria-label={`Container type, row ${idx + 1}`} value={ct.containerType} onChange={v => updateMrContainer(idx, { containerType: v })} options={CONTAINER_TYPE_OPTIONS} />
                           <Input aria-label={`TUs, row ${idx + 1}`} className="@max-[446px]:px-1" value={ct.tus} onChange={e => updateMrContainer(idx, { tus: e.target.value })} placeholder="10" />
                           <Input aria-label={`Max weight, row ${idx + 1}`} className="@max-[446px]:px-1" value={ct.maxWeight} onChange={e => updateMrContainer(idx, { maxWeight: e.target.value })} placeholder="28000 kg" />
-                          <NumberInput aria-label={`Rate, row ${idx + 1}`} className="@max-[446px]:px-1" value={ct.rate} onChange={e => updateMrContainer(idx, { rate: e.target.value })} placeholder="1650" min={0} />
+                          <NumberInput aria-label={`Rate, row ${idx + 1}`} aria-required className="@max-[446px]:px-1" value={ct.rate} onChange={e => updateMrContainer(idx, { rate: e.target.value })} placeholder="1650" min={0} />
                           <Select aria-label={`Currency, row ${idx + 1}`} value={ct.currency} onChange={v => updateMrContainer(idx, { currency: v })} options={RATE_CURRENCY_OPTIONS} />
                           <RemoveButton label={`Remove container row ${idx + 1}`} disabled={mrContainers.length === 1} onClick={() => removeMrContainer(idx)} />
                         </div>

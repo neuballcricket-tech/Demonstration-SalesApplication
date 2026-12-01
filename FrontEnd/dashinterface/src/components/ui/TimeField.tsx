@@ -15,6 +15,8 @@ export interface TimeFieldProps {
   'aria-labelledby'?: string
   'aria-describedby'?: string
   'aria-invalid'?: AriaAttributes['aria-invalid']
+  /** Lands on each segment (a group cannot have it). No validation. */
+  'aria-required'?: AriaAttributes['aria-required']
   isDisabled?: boolean
   isInvalid?: boolean
   isRequired?: boolean
@@ -61,6 +63,7 @@ export function TimeField({
   'aria-labelledby': ariaLabelledby,
   'aria-describedby': ariaDescribedby,
   'aria-invalid': ariaInvalid,
+  'aria-required': ariaRequired,
   isDisabled,
   isInvalid,
   isRequired,
@@ -108,6 +111,7 @@ export function TimeField({
         {(segment) => (
           <DateSegment
             segment={segment}
+            render={(props) => <span {...props} aria-required={segment.type === 'literal' ? undefined : ariaRequired} />}
             className="rounded-option px-0.5 tabular-nums placeholder-shown:text-fg-muted focus:bg-primary focus:text-white focus-visible:shadow-none"
           >
             {({ isPlaceholder, type, text }) => (isPlaceholder ? (PLACEHOLDERS[type] ?? text) : text)}

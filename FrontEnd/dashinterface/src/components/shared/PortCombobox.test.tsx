@@ -202,4 +202,30 @@ describe('PortCombobox', () => {
     expect(screen.getByRole('combobox', { name: 'Origin' })).toHaveAttribute('placeholder', 'Origin port')
     expect(screen.queryByRole('combobox', { name: 'Origin port' })).not.toBeInTheDocument()
   })
+
+  it('takes aria-required, aria-invalid and aria-describedby from Field', () => {
+    render(
+      <Field label="Origin" required error="Pick one">
+        {ids => <PortCombobox {...ids} value="" onChange={() => {}} />}
+      </Field>,
+    )
+    const input = screen.getByRole('combobox', { name: 'Origin' })
+    expect(input).toBeRequired()
+    expect(input).not.toHaveAttribute('required')
+    expect(input).toBeInvalid()
+    expect(input).toHaveAccessibleDescription('Pick one')
+  })
+
+  it('keeps its own message beside a message from outside', async () => {
+    const user = userEvent.setup()
+    render(
+      <>
+        <PortCombobox aria-describedby="outside" aria-label="From" value="" onChange={() => {}} placeholder="Origin port" />
+        <p id="outside">Required</p>
+      </>,
+    )
+    const input = screen.getByRole('combobox', { name: 'From' })
+    await user.type(input, 'LKCMB')
+    expect(input).toHaveAccessibleDescription('Required ✓ Colombo, Sri Lanka')
+  })
 })

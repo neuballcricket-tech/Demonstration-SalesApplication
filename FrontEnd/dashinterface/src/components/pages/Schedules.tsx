@@ -686,8 +686,7 @@ export default function Schedules({ onFlash }: SchedulesProps) {
           <Field label="Filter by Liner (optional)" hint="Leave empty to show all liners.">
             {ids => (
               <TagInput
-                id={ids.id}
-                aria-labelledby={ids['aria-labelledby']}
+                {...ids}
                 values={selectedLiners}
                 onChange={setSelectedLiners}
                 suggestions={[...new Set(linerList.map(l => l.name))]}
@@ -738,8 +737,7 @@ export default function Schedules({ onFlash }: SchedulesProps) {
           <Field label="Carriers" required hint="Select one or more carriers to search their schedules.">
             {ids => (
               <TagInput
-                id={ids.id}
-                aria-labelledby={ids['aria-labelledby']}
+                {...ids}
                 values={selectedScacs}
                 onChange={setSelectedScacs}
                 suggestions={scacSuggestions}

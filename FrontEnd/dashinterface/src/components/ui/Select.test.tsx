@@ -264,4 +264,26 @@ describe('Select', () => {
       for (const spy of spies) expect(spy).not.toHaveBeenCalled()
     })
   })
+
+  describe('required', () => {
+    // A button cannot have aria-required, so the trigger says it in its description
+    it('describes the trigger as required, after the hint, and changes nothing else', () => {
+      const { container } = render(
+        <Field label="Liner" required hint="Pick one">
+          {(ids) => <Select {...ids} options={options} value="" onChange={() => {}} />}
+        </Field>,
+      )
+      const btn = screen.getByRole('button', { name: '- Select - Liner' })
+      expect(btn).toHaveAccessibleDescription('Pick one Required')
+      expect(btn).not.toHaveAttribute('aria-required')
+      expect(container.querySelector('[required]')).toBeNull()
+    })
+
+    it('works without Field and is silent when not required', () => {
+      const { rerender } = render(<Select aria-label="S" aria-required options={options} value="" onChange={() => {}} />)
+      expect(screen.getByRole('button')).toHaveAccessibleDescription('Required')
+      rerender(<Select aria-label="S" options={options} value="" onChange={() => {}} />)
+      expect(screen.getByRole('button')).not.toHaveAccessibleDescription()
+    })
+  })
 })

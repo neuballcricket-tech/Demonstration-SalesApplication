@@ -115,4 +115,17 @@ describe('SearchCombobox', () => {
     expect(input).toHaveAttribute('placeholder', 'Type or select customer')
     expect(screen.queryByRole('combobox', { name: 'Type or select customer' })).not.toBeInTheDocument()
   })
+
+  it('takes aria-required, aria-invalid and aria-describedby from Field', () => {
+    render(
+      <Field label="Customer" required error="Pick one">
+        {ids => <SearchCombobox {...ids} items={clients} value="" onChange={() => {}} />}
+      </Field>,
+    )
+    const input = screen.getByRole('combobox', { name: 'Customer' })
+    expect(input).toBeRequired()
+    expect(input).not.toHaveAttribute('required')
+    expect(input).toBeInvalid()
+    expect(input).toHaveAccessibleDescription('Pick one')
+  })
 })
