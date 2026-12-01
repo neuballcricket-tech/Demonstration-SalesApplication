@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import TopBar from './components/layout/TopBar'
 import Sidebar from './components/layout/Sidebar'
+import { Button, LoadingState } from './components/ui'
 import Dashboard from './components/pages/Dashboard'
 import ChatAssistant from './components/pages/ChatAssistant'
 import InquiryList from './components/pages/InquiryList'
@@ -1299,23 +1300,20 @@ export default function App() {
 
   if (initState === 'loading') {
     return (
-      <div className="db-app" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh' }}>
-        <span style={{ color: '#94a3b8', fontSize: 14 }}>Connecting to backend...</span>
+      <div className="flex h-screen items-center justify-center">
+        <LoadingState label="Connecting to backend..." />
       </div>
     )
   }
 
   if (initState === 'error') {
     return (
-      <div className="db-app" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100vh', gap: 12 }}>
-        <span style={{ color: '#dc2626', fontSize: 15, fontWeight: 600 }}>Unable to connect to the backend</span>
-        <span style={{ color: '#94a3b8', fontSize: 13 }}>Please ensure the API server is running and refresh the page.</span>
-        <button
-          style={{ marginTop: 8, padding: '8px 20px', borderRadius: 8, background: '#000', color: '#fff', border: 'none', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}
-          onClick={() => setInitState('ready')}
-        >
+      <div role="alert" className="flex h-screen flex-col items-center justify-center gap-3">
+        <span className="text-body font-semibold text-danger">Unable to connect to the backend</span>
+        <span className="text-control text-fg-muted">Please ensure the API server is running and refresh the page.</span>
+        <Button variant="primary" className="mt-2" onClick={() => setInitState('ready')}>
           Retry
-        </button>
+        </Button>
       </div>
     )
   }
@@ -1333,7 +1331,7 @@ export default function App() {
 
   return (
     <RoleContext.Provider value={roleCtx}>
-      <div className="db-app">
+      <div className="flex h-screen flex-col overflow-hidden">
         <TopBar
           currentPageLabel={PAGE_LABELS[currentPage]}
           activeEmployee={activeEmployee}
@@ -1341,9 +1339,9 @@ export default function App() {
           onNavigateProfile={() => setCurrentPage('profile')}
         />
 
-        <div className="db-body">
+        <div className="flex flex-1 overflow-hidden print:block">
           <Sidebar current={currentPage} onNav={navigateTo} activeRole={activeRole} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(c => !c)} />
-          <main className={`db-main ${currentPage === 'workspace' ? 'db-main-flush' : ''}`}>
+          <main className={`min-w-0 flex-1 bg-canvas print:overflow-visible print:p-0 ${currentPage === 'workspace' ? 'overflow-hidden' : 'overflow-y-auto px-8.5 py-7'}`}>
             {renderPage()}
           </main>
         </div>

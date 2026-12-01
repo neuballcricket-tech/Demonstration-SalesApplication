@@ -1,6 +1,12 @@
 import { LogOut, User, Briefcase, Building2, Hash } from 'lucide-react'
 import { useRole } from '../../RoleContext'
 import { ROLE_LABELS } from '../../types'
+import { Button } from '../ui'
+
+const ROW = 'flex items-center gap-2.5 border-0 border-b border-line-soft px-4 py-3 last:border-b-0'
+const ROW_ICON = 'shrink-0 text-fg-muted'
+const ROW_LABEL = 'w-[110px] shrink-0 text-label font-semibold uppercase tracking-label text-fg-label'
+const ROW_VALUE = 'text-control font-semibold text-fg'
 
 interface ProfileProps {
   onLogout: () => void
@@ -10,41 +16,40 @@ export default function Profile({ onLogout }: ProfileProps) {
   const { activeEmployee, activeRole } = useRole()
 
   return (
-    <div className="profile-page">
-      <div className="profile-card">
-        <div className="profile-avatar">
+    <div className="flex items-start justify-center pt-12">
+      <div className="flex w-[380px] flex-col items-center rounded-card border border-line-soft bg-surface p-8">
+        <div className="mb-3.5 flex size-16 items-center justify-center rounded-full bg-linear-135 from-primary to-primary-hover text-title font-extrabold text-white">
           {activeEmployee.name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2)}
         </div>
-        <h2 className="profile-name">{activeEmployee.name}</h2>
-        <span className="profile-role-pill">{ROLE_LABELS[activeRole]}</span>
+        <h2 className="m-0 mb-1.5 text-title font-extrabold text-fg">{activeEmployee.name}</h2>
+        <span className="mb-6 inline-flex rounded-full border border-primary/20 bg-primary-subtle px-3 py-0.5 text-label font-bold uppercase tracking-label text-primary">{ROLE_LABELS[activeRole]}</span>
 
-        <div className="profile-details">
-          <div className="profile-row">
-            <Hash size={14} className="profile-row-icon" />
-            <span className="profile-row-label">Employee ID</span>
-            <span className="profile-row-value">{activeEmployee.id}</span>
+        <div className="mb-6 flex w-full flex-col overflow-hidden rounded-card border border-line-soft">
+          <div className={ROW}>
+            <Hash size={14} aria-hidden="true" className={ROW_ICON} />
+            <span className={ROW_LABEL}>Employee ID</span>
+            <span className={ROW_VALUE}>{activeEmployee.id}</span>
           </div>
-          <div className="profile-row">
-            <User size={14} className="profile-row-icon" />
-            <span className="profile-row-label">Name</span>
-            <span className="profile-row-value">{activeEmployee.name}</span>
+          <div className={ROW}>
+            <User size={14} aria-hidden="true" className={ROW_ICON} />
+            <span className={ROW_LABEL}>Name</span>
+            <span className={ROW_VALUE}>{activeEmployee.name}</span>
           </div>
-          <div className="profile-row">
-            <Briefcase size={14} className="profile-row-icon" />
-            <span className="profile-row-label">Designation</span>
-            <span className="profile-row-value">{activeEmployee.role}</span>
+          <div className={ROW}>
+            <Briefcase size={14} aria-hidden="true" className={ROW_ICON} />
+            <span className={ROW_LABEL}>Designation</span>
+            <span className={ROW_VALUE}>{activeEmployee.role}</span>
           </div>
-          <div className="profile-row">
-            <Building2 size={14} className="profile-row-icon" />
-            <span className="profile-row-label">Department</span>
-            <span className="profile-row-value">{ROLE_LABELS[activeRole]}</span>
+          <div className={ROW}>
+            <Building2 size={14} aria-hidden="true" className={ROW_ICON} />
+            <span className={ROW_LABEL}>Department</span>
+            <span className={ROW_VALUE}>{ROLE_LABELS[activeRole]}</span>
           </div>
         </div>
 
-        <button className="profile-logout" onClick={onLogout}>
-          <LogOut size={14} />
+        <Button className="border-danger-line px-6 text-danger hover:border-danger hover:bg-danger-bg" icon={<LogOut size={14} aria-hidden="true" />} onClick={onLogout}>
           Sign Out
-        </button>
+        </Button>
       </div>
     </div>
   )
