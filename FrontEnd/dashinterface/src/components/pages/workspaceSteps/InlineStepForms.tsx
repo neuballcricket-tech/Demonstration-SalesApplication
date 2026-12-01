@@ -2330,9 +2330,9 @@ export default function InlineStepForms({
             placeholder={opts?.placeholder || ''} readOnly={opts?.readOnly} className={cn(opts?.readOnly && 'bg-canvas')} />}
     </Field>
   )
-  const formSelect = (label: string, key: string, options: string[]) => (
+  const formSelect = (label: string, key: string, options: string[], placeholder?: string) => (
     <Field label={label}>
-      {ids => <Select {...ids} value={bkgField(key)} onChange={v => setBkgField(key, v)}
+      {ids => <Select {...ids} value={bkgField(key)} onChange={v => setBkgField(key, v)} placeholder={placeholder}
         options={options.map(o => ({ value: o, label: o || '-' }))} />}
     </Field>
   )
@@ -2520,7 +2520,7 @@ export default function InlineStepForms({
         {formSelect('B/L Issue Type', 'bl_issue_type', ['OWN', 'THROUGH', 'CARRIER BL', 'RMAT', 'SWITCH BL', 'AGENT BL'])}
         {formSelect('HB/L Issue Term', 'hbl_issue_term', ['', 'COPY', 'DRAFT', 'NON-NEGO', 'ORIGINAL', 'SEAWAY', 'SURRENDER', 'AS PER B/L INSTRUCTIONS'])}
         {formSelect('MB/L Issue Term', 'mbl_issue_term', ['', 'COPY', 'DRAFT', 'NON-NEGO', 'ORIGINAL', 'SEAWAY', 'SURRENDER', 'AS PER B/L INSTRUCTIONS'])}
-        {formSelect('B/L Format', 'bl_format', ['SELECT HBL FORMAT', 'CLS', 'CLS BDT', 'CLS NONE-NEGO', 'CLS LIGENTIA', 'CLS LOGFRET', 'CLS_FMC', 'CLS_BDT(SW)', 'TRANSMODAL', 'TRANSMODAL(SW)'])}
+        {formSelect('B/L Format', 'bl_format', ['SELECT HBL FORMAT', 'CLS', 'CLS BDT', 'CLS NONE-NEGO', 'CLS LIGENTIA', 'CLS LOGFRET', 'CLS_FMC', 'CLS_BDT(SW)', 'TRANSMODAL', 'TRANSMODAL(SW)'], 'SELECT HBL FORMAT')}
         {formInput('B/L Number', 'bl_number')}
         {formInput('Shipping Bill No', 'shipping_bill_no')}
         {formInput('B/L Cutoff Date', 'bl_cutoff_date', { type: 'date' })}

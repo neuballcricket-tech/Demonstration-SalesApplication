@@ -29,7 +29,7 @@ Repeated class strings go in an UPPER_CASE constant at the top of the file (`CAR
 | `Field` | Label, required mark, hint and error around one control | Children is a function: spread its `ids` on the control |
 | `Input`, `Textarea` | Text | Same props and `onChange(e)` as the native elements |
 | `NumberInput` | Numbers | Native change events, so `number \| ''` state works |
-| `Select` | One choice from a list | `onChange(value)`. Give it a `placeholder` or an option with value `''` |
+| `Select` | One choice from a list | `onChange(value)`. An empty value shows `- Select -`: pass a `placeholder` only for other wording. Add an option with value `''` when users may clear the choice |
 | `ComboBox` | Type to search, with or without free text | `value` is the text in the input. Build `items` with `uniqueItems()` |
 | `PortCombobox`, `SearchCombobox`, `TagInput` (`../shared`) | Ports, searchable records, several values | |
 | `DatePicker`, `TimeField` | Dates and times | `'YYYY-MM-DD'` and `'HH:mm'` strings. Shows dd/mm/yyyy. Default "today" is `todayISO()` |

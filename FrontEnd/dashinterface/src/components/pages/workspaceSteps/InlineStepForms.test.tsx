@@ -767,6 +767,18 @@ describe('InlineStepForms create-vessel-booking', () => {
     expect(setActiveStep).toHaveBeenCalledWith('cs-bl-vessel')
   })
 
+  it('B/L Format asks for a format while it is empty', async () => {
+    const user = userEvent.setup()
+    const setBkgField = vi.fn()
+    renderStep('create-vessel-booking', booking(), cvbProps({ setBkgField }))
+    const format = screen.getByRole('button', { name: /B\/L Format$/ })
+    expect(format).toHaveTextContent('SELECT HBL FORMAT')
+    expect(screen.getByRole('button', { name: /Cargo Type$/ })).toHaveTextContent('- Select -')
+    await user.click(format)
+    await user.click(screen.getByRole('option', { name: 'CLS' }))
+    expect(setBkgField).toHaveBeenCalledWith('bl_format', 'CLS')
+  })
+
   it('selects show the empty choice as a dash and update the booking field; Save Booking records it', async () => {
     const user = userEvent.setup()
     const setBkgField = vi.fn(), onMarkBlBookingCreated = vi.fn()
@@ -803,6 +815,11 @@ describe('InlineStepForms create-hbl', () => {
     renderStep('create-hbl', booking(), hblProps({ hblCollapsed: { 'hbl-bl': true } }))
     expect(screen.getByRole('button', { name: /^B\/L Details/ })).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByRole('textbox', { name: 'Custom BL #' })).not.toBeInTheDocument()
+  })
+
+  it('Container Type shows the prompt while the booking has none', () => {
+    renderStep('create-hbl', booking(), hblProps())
+    expect(screen.getByRole('button', { name: /Container Type$/ })).toHaveTextContent('- Select -')
   })
 
   it('checkboxes store "1"/"0"; dates and selects update their fields', async () => {

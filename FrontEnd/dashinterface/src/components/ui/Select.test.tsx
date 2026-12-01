@@ -18,6 +18,11 @@ describe('Select', () => {
     expect(screen.getByRole('button')).toHaveTextContent('Pick…')
   })
 
+  it("shows '- Select -' for '' when no placeholder is given", () => {
+    render(<Select aria-label="Service" value="" onChange={() => {}} options={options} />)
+    expect(screen.getByRole('button')).toHaveTextContent('- Select -')
+  })
+
   it('selects with mouse', async () => {
     const onChange = vi.fn()
     const user = userEvent.setup()

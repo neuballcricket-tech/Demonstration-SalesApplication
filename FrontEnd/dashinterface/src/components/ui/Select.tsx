@@ -27,6 +27,7 @@ export interface SelectProps {
    * A repeated value is listed once, with its first option (across groups).
    */
   options: Array<Option | OptionGroup>
+  /** Shown for `''`. Defaults to `'- Select -'`. */
   placeholder?: string
   label?: string
   'aria-label'?: string
@@ -87,7 +88,7 @@ export function Select({
   value,
   onChange,
   options,
-  placeholder,
+  placeholder = '- Select -',
   label,
   'aria-label': ariaLabel,
   'aria-labelledby': ariaLabelledby,
