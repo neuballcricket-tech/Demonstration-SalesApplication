@@ -1,11 +1,17 @@
-@layer theme, base, legacy, components, utilities;
+@layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
-@import "../index.css" layer(legacy);
-@import "../dashboard.css" layer(legacy);
 @plugin "tailwindcss-react-aria-components";
 
 /* Preflight is intentionally off until every screen is migrated (it would restyle legacy screens). */
+
+@font-face {
+  font-family: 'Figtree';
+  src: url('/Figtree-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
 
 @theme static {
   --color-*: initial;
@@ -77,9 +83,50 @@
     --z-modal: 1100;
     --z-toast: 1300;
   }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background: var(--color-canvas);
+    color: var(--color-fg);
+    font-size: var(--text-body);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  @media print {
+    body {
+      background: white;
+    }
+  }
+
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.12); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(0, 0, 0, 0.22); }
+
+  button,
+  input {
+    font-family: var(--font-sans);
+  }
 }
 
-/* Global interaction rules: beat legacy styles, but a utility can still override them. */
+/* Global interaction rules: beat the base styles, but a utility can still override them. */
 @layer components {
   button,
   a[href],
