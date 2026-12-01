@@ -1345,7 +1345,7 @@ export default function App() {
 
   return (
     <RoleContext.Provider value={roleCtx}>
-      <div className="flex h-screen flex-col overflow-hidden">
+      <div className="flex h-screen flex-col overflow-hidden print:h-auto print:overflow-visible">
         <TopBar
           currentPageLabel={PAGE_LABELS[currentPage]}
           activeEmployee={activeEmployee}
@@ -1365,7 +1365,7 @@ export default function App() {
           role="status"
           aria-live="polite"
           aria-atomic="true"
-          className="pointer-events-none fixed bottom-6 left-1/2 z-(--z-toast) -translate-x-1/2"
+          className="pointer-events-none fixed bottom-6 left-1/2 z-(--z-toast) -translate-x-1/2 print:hidden"
         >
           {toast && (
             <div className="pointer-events-auto flex items-center gap-2.5 rounded-card bg-primary-strong px-4 py-2.5 text-control font-semibold text-white shadow-popover">

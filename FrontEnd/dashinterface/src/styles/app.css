@@ -99,6 +99,14 @@
   }
 
   @media print {
+    /* The frame above shows one screen: let the content run over as many pages as it needs */
+    html,
+    body,
+    #root {
+      height: auto;
+      overflow: visible;
+    }
+
     body {
       background: white;
     }

@@ -11,7 +11,7 @@ export interface EmptyStateProps {
 
 export function EmptyState({ icon, title, description, action }: EmptyStateProps) {
   return (
-    <div className="ui-empty-state flex flex-col items-center gap-2 px-4 py-10 text-center">
+    <div className="ui-empty-state flex flex-col items-center gap-2 px-4 py-10 text-center print:break-inside-avoid">
       <span aria-hidden="true" className="text-fg-muted">
         {icon ?? <Inbox size={24} />}
       </span>
