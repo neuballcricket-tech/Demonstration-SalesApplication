@@ -868,6 +868,15 @@ interface SchedulesProps {
   linerList: import('../../types').LinerRecord[]
 }
 
+const COMMON_SCHEDULE_LINERS = [
+  { name: 'Maersk', scac: 'MAEU' },
+  { name: 'MSC', scac: 'MSCU' },
+  { name: 'CMA CGM', scac: 'CMDU' },
+  { name: 'Hapag-Lloyd', scac: 'HLCU' },
+  { name: 'ONE', scac: 'ONEY' },
+  { name: 'Evergreen', scac: 'EGLV' },
+]
+
 export default function Schedules({ onFlash, linerList }: SchedulesProps) {
   const [activeTab, setActiveTab] = useState<'rates' | 'search'>('rates')
 
@@ -882,13 +891,21 @@ export default function Schedules({ onFlash, linerList }: SchedulesProps) {
   const updatePair = (idx: number, field: 'origin' | 'destination', value: string) =>
     setPortPairs(prev => prev.map((p, i) => i === idx ? { ...p, [field]: value } : p))
 
-  const [selectedLiners, setSelectedLiners] = useState<string[]>([])
-  const linerLabelMap = useMemo(() => {
-    const m = new Map<string, string>()
-    for (const l of linerList) m.set(l.name, linerDisplay(l))
-    return m
+  const [dbScac, setDbScac] = useState('')
+  const [searchedScac, setSearchedScac] = useState<string | null>(null)
+  const searched = searchedScac !== null
+  const dbLiners = useMemo(() => {
+    const byScac = new Map<string, string>()
+    for (const liner of linerList) {
+      const fallback = COMMON_SCHEDULE_LINERS.find(l => l.name.toUpperCase() === liner.name.trim().toUpperCase())
+      const scac = liner.scac?.trim().toUpperCase() || fallback?.scac
+      if (scac) byScac.set(scac, linerDisplay({ ...liner, scac }))
+    }
+    if (byScac.size === 0) {
+      for (const { name, scac } of COMMON_SCHEDULE_LINERS) byScac.set(scac, `${name} – ${scac}`)
+    }
+    return byScac
   }, [linerList])
-  const formatLinerLabel = (name: string) => linerLabelMap.get(name) ?? name
 
   // Cargo ready date + weeks out + direct only — mirrors the API search tab
   const todayDb = useMemo(() => new Date().toISOString().slice(0, 10), [])
@@ -898,14 +915,8 @@ export default function Schedules({ onFlash, linerList }: SchedulesProps) {
 
   const [aggRaw, setAggRaw] = useState<AggregateScheduleRatesResponse>({})
   const [loading, setLoading] = useState(false)
-  const [searched, setSearched] = useState(false)
 
   const pivot = useMemo(() => pivotScheduleData(aggRaw), [aggRaw])
-  const filteredRows = useMemo(() => {
-    if (selectedLiners.length === 0) return pivot.rows
-    const set = new Set(selectedLiners.map(l => l.toLowerCase()))
-    return pivot.rows.filter(r => r.linerName && set.has(r.linerName.toLowerCase()))
-  }, [pivot.rows, selectedLiners])
 
   const validPairs = portPairs.filter(p => p.origin.length === 5 && p.destination.length === 5)
   const canSearch = validPairs.length > 0 && !loading
@@ -919,10 +930,11 @@ export default function Schedules({ onFlash, linerList }: SchedulesProps) {
       cargo_ready_date: dbCargoReadyDate || undefined,
       weeks_out: dbWeeksOut || undefined,
       direct_only: dbDirectOnly || undefined,
+      scac: dbScac || undefined,
     })
       .then(setAggRaw)
       .catch(() => { setAggRaw({}); onFlash('Failed to load schedule rates') })
-      .finally(() => { setLoading(false); setSearched(true) })
+      .finally(() => { setLoading(false); setSearchedScac(dbScac) })
   }
 
   // ====================================================================
@@ -1049,17 +1061,13 @@ export default function Schedules({ onFlash, linerList }: SchedulesProps) {
           </div>
 
           <div style={{ marginBottom: 14 }}>
-            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 8, letterSpacing: 0.3, textTransform: 'uppercase' }}>
-              Filter by Liner <span style={{ fontWeight: 400, textTransform: 'none' }}>(optional)</span>
-            </div>
-            <TagInput
-              values={selectedLiners}
-              onChange={setSelectedLiners}
-              suggestions={[...new Set(linerList.map(l => l.name))]}
-              placeholder="Type to add liners..."
-              formatLabel={formatLinerLabel}
-            />
-            <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4 }}>Leave empty to show all liners.</div>
+            <label htmlFor="schedule-rates-liner" style={{ display: 'block', fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 8, letterSpacing: 0.3, textTransform: 'uppercase' }}>
+              Filter by Liner
+            </label>
+            <select id="schedule-rates-liner" className="lt-input" value={dbScac} onChange={e => setDbScac(e.target.value)}>
+              <option value="">All liners</option>
+              {Array.from(dbLiners, ([scac, label]) => <option key={scac} value={scac}>{label}</option>)}
+            </select>
           </div>
 
           {/* Date + options row — mirrors the API search tab */}
@@ -1106,28 +1114,28 @@ export default function Schedules({ onFlash, linerList }: SchedulesProps) {
         </div>
 
         {/* Results */}
-        {loading && filteredRows.length === 0 && (
+        {loading && pivot.rows.length === 0 && (
           <div style={{ textAlign: 'center', padding: 32, color: 'var(--text-muted)' }}>
             <Loader2 size={20} className="spin" style={{ marginBottom: 6 }} />
             <div style={{ fontSize: 12 }}>Searching schedule rates...</div>
           </div>
         )}
-        {!loading && searched && filteredRows.length === 0 && (
+        {!loading && searched && pivot.rows.length === 0 && (
           <div style={{
             padding: 20, background: 'rgba(100,116,139,0.04)', border: '1px solid rgba(100,116,139,0.15)',
             borderRadius: 8, fontSize: 12, color: 'var(--text-muted)', textAlign: 'center',
           }}>
-            No schedule rates found for the selected port pairs{selectedLiners.length > 0 ? ' and liner filter' : ''}.
+            No schedule rates found for the selected port pairs{searchedScac ? ` and ${dbLiners.get(searchedScac) ?? searchedScac}` : ''}.
           </div>
         )}
-        {filteredRows.length > 0 && (
+        {pivot.rows.length > 0 && (
           <>
             {loading && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, fontSize: 11, color: 'var(--text-muted)' }}>
                 <Loader2 size={12} className="spin" /> Updating results...
               </div>
             )}
-            <PivotRateTable rows={filteredRows} rateTypes={pivot.rateTypes} containerTypes={pivot.containerTypes} />
+            <PivotRateTable rows={pivot.rows} rateTypes={pivot.rateTypes} containerTypes={pivot.containerTypes} />
           </>
         )}
         {!searched && !loading && (

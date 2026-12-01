@@ -11,7 +11,7 @@ import { FIELD_LABEL, INPUT_STYLE } from './pageStyles'
 
 // Liners whose Excel tariff template is supported for bulk upload.
 // Matched by SCAC (ONE, PIL, LAEC) or by name (Standardized format).
-const BULK_SUPPORTED_SCACS = new Set(['ONEY', 'PILU', 'LAEC'])
+const BULK_SUPPORTED_SCACS = new Set(['ONEY', 'PILU', 'PABV', 'LAEC'])
 const BULK_SUPPORTED_NAMES = new Set(['Standardized'])
 const isBulkSupported = (l: { scac?: string | null; name: string }) =>
   BULK_SUPPORTED_SCACS.has(l.scac?.toUpperCase() ?? '') || BULK_SUPPORTED_NAMES.has(l.name)

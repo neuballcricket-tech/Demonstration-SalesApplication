@@ -1271,6 +1271,7 @@ export function apiGetAllAggregateRates(): Promise<AggregateScheduleRatesRespons
 export function apiGetEnrichedScheduleRates(params?: {
   cli_id?: number; inq_id?: number; port_pair?: string;
   cargo_ready_date?: string; weeks_out?: number; direct_only?: boolean;
+  scac?: string;
 }): Promise<AggregateScheduleRatesResponse> {
   const qs = new URLSearchParams()
   if (params?.cli_id != null) qs.append('cli_id', String(params.cli_id))
@@ -1279,6 +1280,8 @@ export function apiGetEnrichedScheduleRates(params?: {
   if (params?.cargo_ready_date) qs.append('cargo_ready_date', params.cargo_ready_date)
   if (params?.weeks_out != null) qs.append('weeks_out', String(params.weeks_out))
   if (params?.direct_only) qs.append('direct_only', 'true')
+  const scac = params?.scac?.trim().toUpperCase()
+  if (scac) qs.set('scac', scac)
   const query = qs.toString()
   return get<AggregateScheduleRatesResponse>(`/inquiries/schedules/enriched${query ? `?${query}` : ''}`)
 }
