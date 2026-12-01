@@ -1,0 +1,97 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import html2canvas from 'html2canvas'
+import html2pdf from 'html2pdf.js'
+import type { CompletedRateOption, Inquiry } from '../../../types'
+import { buildQuotationHtml, generateQuotationPdfBlob } from './utils'
+
+vi.mock('html2canvas', () => ({ default: vi.fn() }))
+vi.mock('html2pdf.js', () => ({ default: vi.fn() }))
+
+const inquiry = { id: 'INQ/1', customer_name: 'Test Co', origin: 'LKCMB', destination: 'DEHAM' } as Inquiry
+const options = [1, 2].map(n => ({ option_id: n, rate: { lin_id: 1, rate: n * 100, currency: 'USD' } })) as unknown as CompletedRateOption[]
+const args: Parameters<typeof generateQuotationPdfBlob> =
+  [inquiry, undefined, options, new Set([1, 2]), 1, {}, [], 'Test User', (_id, rate) => rate]
+
+const canvas = document.createElement('canvas')
+const pdf = new Blob(['pdf'], { type: 'application/pdf' })
+const worker = { set: vi.fn(), from: vi.fn(), outputPdf: vi.fn() }
+
+beforeEach(() => {
+  worker.set.mockReturnValue(worker)
+  worker.from.mockReturnValue(worker)
+  worker.outputPdf.mockResolvedValue(pdf)
+  vi.mocked(html2pdf).mockReturnValue(worker as never)
+  vi.mocked(html2canvas).mockResolvedValue(canvas)
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  // Nothing may stay behind in the app's document, whatever the outcome
+  expect(document.body.innerHTML).toBe('')
+  expect(document.head.innerHTML).toBe('')
+})
+
+describe('generateQuotationPdfBlob', () => {
+  it('captures the quotation in a document of its own and pages the capture as A4', async () => {
+    const seen = { text: '', ownDocument: false, printButton: true, appStyle: '' }
+    vi.mocked(html2canvas).mockImplementation(async el => {
+      seen.text = el.textContent!
+      seen.ownDocument = el.ownerDocument !== document
+      seen.printButton = el.querySelector('.print-btn') != null
+      seen.appStyle = document.head.textContent!
+      return canvas
+    })
+
+    await expect(generateQuotationPdfBlob(...args)).resolves.toBe(pdf)
+
+    const standalone = new DOMParser().parseFromString(buildQuotationHtml(...args), 'text/html')
+    expect(seen.text).toBe(standalone.querySelector('.page')!.textContent)
+    expect(seen).toMatchObject({ ownDocument: true, printButton: false })
+    // The template's CSS stays out of the app: only the rule html2canvas needs to measure text
+    expect(seen.appStyle).toBe('body > div > img { display: inline !important }')
+    expect(html2canvas).toHaveBeenCalledWith(expect.anything(), { scale: 2, useCORS: true })
+    expect(worker.set).toHaveBeenCalledWith({
+      margin: 0,
+      filename: 'Quotation_INQ_1.pdf',
+      image: { type: 'jpeg', quality: 0.95 },
+      jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+    })
+    expect(worker.from).toHaveBeenCalledWith(canvas)
+    expect(worker.outputPdf).toHaveBeenCalledWith('blob')
+  })
+
+  it('moves a row that would cross the page end to the next page', async () => {
+    // Second option row at 1080-1130, across the end of page 1 (1122.5)
+    const append = document.body.append.bind(document.body)
+    vi.spyOn(document.body, 'append').mockImplementation(node => {
+      append(node)
+      const frameElement = ((node as HTMLIFrameElement).contentWindow as unknown as typeof globalThis).Element
+      frameElement.prototype.getBoundingClientRect = function () {
+        const crossing = this.matches('tbody tr:nth-child(2)')
+        return { top: crossing ? 1080 : 0, bottom: crossing ? 1130 : 40 } as DOMRect
+      }
+    })
+    let spacers: string[] = []
+    let next: Element | null = null
+    vi.mocked(html2canvas).mockImplementation(async el => {
+      const rows = [...el.querySelectorAll<HTMLElement>('tbody tr')]
+      spacers = rows.filter(r => r.style.height).map(r => r.style.height)
+      next = rows.find(r => r.style.height)!.nextElementSibling
+      return canvas
+    })
+
+    await generateQuotationPdfBlob(...args)
+
+    expect(spacers).toEqual(['66.5px']) // up to 24px below the page end
+    expect(next!.textContent).toContain('200 USD')
+  })
+
+  it('cleans up and passes the error on when the capture or the PDF fails', async () => {
+    vi.mocked(html2canvas).mockRejectedValueOnce(new Error('capture failed'))
+    await expect(generateQuotationPdfBlob(...args)).rejects.toThrow('capture failed')
+    expect(document.querySelector('iframe')).toBeNull()
+
+    worker.outputPdf.mockRejectedValueOnce(new Error('pdf failed'))
+    await expect(generateQuotationPdfBlob(...args)).rejects.toThrow('pdf failed')
+  })
+})

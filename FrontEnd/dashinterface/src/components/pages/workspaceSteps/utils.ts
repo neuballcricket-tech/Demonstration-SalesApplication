@@ -1,3 +1,4 @@
+import html2canvas from 'html2canvas'
 import html2pdf from 'html2pdf.js'
 import { EMPLOYEES } from '../../../types'
 import type { ActivityEntry, Booking, LinerRecord, Inquiry, ContainerLine } from '../../../types'
@@ -429,11 +430,31 @@ export function generateQuotationPdf(
   }
 }
 
+// A4 at 96 dpi in CSS px: the PDF is laid out at this width, whatever the size of the app window
+const PDF_PAGE_WIDTH = 794
+const PDF_SCALE = 2
+// html2pdf cuts the capture into pages of this height (floored in canvas px)
+const PDF_PAGE_HEIGHT = Math.floor(PDF_PAGE_WIDTH * PDF_SCALE * 297 / 210) / PDF_SCALE
+// Space above and below the content of every page, as .page has in the template
+const PDF_PAGE_GAP = 24
+
+/** Move every table row and block that would cross a page end to the top of the next page. */
+function addPageBreaks(doc: Document): void {
+  for (const el of doc.querySelectorAll('.page > :not(table), .page tr')) {
+    const { top, bottom } = el.getBoundingClientRect()
+    const pageEnd = (Math.floor(top / PDF_PAGE_HEIGHT) + 1) * PDF_PAGE_HEIGHT
+    if (Math.ceil(bottom) <= pageEnd - PDF_PAGE_GAP) continue
+    const spacer = doc.createElement(el.tagName === 'TR' ? 'tr' : 'div')
+    spacer.style.height = `${pageEnd + PDF_PAGE_GAP - top}px`
+    el.before(spacer)
+  }
+}
+
 /**
- * Generate a PDF Blob from the quotation HTML using html2pdf.js.
+ * Generate a PDF Blob from the quotation HTML using html2canvas and html2pdf.js.
  * Returns a Promise that resolves to the PDF Blob.
  */
-export function generateQuotationPdfBlob(
+export async function generateQuotationPdfBlob(
   inquiry: Inquiry,
   container: ContainerLine | undefined,
   options: CompletedRateOption[],
@@ -446,28 +467,41 @@ export function generateQuotationPdfBlob(
 ): Promise<Blob> {
   const htmlStr = buildQuotationHtml(inquiry, container, options, selectedIds, bestId, overrides, liners, employeeName, computeFinal)
 
-  // Render HTML into an offscreen container so html2pdf can capture it
-  const wrapper = document.createElement('div')
-  wrapper.innerHTML = htmlStr
-  wrapper.style.position = 'fixed'
-  wrapper.style.left = '-9999px'
-  wrapper.style.top = '0'
-  document.body.appendChild(wrapper)
+  // The quotation gets a document of its own: its CSS would restyle the app, and the app's CSS the quotation
+  const frame = document.createElement('iframe')
+  frame.inert = true
+  frame.srcdoc = '<!DOCTYPE html>'
+  frame.style.cssText = `position: fixed; left: -9999px; top: 0; width: ${PDF_PAGE_WIDTH}px; border: 0`
+  // html2canvas finds text baselines with an inline image it puts in the app's body; Preflight makes images block
+  const inlineImages = document.createElement('style')
+  inlineImages.textContent = 'body > div > img { display: inline !important }'
 
-  return html2pdf()
-    .set({
-      margin: 0,
-      filename: `Quotation_${inquiry.id.replace(/[^a-zA-Z0-9-]/g, '_')}.pdf`,
-      image: { type: 'jpeg', quality: 0.95 },
-      html2canvas: { scale: 2, useCORS: true },
-      jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+  try {
+    document.head.append(inlineImages)
+    await new Promise(resolve => {
+      frame.onload = resolve
+      document.body.append(frame)
     })
-    .from(wrapper)
-    .outputPdf('blob')
-    .then((blob: Blob) => {
-      document.body.removeChild(wrapper)
-      return blob
-    })
+    const doc = frame.contentDocument!
+    doc.documentElement.innerHTML = htmlStr
+    doc.documentElement.style.overflow = 'hidden' // a scrollbar would narrow the page
+    addPageBreaks(doc)
+
+    // .page leaves out the print button, which sits beside it
+    const canvas = await html2canvas(doc.querySelector<HTMLElement>('.page')!, { scale: PDF_SCALE, useCORS: true })
+    return await html2pdf()
+      .set({
+        margin: 0,
+        filename: `Quotation_${inquiry.id.replace(/[^a-zA-Z0-9-]/g, '_')}.pdf`,
+        image: { type: 'jpeg', quality: 0.95 },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+      })
+      .from(canvas)
+      .outputPdf('blob')
+  } finally {
+    frame.remove()
+    inlineImages.remove()
+  }
 }
 
 /**
