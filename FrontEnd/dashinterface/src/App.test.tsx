@@ -1,7 +1,8 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import type { Inquiry } from './types'
 
 const customersFile = vi.hoisted(() => {
   let arrive = () => {}
@@ -15,18 +16,20 @@ vi.mock('./components/pages/Workspace', async () => {
   const { useState } = await import('react')
   const { Modal } = await import('./components/ui')
   interface Props {
+    inquiries: Inquiry[]
     initialStep?: string
     onFlash: (msg: string, action?: { label: string; onClick: () => void }) => void
     onStartRateCheck: (inquiry: object, container: undefined, variant: string) => void
   }
   return {
-    default: function Workspace({ initialStep, onFlash, onStartRateCheck }: Props) {
+    default: function Workspace({ inquiries, initialStep, onFlash, onStartRateCheck }: Props) {
       const [dialogOpen, setDialogOpen] = useState(false)
       const [step] = useState(initialStep ?? 'first') // read once, as the real page does
       return (
         <>
           <input aria-label="Workspace note" />
           <p>Step: {step}</p>
+          <ul>{inquiries.flatMap(i => i.containers ?? []).map((c, i) => <li key={i}>{c.commodityType}</li>)}</ul>
           <button onClick={() => setDialogOpen(true)}>Open dialog</button>
           <Modal isOpen={dialogOpen} onClose={() => setDialogOpen(false)} title="Note">
             <input aria-label="Draft" />
@@ -157,5 +160,65 @@ describe('App toast over a dialog', () => {
 
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+})
+
+describe('App inquiry mapping', () => {
+  const MISC = 'Miscellaneous manufactured articles - furniture, toys'
+  const OLD_MISC = MISC.replace(' - ', ` ${String.fromCharCode(0x2014)} `)
+  const row = (inq_id: number, commodity_type: string | null, over: object = {}) => ({
+    inq_id, cli_id: 1, rfq_ref: null, workflow_stage: 'quotation_prep', kyc_completed: true, name: `Client ${inq_id}`, sbu: 'Ocean Exports',
+    origin: 'LKCMB', destination: 'DEHAM', service_mode: 'PORT_TO_PORT', com_id: inq_id * 10, cont_id: inq_id * 100, commodity_type,
+    container_type: '20GP', qty: 1, is_fully_loaded: true, ...over,
+  })
+  const writes: Array<{ method?: string; path: string; body: Record<string, unknown> }> = []
+
+  beforeEach(() => {
+    writes.length = 0
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const free = `Own words ${String.fromCharCode(0x2014)} typed by hand`
+    const rows = [row(1, OLD_MISC, { commodity_name: free }), row(2, MISC), row(3, free), row(4, 'General'), row(5, null), row(6, 'Textile')]
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const path = new URL(url, 'http://localhost').pathname
+      if (init?.method && init.method !== 'GET') writes.push({ method: init.method, path, body: JSON.parse(String(init.body ?? '{}')) })
+      const body = path.endsWith('/inquiries/inquiries') ? rows : []
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    sessionStorage.setItem('loggedInEmployeeId', '9')
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    sessionStorage.clear()
+  })
+
+  it('gives an old commodity type its current spelling, and leaves every other value as it is', async () => {
+    render(<App />)
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(6))
+    expect(screen.getAllByRole('listitem').map(li => li.textContent)).toEqual([
+      MISC, MISC, `Own words ${String.fromCharCode(0x2014)} typed by hand`, 'General', MISC, 'Textiles',
+    ])
+  })
+
+  it('shows an old commodity type as a known option in Edit Inquiry, and an untouched save sends the current spelling', async () => {
+    const user = userEvent.setup({ delay: null })
+    render(<App />)
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(6))
+    await user.click(screen.getByRole('button', { name: 'Inquiry List' }))
+    const tableRow = await screen.findByRole('row', { name: /Client 1/ })
+    await user.click(within(tableRow).getByRole('button', { name: 'Edit Inquiry' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Edit Inquiry' }))
+    const select = dialog.getByRole('button', { name: / Commodity Type$/ })
+    expect(select).toHaveTextContent(MISC)
+    await user.click(select)
+    expect(screen.getByRole('option', { name: MISC })).toHaveAttribute('aria-selected', 'true')
+    await user.keyboard('{Escape}')
+
+    writes.length = 0
+    await user.click(dialog.getByRole('button', { name: 'Save Changes' }))
+    await waitFor(() => expect(writes).toHaveLength(3))
+    expect(writes.filter(w => w.path.endsWith('/inquiries/inquiries/1/commodities/10'))).toEqual([
+      expect.objectContaining({ method: 'PATCH', body: { com_type: MISC } }),
+    ])
   })
 })

@@ -6,7 +6,7 @@ import Login from './components/pages/Login'
 import {
   PAGE_LABELS, nowStamp,
   EMPLOYEES, EMPLOYEE_ROLE_MAP, ROLE_ACTIONS, ROLE_LABELS,
-  WORKFLOW_STAGES,
+  WORKFLOW_STAGES, COMMODITY_TYPES,
   BE_TO_FE_BOOKING_STATUS,
   type BackendBookingStatus,
   type PageId, type Inquiry, type Task, type Followup, type Customer,
@@ -96,6 +96,13 @@ const BE_COM_TYPE: Record<string, string> = {
   Chemicals: 'Chemicals', Other: 'Other',
 }
 
+// Old records hold an earlier spelling of a commodity type. Only a value that becomes one of
+// COMMODITY_TYPES changes; any other text stays as stored.
+const currentCommodityType = (stored: string): string => {
+  const current = stored.replace(/\u2014/g, '-')
+  return COMMODITY_TYPES.some(t => t === current) ? current : stored
+}
+
 /**
  * Converts the flat InquiryRow[] from GET /inquiries/inquiries into Inquiry[]
  * by grouping rows on inq_id (one row per container in the backend join).
@@ -117,7 +124,7 @@ function mapInquiryRows(rows: InquiryRow[]): Inquiry[] {
       containerType: (BE_CONTAINER_TYPE[r.container_type ?? ''] ?? r.container_type ?? '20GP') as ContainerLine['containerType'],
       quantity: r.qty ?? 1,
       weight: r.commodity_weight ?? '',
-      commodityType: (BE_COM_TYPE[r.commodity_type ?? ''] ?? r.commodity_type ?? 'Miscellaneous manufactured articles - furniture, toys') as ContainerLine['commodityType'],
+      commodityType: (BE_COM_TYPE[r.commodity_type ?? ''] ?? currentCommodityType(r.commodity_type ?? 'Miscellaneous manufactured articles - furniture, toys')) as ContainerLine['commodityType'],
       commodityName: r.commodity_name ?? '',
       destination: r.destination,
       isFcl: r.is_fully_loaded,
