@@ -33,12 +33,13 @@ afterEach(() => {
 
 describe('generateQuotationPdfBlob', () => {
   it('captures the quotation in a document of its own and pages the capture as A4', async () => {
-    const seen = { text: '', ownDocument: false, printButton: true, appStyle: '' }
+    const seen = { text: '', ownDocument: false, printButton: true, appStyle: '', srcdoc: '' }
     vi.mocked(html2canvas).mockImplementation(async el => {
       seen.text = el.textContent!
       seen.ownDocument = el.ownerDocument !== document
       seen.printButton = el.querySelector('.print-btn') != null
       seen.appStyle = document.head.textContent!
+      seen.srcdoc = document.querySelector('iframe')!.srcdoc
       return canvas
     })
 
@@ -47,6 +48,8 @@ describe('generateQuotationPdfBlob', () => {
     const standalone = new DOMParser().parseFromString(buildQuotationHtml(...args), 'text/html')
     expect(seen.text).toBe(standalone.querySelector('.page')!.textContent)
     expect(seen).toMatchObject({ ownDocument: true, printButton: false })
+    // Customer data is not escaped in the template, so nothing in it may run
+    expect(seen.srcdoc).toContain("script-src 'none'")
     // The template's CSS stays out of the app: only the rule html2canvas needs to measure text
     expect(seen.appStyle).toBe('body > div > img { display: inline !important }')
     expect(html2canvas).toHaveBeenCalledWith(expect.anything(), { scale: 2, useCORS: true })
@@ -93,5 +96,15 @@ describe('generateQuotationPdfBlob', () => {
 
     worker.outputPdf.mockRejectedValueOnce(new Error('pdf failed'))
     await expect(generateQuotationPdfBlob(...args)).rejects.toThrow('pdf failed')
+  })
+
+  it('gives up on a frame that never loads', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document.body, 'append').mockImplementation(() => {})
+    const result = expect(generateQuotationPdfBlob(...args)).rejects.toThrow('did not load')
+    await vi.advanceTimersByTimeAsync(15_000)
+    await result
+    vi.useRealTimers()
+    expect(html2canvas).not.toHaveBeenCalled()
   })
 })

@@ -437,6 +437,7 @@ const PDF_SCALE = 2
 const PDF_PAGE_HEIGHT = Math.floor(PDF_PAGE_WIDTH * PDF_SCALE * 297 / 210) / PDF_SCALE
 // Space above and below the content of every page, as .page has in the template
 const PDF_PAGE_GAP = 24
+const PDF_FRAME_TIMEOUT_MS = 15_000
 
 /** Move every table row and block that would cross a page end to the top of the next page. */
 function addPageBreaks(doc: Document): void {
@@ -470,7 +471,8 @@ export async function generateQuotationPdfBlob(
   // The quotation gets a document of its own: its CSS would restyle the app, and the app's CSS the quotation
   const frame = document.createElement('iframe')
   frame.inert = true
-  frame.srcdoc = '<!DOCTYPE html>'
+  // The template does not escape customer data: no script may run from it, here or in html2canvas's copy of the frame
+  frame.srcdoc = `<!DOCTYPE html><meta http-equiv="Content-Security-Policy" content="script-src 'none'">`
   frame.style.cssText = `position: fixed; left: -9999px; top: 0; width: ${PDF_PAGE_WIDTH}px; border: 0`
   // html2canvas finds text baselines with an inline image it puts in the app's body; Preflight makes images block
   const inlineImages = document.createElement('style')
@@ -478,8 +480,9 @@ export async function generateQuotationPdfBlob(
 
   try {
     document.head.append(inlineImages)
-    await new Promise(resolve => {
+    await new Promise((resolve, reject) => {
       frame.onload = resolve
+      setTimeout(() => reject(new Error('The quotation page did not load')), PDF_FRAME_TIMEOUT_MS)
       document.body.append(frame)
     })
     const doc = frame.contentDocument!
