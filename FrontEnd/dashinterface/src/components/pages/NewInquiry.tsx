@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowLeft, Plus, Save, X } from 'lucide-react'
+import { ArrowLeft, Plus, Save } from 'lucide-react'
 import {
   SBUS, INQUIRY_PRIORITIES, COMMODITY_TYPES, CONTAINER_TYPES, CONTAINER_TYPE_LABELS,
   emptyContainerLine, linerDisplay,
@@ -45,7 +45,7 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, a
   const hasMatchingDestination = originCode !== '' && containers.some(
     container => container.destination.trim().toUpperCase() === originCode,
   )
-  const canSave = !!niCustomer.trim() && !hasMatchingDestination
+  const canSave = Boolean(niCustomer.trim() && originCode && containers.every(container => container.destination.trim()) && !hasMatchingDestination)
 
   const formatLinerLabel = (name: string) => {
     const l = linerList.find(x => x.name === name)
@@ -112,8 +112,8 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, a
       ...(matchedCli ? { cli_id: matchedCli.cli_id } : {}),
       ...(matchedCp  ? { cpid:   matchedCp.cp_id   } : {}),
       request: autoRequest,
-      origin: niOrigin.trim() || undefined,
-      destination: firstContainer?.destination.trim() || undefined,
+      origin: originCode,
+      destination: firstContainer.destination.trim(),
       delivery_type: niDelivery,
       sbu: niSbu,
       employee_id: activeEmployee.id,

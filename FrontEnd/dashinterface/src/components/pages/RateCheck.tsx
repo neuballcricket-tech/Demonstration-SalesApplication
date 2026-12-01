@@ -743,7 +743,7 @@ export default function RateCheck({
   const fakFieldsReady = mrTab !== 'fak' || !!(mrValidFrom && mrValidTo && linerMatch(mrLiner))
   const specialFieldsReady = mrTab !== 'special' || !!(mrValidFrom && mrValidTo && linerMatch(mrLiner))
   const selectedTradeLane = tradeLaneList.find(lane => String(lane.trln_id) === mrTradeLaneId)
-  const canAddEntry = isProcurement && !!(selectedTradeLane && mrLiner.trim() && mrContainers.some(c => c.rate.trim()) && vesselFieldsReady && fakFieldsReady && specialFieldsReady)
+  const canAddEntry = isProcurement && !!(selectedTradeLane && mrOrigin.trim() && mrDestination.trim() && mrLiner.trim() && mrContainers.some(c => c.rate.trim()) && vesselFieldsReady && fakFieldsReady && specialFieldsReady)
   const hasManualEntries = manualEntries.length > 0
   const hasDbSelections = selectedIds.size > 0
   const hasAggregateSelections = selectedAggregateRateIds.size > 0

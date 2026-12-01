@@ -537,9 +537,24 @@ export default function Workspace({
       }
 
       // Attach saved rate request data for quotation-prep and quotation-sent work items
-      const rateRequest = (inq.workflow_stage === 'quotation-prep' || inq.workflow_stage === 'quotation-sent') && inq.inq_id
+      const completedRateRequest = (inq.workflow_stage === 'quotation-prep' || inq.workflow_stage === 'quotation-sent') && inq.inq_id
         ? completedRateRequests.find(rr => rr.inq_id === inq.inq_id)
         : undefined
+      let rateRequest = completedRateRequest
+      if (completedRateRequest) {
+        const normalizeType = (type?: string | null) => type?.replace(/\s+/g, '').toUpperCase() ?? ''
+        const inquiryTypes = new Set(
+          (inq.containers?.length ? inq.containers.map(line => line.containerType) : [inq.container_type])
+            .map(normalizeType).filter(Boolean),
+        )
+        const options = new Map<number, CompletedRateRequest['options'][number]>()
+        for (const option of completedRateRequest.options) {
+          if (inquiryTypes.has(normalizeType(option.rate?.container_type)) && !options.has(option.option_id)) {
+            options.set(option.option_id, option)
+          }
+        }
+        rateRequest = { ...completedRateRequest, options: [...options.values()] }
+      }
 
       // Only show quotation-prep items that have a completed rate request
       // (the backend's completed-for-quoting endpoint already filters by emp_id)

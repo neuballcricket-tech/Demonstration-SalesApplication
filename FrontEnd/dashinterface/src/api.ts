@@ -120,8 +120,56 @@ async function postFile<T>(path: string, file: File): Promise<T> {
 // Authentication
 // ---------------------------------------------------------------------------
 
-export function apiSwitchUser(empId: number): Promise<Employee> {
-  return post<Employee>(`/auth/switch-user/${empId}`, {})
+let sessionBearerToken: string | undefined
+
+export async function apiSwitchUser(empId: number): Promise<Employee> {
+  sessionBearerToken = undefined
+  const employee = await post<Employee & { access_token?: string; token?: string }>(`/auth/switch-user/${empId}`, {})
+  sessionBearerToken = employee.access_token ?? employee.token
+  return employee
+}
+
+export interface PortNew {
+  unlocode: string
+  name: string
+  country: string
+}
+
+export interface ValidatedPort {
+  port_code: string
+  port_name: string
+  country: string
+  country_code: string
+}
+
+export type PortValidationResult =
+  | { status: 'valid'; port: ValidatedPort }
+  | { status: 'ambiguous'; candidates: ValidatedPort[] }
+  | { status: 'not_found' }
+
+async function requestPort<T>(path: string, data?: PortNew): Promise<T> {
+  const headers = new Headers()
+  if (sessionBearerToken) headers.set('Authorization', `Bearer ${sessionBearerToken}`)
+  if (data) headers.set('Content-Type', 'application/json')
+  const method = data ? 'POST' : 'GET'
+  const response = await fetch(`${BASE}${path}`, {
+    method,
+    headers,
+    body: data ? JSON.stringify(data) : undefined,
+    signal: AbortSignal.timeout(15_000),
+  })
+  if (response.status === 503) throw new Error('The port service is unavailable. Please retry.')
+  if (!response.ok) await throwApiError(method, path, response)
+  return response.json()
+}
+
+export function apiValidatePort(input: string): Promise<PortValidationResult> {
+  const query = new URLSearchParams({ q: input.trim() })
+  return requestPort(`/liners/ports/validate?${query}`)
+}
+
+export function apiCreatePort(port: PortNew): Promise<PortNew> {
+  return requestPort('/liners/ports', port)
 }
 
 // ---------------------------------------------------------------------------
@@ -979,34 +1027,42 @@ export function apiCreateTariffRate(payload: Record<string, unknown>): Promise<R
   return post<Record<string, unknown>>('/rates/tariff-rates', payload)
 }
 
-export interface BulkTariffPreviewRow {
+export type TariffSheetType = 'standardized' | 'one_lanka' | 'pil' | 'laec'
+
+export interface BulkTariffRow {
+  liner: string
+  trade_lane: string
   origin: string
   destination: string
-  liner: string
   container_type: string
   rate: number
   currency: string
   valid_from: string
   valid_to: string
-  free_time: string
-  max_weight: string
-  note: string
+  max_weight: number
+  free_time?: string | null
+  iwe?: string | null
+  transit?: string | null
+  note?: string | null
+  special_remark?: string | null
 }
-export interface BulkTariffPreviewResult {
-  rows: BulkTariffPreviewRow[]
-  skipped: string[]
-  unknown_count: number
+
+export interface BulkTariffUploadResult {
+  inserted_count: number
+  tar_ids: number[]
+  failed_count: number
+  failed_rows: { row: number; errors: { msg: string; loc?: (string | number)[] }[] }[]
 }
-export function apiPreviewBulkTariffRates(file: File): Promise<BulkTariffPreviewResult> {
-  return postFile<BulkTariffPreviewResult>('/rates/tariff-rates/preview', file)
+
+export function apiUploadBulkTariffRates(file: File, sheetType: TariffSheetType) {
+  const query = new URLSearchParams({ sheet_type: sheetType })
+  return postFile<BulkTariffUploadResult | BulkTariffRow[] | { rows: BulkTariffRow[] }>(
+    `/rates/tariff-rates/bulk-upload?${query}`, file,
+  )
 }
-export function apiBulkCreateTariffRates(data: {
-  lin_id: number
-  month: number
-  year: number
-  rows: BulkTariffPreviewRow[]
-}): Promise<{ created: number }> {
-  return post<{ created: number }>('/rates/tariff-rates/bulk', data)
+
+export function apiIngestTariffRates(rows: BulkTariffRow[]): Promise<BulkTariffUploadResult> {
+  return post<BulkTariffUploadResult>('/rates/tariff-rates/ingest', rows)
 }
 
 export function apiCreateContractedRate(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
