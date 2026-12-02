@@ -1,6 +1,6 @@
 # Workspace Step Forms
 
-Extra rules for `InlineStepForms.tsx` (forms in the right-hand panel) and `ModalStepForms.tsx` (forms in a dialog). Everything in `../GENERAL_STYLE_GUIDE.md` applies here too.
+Extra rules for `InlineStepForms.tsx` and `steps/` (forms in the right-hand panel) and `ModalStepForms.tsx` (forms in a dialog). Everything in `../GENERAL_STYLE_GUIDE.md` applies here too.
 
 ## Structure of an inline step
 
@@ -30,7 +30,7 @@ Extra rules for `InlineStepForms.tsx` (forms in the right-hand panel) and `Modal
 - The actions are right-aligned at the end, the primary one last.
 - Inline steps do not pass `isPending`: `handleModalSubmit` ignores a second press while a submit runs.
 
-## Shared pieces (in `InlineStepForms.tsx`)
+## Shared pieces (in `shared/components.tsx`)
 
 | Piece | Use for |
 |---|---|

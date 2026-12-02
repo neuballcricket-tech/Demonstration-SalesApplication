@@ -24,11 +24,6 @@
       "count": 1
     }
   },
-  "src/components/pages/workspaceSteps/InlineStepForms.tsx": {
-    "react-hooks/purity": {
-      "count": 1
-    }
-  },
   "src/components/shared/CustomerEditModal.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1

@@ -14,7 +14,8 @@ import { openMailto, generateQuotationPdf, openOutlookWithQuotation } from './ut
 import { Badge, Button, Field, Input, Modal, Textarea } from '../../ui'
 import { labelClass } from '../../ui/controlStyles'
 import { cn } from '../../../lib/cn'
-import { ConfirmCheck, ContextCard, DraftPanel, SELECTED_DANGER, SELECTED_SUCCESS, SendMethodToggle } from './InlineStepForms'
+import { ConfirmCheck, ContextCard, DraftPanel, SendMethodToggle } from './shared/components'
+import { SELECTED_DANGER, SELECTED_SUCCESS } from './shared/styles'
 
 // ---------------------------------------------------------------------------
 // Props
