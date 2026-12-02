@@ -442,9 +442,17 @@ describe('App booking queues and saves', () => {
     expect(reviewed).toMatchObject({ id: 'BKG-2', status: 'RA Assigned', shipping_line: 'MSC' })
     expect(fromOrder).toMatchObject({
       id: 'BKG-3', booking_id: 3, inq_id: 41, customer_name: 'Beta', origin: 'LKCMB', destination: 'NLRTM', quantity: 2,
-      container_type: '40HC', status: 'Release Order Received', release_order_attached: true, ro_id: 9,
+      container_type: "40'HC", status: 'Release Order Received', release_order_attached: true, ro_id: 9,
     })
     expect(fromOrder.release_order_fields).toMatchObject({ reference_nbr: 'LR-3', cargo_weight: '8' })
+  })
+
+  it('names a booking known only from its release order from the client list when the order has no client name', async () => {
+    body['GET /booking-requests/release-orders'] = [{ ro_id: 9, booking_id: 3, inq_id: 41, cli_id: 4, client_name: null, qty: 1, container_type: '20GP' }]
+    body['GET /clients/clients'] = [{ cli_id: 4, name: 'Beta Traders', vat_no: null, credit_limit: null, kyc_completed: true, city: null }]
+    renderApp()
+    const [, , fromOrder] = await shownBookings(3)
+    expect(fromOrder).toMatchObject({ id: 'BKG-3', customer_name: 'Beta Traders', container_type: "20'GP" })
   })
 
   it('maps the new backend workflow stages; an unknown stage is left unset instead of becoming rate-check', async () => {

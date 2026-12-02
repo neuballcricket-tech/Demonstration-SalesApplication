@@ -206,6 +206,10 @@ const BE_DELIVERY_TYPE: Record<string, Booking['delivery_type']> = {
   PORT_TO_PORT: 'port-to-port',
 }
 
+// The booking form and the INTTRA size codes use 20'GP; the backend sends 20GP
+const normaliseContainer = (type: string | null | undefined): string =>
+  (type ?? '').replace(/^(\d{2})([A-Z]{2})$/, "$1'$2")
+
 /**
  * Maps a single GET /booking-requests record to the frontend Booking shape.
  * Client and liner lists are passed in so names can be resolved without
@@ -228,8 +232,7 @@ function mapBackendBooking(
     shipping_line:        liner?.name ?? (r.lin_id != null ? `Liner #${r.lin_id}` : ''),
     vessel_name:          r.vessel ?? '',
     voyage_number:        r.voyage ?? '',
-    // The booking form and the INTTRA size codes use 20'GP; the backend sends 20GP
-    container_type:       (r.container_type ?? '').replace(/^(\d{2})([A-Z]{2})$/, "$1'$2"),
+    container_type:       normaliseContainer(r.container_type),
     quantity:             r.qty ?? 1,
     status:               feStatus,
     is_urgent:            false,
@@ -334,13 +337,13 @@ async function fetchWorkspaceBookings(clients: ClientRecord[], liners: LinerReco
         inq_id: order.inq_id,
         cli_id: order.cli_id,
         quote_id: '',
-        customer_name: order.client_name ?? `Client #${order.cli_id}`,
+        customer_name: order.client_name ?? clients.find(c => c.cli_id === order.cli_id)?.name ?? `Client #${order.cli_id}`,
         origin: order.origin ?? '',
         destination: order.destination ?? '',
         shipping_line: '',
         vessel_name: '',
         voyage_number: '',
-        container_type: order.container_type ?? '',
+        container_type: normaliseContainer(order.container_type),
         quantity: order.qty ?? 1,
         status: 'Release Order Received',
         booked_by: order.emp_id ?? 0,
