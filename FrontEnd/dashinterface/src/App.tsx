@@ -477,8 +477,9 @@ export default function App() {
     setUnsentQuotations([])
     setSentQuotations([])
     setAcceptedQuotations([])
-    // The next user must not get this user's open rate check either
+    // The next user must not get this user's open rate check either, nor one rebuilt from this user's inquiries
     setRateCheckContext(null)
+    setInquiries([])
   }
 
   const location = useLocation()
@@ -1283,9 +1284,10 @@ export default function App() {
   // the inquiry still waits for that rate check; otherwise /rate-check shows that none is open. A rate check left any
   // other way (browser Back, a menu link) is dropped, so Forward checks the stage again.
   // Relies on useTransitions={false} in main.tsx: setRateCheckContext and navigate in one handler commit together.
+  // Never while signed out: the inquiries are still the last user's.
   if (currentPage !== 'rate-check') {
     if (rateCheckContext) setRateCheckContext(null)
-  } else if (rateCheckContext?.inquiry.id !== searchParams.get('inq')) {
+  } else if (loggedInEmployeeId && rateCheckContext?.inquiry.id !== searchParams.get('inq')) {
     const inquiry = inquiries.find(i => i.id === searchParams.get('inq'))
     const variant: RateCheckContext['variant'] = searchParams.get('variant') === 'procurement' ? 'procurement' : 'cs-sales'
     const reopened = inquiry && inquiry.workflow_stage === RATE_CHECK_STAGE[variant]

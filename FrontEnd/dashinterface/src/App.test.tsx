@@ -847,6 +847,28 @@ describe('App routes', () => {
     expect(await screen.findByText('No rate check is open')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Proceed' })).not.toBeInTheDocument()
   })
+
+  it("never rebuilds a rate check from the last user's inquiries, while signed out or before the next user's arrive", async () => {
+    let stage = 'rate_check_in_progress'
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const body = new URL(url, 'http://localhost').pathname.endsWith('/inquiries/inquiries') ? [row(1, stage)] : []
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const user = userEvent.setup({ delay: null })
+    renderApp('/workspace')
+    await user.click(await screen.findByRole('button', { name: 'Check rates' }))
+    await screen.findByRole('button', { name: 'Proceed' })
+
+    await user.click(within(screen.getByRole('navigation', { name: 'Main menu' })).getByRole('button', { name: 'Sign Out' }))
+    stage = 'quotation_prep' // what the next user's fresh list says
+    await user.click(await screen.findByRole('button', { name: /^cs-test/ }))
+    await user.type(screen.getByLabelText('Password'), 'cs/sal-15g')
+    await user.click(screen.getByRole('button', { name: 'Sign In' }))
+    expect(address()).toHaveTextContent('/rate-check?inq=1&variant=cs-sales')
+    expect(await screen.findByText('No rate check is open')).toBeInTheDocument()
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([u]) => String(u).endsWith('/inquiries/inquiries')).length).toBeGreaterThan(1))
+    expect(screen.queryByRole('button', { name: 'Proceed' })).not.toBeInTheDocument()
+  })
 })
 
 describe('App customer updates', () => {
