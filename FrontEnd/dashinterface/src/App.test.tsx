@@ -44,7 +44,7 @@ vi.mock('./components/pages/Workspace', async () => {
     acceptedQuotations: unknown[]
     addressStep?: string
     onStepChange?: (step: string | null) => void
-    onFlash: (msg: string, action?: { label: string; onClick: () => void }) => void
+    onFlash: (msg: string, action?: { label: string; onClick: () => void }, isError?: boolean) => void
     onStartRateCheck: (inquiry: object, container: undefined, variant: string) => void
     onCreateBooking: (payload: object) => Promise<string>
     onAttachReleaseOrder: (bookingId: string, fields: object) => Promise<void>
@@ -78,6 +78,7 @@ vi.mock('./components/pages/Workspace', async () => {
           <button onClick={() => onStartRateCheck({ id: '2' }, undefined, 'cs-sales')}>Check rates of inquiry 2</button>
           <button onClick={() => onFlash('Note saved')}>Flash info</button>
           <button onClick={() => onFlash('Could not save the note')}>Flash error</button>
+          <button onClick={() => onFlash('Booking has not been saved', undefined, true)}>Flash flagged error</button>
           <button onClick={() => report(onCreateBooking({ ...bookingPayload, lin_id: 2 }))}>Create booking</button>
           <button onClick={() => report(onCreateBooking(bookingPayload))}>Create booking without carrier</button>
           <button onClick={() => report(onAttachReleaseOrder(bookings[0]?.id ?? '', { reference_nbr: 'REF-1', cargo_weight: '12.5' }))}>Attach release order</button>
@@ -329,6 +330,14 @@ describe('App toast timing', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Note saved')
     act(() => { vi.advanceTimersByTime(1600) })
     expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  })
+
+  it('shows a message flagged as an error as one, whatever its wording', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    renderApp()
+    await user.click(await screen.findByRole('button', { name: 'Flash flagged error' }))
+    act(() => { vi.advanceTimersByTime(10000) })
+    expect(screen.getByRole('alert')).toHaveTextContent('Booking has not been saved')
   })
 
   it('keeps an error toast until it is dismissed', async () => {

@@ -168,7 +168,8 @@ describe('Workspace', () => {
     await user.click(screen.getByRole('button', { name: /^TEST-AUDIT-FIX Booking/ }))
     await user.click(await screen.findByRole('button', { name: 'Yes, booked' }))
     await user.click(screen.getByRole('button', { name: 'Confirm Liner Booking' }))
-    await waitFor(() => expect(onFlash).toHaveBeenCalledWith('Booking has not been saved'))
+    // Flagged as an error, so App shows it in red until dismissed rather than as a passing info message
+    await waitFor(() => expect(onFlash).toHaveBeenCalledWith('Booking has not been saved', undefined, true))
     expect(onConfirmBooking).toHaveBeenCalledWith('BKG-5', 'V1', 'RA1')
     expect(screen.getByRole('button', { name: 'Confirm Liner Booking' })).toBeEnabled()
   })

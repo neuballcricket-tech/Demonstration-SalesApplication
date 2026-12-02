@@ -637,9 +637,10 @@ export default function App() {
       .catch(e => flash(`Failed to delete inquiry: ${(e as Error).message}`))
   }
 
-  // Errors stay until dismissed; other toasts close after 3.5s (8s with an action) unless a newer one replaced them
-  const flash = (msg: string, action?: { label: string; onClick: () => void }) => {
-    const isError = /error|failed|could not|cannot|unavailable|violation|duplicate|denied/i.test(msg)
+  // Errors stay until dismissed; other toasts close after 3.5s (8s with an action) unless a newer one replaced them.
+  // A caller that knows the message is an error says so; otherwise its wording decides.
+  const flash = (msg: string, action?: { label: string; onClick: () => void }, error?: boolean) => {
+    const isError = error ?? /error|failed|could not|cannot|unavailable|violation|duplicate|denied/i.test(msg)
     const id = ++toastIdRef.current
     setToast({ message: msg, action, isError })
     if (!isError) {

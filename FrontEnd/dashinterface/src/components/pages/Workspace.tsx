@@ -73,7 +73,8 @@ interface WorkspaceProps {
   onUpdateCustomerKyc: (customerName: string, kycStatus: KycStatus) => void
   onAutoAdvanceForCustomer: (customerName: string, targetStage: WorkflowStage) => void
   onLogActivity: (entry: Omit<ActivityEntry, 'id' | 'timestamp'>) => void
-  onFlash: (msg: string, action?: { label: string; onClick: () => void }) => void
+  /** isError shows the message as an error (red, stays until dismissed) */
+  onFlash: (msg: string, action?: { label: string; onClick: () => void }, isError?: boolean) => void
   onStartRateCheck: (inquiry: Inquiry, container?: ContainerLine, variant?: 'procurement' | 'cs-sales') => void
   kycPendingClients: KycPendingClient[]
   onSetKycPendingClients: React.Dispatch<React.SetStateAction<KycPendingClient[]>>
@@ -556,7 +557,7 @@ export default function Workspace({
     try {
       await runModalSubmit(item)
     } catch (err) {
-      onFlash(err instanceof Error ? err.message : 'Could not save workspace action')
+      onFlash(err instanceof Error ? err.message : 'Could not save workspace action', undefined, true)
     } finally {
       modalSubmitInFlight.current = false
       setModalSubmitting(false)
