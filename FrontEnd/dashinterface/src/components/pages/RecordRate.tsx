@@ -344,7 +344,7 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
       : rrNacContainers.some(c => c.rate !== '')
 
   // Options for the shared controls
-  const linerOptions: Option[] = linerList.map(l => ({ value: String(l.lin_id), label: `${linerDisplay(l)}${l.is_on_inttra ? ' (INTTRA)' : ''}${l.has_portal ? ' (Portal)' : ''}` }))
+  const linerOptions: Option[] = linerList.map(l => ({ value: String(l.lin_id), label: `${linerDisplay(l)}${l.is_on_intra ? ' (INTTRA)' : ''}${l.has_portal ? ' (Portal)' : ''}` }))
   const bulkLinerOptions = linerOptions.filter((_, i) => ['ONE', 'PIL', 'LAEC', 'Standardized'].includes(linerList[i].name))
   // A lane without an id cannot be saved, so it is not offered
   const tradeLaneOptions: Option[] = tradeLaneList.filter(t => t.trln_id != null).map(t => ({ value: String(t.trln_id), label: t.trln_name }))

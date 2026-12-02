@@ -126,23 +126,20 @@ export function apiGetUnsentQuotations(): Promise<UnsentQuotation[]> {
 
 /** Flat row from GET /quotations/sent - one row per quotation+option combination. */
 export interface SentQuotationRow {
+  // -- quotation (q.*) --
   quote_id: number
   inq_id: number
-  emp_id: number
+  emp_id: number | null
   status: string
   quote_date: string
   is_follow_up: boolean
   acceptance_deadline: string | null
-  sent_via: string
+  sent_via: string | null
   accepted_option: number | null
   body_json: Record<string, unknown> | null
   body_html: string | null
   s3_url: string | null
-  client_name: string
-  origin: string
-  destination: string
-  qty: number
-  container_type: string
+  // -- quotation_option (LEFT JOIN, all nullable) --
   option_id: number | null
   rate_id: number | null
   vessel: string | null
@@ -154,6 +151,20 @@ export interface SentQuotationRow {
   final_amt: number | null
   option_currency: string | null
   option_inq_id: number | null
+  // -- rate_request_option (LEFT JOIN, all nullable) --
+  rate_type: string | null
+  schedule_id: number | null
+  // -- ocean_schedule (LEFT JOIN, all nullable) --
+  vessel_name: string | null
+  voyage_number: string | null
+  vessel_etd: string | null
+  lin_id: number | null
+  // -- client / inquiry / container (INNER JOIN) --
+  client_name: string
+  origin: string
+  destination: string
+  qty: number | null
+  container_type: string | null
 }
 
 /** Fetch all quotations in approval_pending status (sent, awaiting customer response). */

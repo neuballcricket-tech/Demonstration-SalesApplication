@@ -1,0 +1,114 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { OceanSchedule } from '../types'
+import { apiSwitchUser } from './auth'
+import { apiCreateAdhocRate, apiCreatePort, apiGetTradeLanes, apiUploadBulkTariffRates, apiValidatePort } from './rates'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+const stubFetch = (...responses: Response[]) => {
+  const fetchMock = vi.fn()
+  for (const r of responses) fetchMock.mockResolvedValueOnce(r)
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+const call = (fetchMock: ReturnType<typeof vi.fn>, i = 0) => {
+  const [url, init] = fetchMock.mock.calls[i] as [string, RequestInit]
+  return { url, init, headers: new Headers(init.headers) }
+}
+
+describe('apiGetTradeLanes', () => {
+  it('reads both trln_* and tr_ln_* rows, trims names and drops rows without an id or name', async () => {
+    const fetchMock = stubFetch(json([
+      { trln_id: 1, trln_name: ' Asia - Europe ' },
+      { tr_ln_id: 2, tr_ln_name: 'Asia - America' },
+      { tr_ln_id: 3, tr_ln_name: '   ' },
+      { tr_ln_name: 'No id' },
+      { trln_id: 0, trln_name: 'Zero id' },
+    ]))
+    expect(await apiGetTradeLanes()).toEqual([
+      { trln_id: 1, trln_name: 'Asia - Europe' },
+      { trln_id: 2, trln_name: 'Asia - America' },
+      { trln_id: 0, trln_name: 'Zero id' },
+    ])
+    expect(call(fetchMock).url).toMatch(/\/liners\/trade-lanes$/)
+  })
+})
+
+describe('port validate and create', () => {
+  it('sends the switch-user token as a bearer header, and a fresh switch drops the old one', async () => {
+    const fetchMock = stubFetch(
+      json({ emp_id: 6, access_token: 'tok-1' }),
+      json({ status: 'not_found' }),
+      json({ emp_id: 7 }),
+      json({ unlocode: 'LKCMB', name: 'Colombo', country: 'LK' }),
+    )
+    await apiSwitchUser(6)
+    expect(await apiValidatePort('  colombo ')).toEqual({ status: 'not_found' })
+    const validate = call(fetchMock, 1)
+    expect(validate.url).toMatch(/\/liners\/ports\/validate\?q=colombo$/)
+    expect(validate.init.method).toBe('GET')
+    expect(validate.headers.get('Authorization')).toBe('Bearer tok-1')
+    expect(validate.headers.get('Content-Type')).toBeNull()
+
+    await apiSwitchUser(7)
+    await apiCreatePort({ unlocode: 'LKCMB', name: 'Colombo', country: 'LK' })
+    const create = call(fetchMock, 3)
+    expect(create.url).toMatch(/\/liners\/ports$/)
+    expect(create.init.method).toBe('POST')
+    expect(create.headers.get('Authorization')).toBeNull()
+    expect(create.headers.get('Content-Type')).toBe('application/json')
+    expect(JSON.parse(create.init.body as string)).toEqual({ unlocode: 'LKCMB', name: 'Colombo', country: 'LK' })
+  })
+
+  it('reports an unavailable port service on 503 and the backend message otherwise', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    stubFetch(json({}, 503), json({ detail: { error: 'constraint_violation', constraint: 'port_unique' } }, 422))
+    await expect(apiValidatePort('x')).rejects.toThrow('The port service is unavailable. Please retry.')
+    await expect(apiCreatePort({ unlocode: 'LKCMB', name: 'Colombo', country: 'LK' }))
+      .rejects.toThrow('Duplicate entry - this record already exists')
+  })
+})
+
+describe('apiUploadBulkTariffRates', () => {
+  it('posts the file to bulk-upload with the sheet type', async () => {
+    const fetchMock = stubFetch(json({ inserted_count: 1, tar_ids: [9], failed_count: 0, failed_rows: [] }))
+    await apiUploadBulkTariffRates(new File(['x'], 'rates.xlsx'), 'one_lanka')
+    const { url, init } = call(fetchMock)
+    expect(url).toMatch(/\/rates\/tariff-rates\/bulk-upload\?sheet_type=one_lanka$/)
+    expect(init.body).toBeInstanceOf(FormData)
+  })
+})
+
+describe('apiCreateAdhocRate', () => {
+  const schedule = {
+    scac: 'MSCU', originUnloc: 'LKCMB', destinationUnloc: 'DEHAM', vesselName: 'MSC Anna', voyageNumber: null,
+    originDepartureDate: '2026-12-10', allowsRORO: false, legs: null, linId: 5,
+  } as unknown as OceanSchedule
+
+  it('sends the schedule without empty fields, plus the adhoc rate', async () => {
+    const fetchMock = stubFetch(json({ adhoc_id: 1, schedule_id: 2 }))
+    const rate = { rate: 1200, valid_from: '2026-12-01', valid_to: '2026-12-31', remark: 'spot' }
+    expect(await apiCreateAdhocRate(schedule, rate)).toEqual({ adhoc_id: 1, schedule_id: 2 })
+    const { url, init } = call(fetchMock)
+    expect(url).toMatch(/\/rates\/adhoc-rates$/)
+    expect(JSON.parse(init.body as string)).toEqual({
+      schedule: {
+        scac: 'MSCU', lin_id: 5, origin_unloc: 'LKCMB', destination_unloc: 'DEHAM',
+        vessel_name: 'MSC Anna', origin_departure_date: '2026-12-10', allows_roro: false,
+      },
+      adhoc_rate: rate,
+    })
+  })
+
+  it('keeps the required schedule keys even when they are empty', async () => {
+    const fetchMock = stubFetch(json({ adhoc_id: 1, schedule_id: 2 }))
+    await apiCreateAdhocRate({ ...schedule, scac: null, linId: null }, { rate: 1, valid_from: 'a', valid_to: 'b' })
+    const sent = JSON.parse(call(fetchMock).init.body as string).schedule
+    expect(sent).toHaveProperty('scac', null)
+    expect(sent).not.toHaveProperty('lin_id')
+  })
+})

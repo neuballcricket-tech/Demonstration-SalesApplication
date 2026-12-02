@@ -36,7 +36,7 @@ export interface LinerRecord {
   lin_id: number
   name: string
   scac?: string | null
-  is_on_inttra: boolean
+  is_on_intra: boolean
   has_portal: boolean
 }
 

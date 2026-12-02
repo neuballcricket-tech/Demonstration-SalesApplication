@@ -4,28 +4,83 @@ export const BASE = import.meta.env.VITE_API_BASE || '/api'
 // Helpers
 // ---------------------------------------------------------------------------
 
-export async function get<T>(path: string): Promise<T> {
-  const res = await fetch(`${BASE}${path}`)
-  if (!res.ok) throw new Error(`GET ${path} failed: ${res.status}`)
+/**
+ * Parse a backend error response into a user-friendly message.
+ *
+ * The backend sends three shapes:
+ *  1. Pydantic validation (422)  - { detail: [{ loc, msg, type }, …] }
+ *  2. DB constraint violation (422) - { detail: { error:"constraint_violation", constraint, message } }
+ *  3. Database unavailable (503)  - { detail: { error:"database_unavailable", message } }
+ */
+export function formatBackendError(status: number, body: unknown): string {
+  if (!body || typeof body !== 'object') return `Server error (${status})`
+  const detail = (body as Record<string, unknown>).detail
+
+  // Shape 1 - Pydantic validation: detail is an array of field errors
+  if (Array.isArray(detail) && detail.length > 0) {
+    const msgs = detail.map((e: Record<string, unknown>) => {
+      const loc = Array.isArray(e.loc) ? e.loc.slice(1).join('.') : '' // drop "body" prefix
+      return loc ? `${loc}: ${e.msg}` : String(e.msg)
+    })
+    return `Validation error - ${msgs.join('; ')}`
+  }
+
+  // Shape 2 & 3 - object with error key
+  if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
+    const d = detail as Record<string, unknown>
+    if (d.error === 'database_unavailable') {
+      return 'Database unavailable - please try again later'
+    }
+    if (d.error === 'constraint_violation') {
+      const constraint = String(d.constraint ?? '')
+      if (constraint.includes('unique')) return `Duplicate entry - this record already exists`
+      return `Constraint violation - ${d.message ?? constraint}`
+    }
+    // Unknown object shape - use message if available
+    if (typeof d.message === 'string') return d.message
+  }
+
+  // Fallback - detail is a plain string
+  if (typeof detail === 'string') return detail
+
+  return `Server error (${status})`
+}
+
+/** Shared error handler for all HTTP helpers. */
+export async function throwApiError(method: string, path: string, res: Response): Promise<never> {
+  const body = await res.json().catch(() => null)
+  console.error(`${method} ${path} failed ${res.status}:`, body)
+  throw new Error(formatBackendError(res.status, body))
+}
+
+/**
+ * Bearer token returned by POST /auth/switch-user, kept in memory only (never in storage).
+ * Sent on the port validate/create calls, which require it.
+ */
+let sessionBearerToken: string | undefined
+
+export function setSessionBearerToken(token: string | undefined): void {
+  sessionBearerToken = token
+}
+
+export function getSessionBearerToken(): string | undefined {
+  return sessionBearerToken
+}
+
+export async function get<T>(path: string, timeoutMs = 15_000): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, { signal: AbortSignal.timeout(timeoutMs) })
+  if (!res.ok) await throwApiError('GET', path, res)
   return res.json()
 }
 
-export async function post<T>(path: string, body: unknown): Promise<T> {
+export async function post<T>(path: string, body: unknown, timeoutMs = 15_000): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
   })
-  if (!res.ok) {
-    const detail = await res.json().catch(() => null)
-    console.error(`POST ${path} failed ${res.status}:`, detail)
-    // Surface FastAPI validation detail in the error message
-    let msg = `POST ${path} failed: ${res.status}`
-    if (detail) {
-      msg += ' - ' + JSON.stringify(detail)
-    }
-    throw new Error(msg)
-  }
+  if (!res.ok) await throwApiError('POST', path, res)
   return res.json()
 }
 
@@ -34,14 +89,15 @@ export async function patch<T>(path: string, body?: unknown): Promise<T> {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(15_000),
   })
-  if (!res.ok) throw new Error(`PATCH ${path} failed: ${res.status}`)
+  if (!res.ok) await throwApiError('PATCH', path, res)
   return res.json()
 }
 
 export async function del<T>(path: string): Promise<T> {
   const res = await fetch(`${BASE}${path}`, { method: 'DELETE' })
-  if (!res.ok) throw new Error(`DELETE ${path} failed: ${res.status}`)
+  if (!res.ok) await throwApiError('DELETE', path, res)
   return res.json()
 }
 
@@ -53,10 +109,7 @@ export async function postFile<T>(path: string, file: File): Promise<T> {
     // No Content-Type header - the browser sets it with the multipart boundary
     body: form,
   })
-  if (!res.ok) {
-    const detail = await res.json().catch(() => null)
-    throw new Error(`POST ${path} failed: ${res.status}${detail ? ' - ' + JSON.stringify(detail) : ''}`)
-  }
+  if (!res.ok) await throwApiError('POST', path, res)
   return res.json()
 }
 

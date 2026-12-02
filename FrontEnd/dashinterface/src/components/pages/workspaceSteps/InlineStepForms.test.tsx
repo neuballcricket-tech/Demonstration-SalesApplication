@@ -135,7 +135,7 @@ describe('InlineStepForms record-cutoff', () => {
     setCutoffBlDate: () => {},
     cutoffVgmDate: '', setCutoffVgmDate: () => {},
     cutoffFilingDate: '', setCutoffFilingDate: () => {},
-    linerList: [{ lin_id: 1, name: 'Maersk', scac: 'MAEU', is_on_inttra: true, has_portal: false }],
+    linerList: [{ lin_id: 1, name: 'Maersk', scac: 'MAEU', is_on_intra: true, has_portal: false }],
     ...over,
   })
 
@@ -914,7 +914,7 @@ describe('InlineStepForms booking-request', () => {
     bkBlType: '', setBkBlType: () => {}, bkBookingType: '', setBkBookingType: () => {}, bkReeferTemp: '', setBkReeferTemp: () => {},
     bkDeliveryAgent: '', setBkDeliveryAgent: () => {}, bkSpecificRouting: '', setBkSpecificRouting: () => {},
     bkRaNumber: '', setBkRaNumber: () => {},
-    linerList: [{ lin_id: 1, name: 'Maersk', scac: 'MAEU', is_on_inttra: true, has_portal: false }],
+    linerList: [{ lin_id: 1, name: 'Maersk', scac: 'MAEU', is_on_intra: true, has_portal: false }],
     ...over,
   })
   const filled: Partial<InlineStepFormsProps> = {

@@ -29,7 +29,7 @@ beforeEach(() => {
 describe('RecordRate trade lanes', () => {
   it('does not offer lanes without an id, and the save still asks for a trade lane', async () => {
     api.apiGetTradeLanes.mockResolvedValue([{ tr_ln_id: 1, tr_ln_name: 'Asia - Europe' }, { tr_ln_id: 2, tr_ln_name: 'Asia - America' }])
-    api.apiGetLiners.mockResolvedValue([{ lin_id: 1, name: 'MSC', is_on_inttra: false, has_portal: false }])
+    api.apiGetLiners.mockResolvedValue([{ lin_id: 1, name: 'MSC', is_on_intra: false, has_portal: false }])
     const { user, onFlash } = await renderRecordRate()
     await user.click(screen.getByRole('button', { name: /Trade Lane$/ }))
     expect(screen.queryByRole('option')).not.toBeInTheDocument()

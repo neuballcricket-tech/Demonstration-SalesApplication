@@ -63,9 +63,9 @@ beforeEach(() => {
   api.apiUpdateRate.mockResolvedValue({ success: true })
   // The backend repeats liner names; each value must be listed once
   api.apiGetLiners.mockResolvedValue([
-    { lin_id: 2, name: 'MSC', scac: 'MSCU', is_on_inttra: true, has_portal: false },
-    { lin_id: 7, name: 'MSC', scac: 'MSCU', is_on_inttra: true, has_portal: false },
-    { lin_id: 4, name: 'Hapag-Lloyd', scac: null, is_on_inttra: true, has_portal: false },
+    { lin_id: 2, name: 'MSC', scac: 'MSCU', is_on_intra: true, has_portal: false },
+    { lin_id: 7, name: 'MSC', scac: 'MSCU', is_on_intra: true, has_portal: false },
+    { lin_id: 4, name: 'Hapag-Lloyd', scac: null, is_on_intra: true, has_portal: false },
   ])
   api.apiGetTradeLanes.mockResolvedValue([{ trln_id: 1, trln_name: 'Asia - North Europe' }, { trln_id: 2, trln_name: 'Asia - Mediterranean' }])
 })

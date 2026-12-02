@@ -338,9 +338,9 @@ const manualInquiry = { ...inquiry, preferred_liners: ['Maersk', 'MSC'], com_ids
 
 async function openManualEntry(inq: Inquiry = manualInquiry) {
   api.apiGetLiners.mockResolvedValue([
-    { lin_id: 3, name: 'Maersk', scac: 'MAEU', is_on_inttra: true, has_portal: false },
-    { lin_id: 5, name: 'MSC', scac: 'MSCU', is_on_inttra: true, has_portal: false },
-    { lin_id: 9, name: 'CMA CGM', scac: null, is_on_inttra: false, has_portal: false },
+    { lin_id: 3, name: 'Maersk', scac: 'MAEU', is_on_intra: true, has_portal: false },
+    { lin_id: 5, name: 'MSC', scac: 'MSCU', is_on_intra: true, has_portal: false },
+    { lin_id: 9, name: 'CMA CGM', scac: null, is_on_intra: false, has_portal: false },
   ])
   api.apiGetTradeLanes.mockResolvedValue([{ trln_id: 1, trln_name: 'Asia - North Europe' }, { trln_id: 2, trln_name: 'Asia - Mediterranean' }])
   api.apiGetEmployeesDb.mockResolvedValue([{ emp_id: 1, name: 'Alice Sales', desig: null, dept: 'sales' }])

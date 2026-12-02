@@ -55,8 +55,8 @@ const count = () => screen.getByText(/^\d+ schedules?$|^\d+ of \d+ \(filtered\)$
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset()
   api.apiGetLiners.mockResolvedValue([
-    { lin_id: 1, name: 'CMA CGM', scac: 'CMDU', is_on_inttra: true, has_portal: false },
-    { lin_id: 2, name: 'MSC', scac: 'MSCU', is_on_inttra: true, has_portal: false },
+    { lin_id: 1, name: 'CMA CGM', scac: 'CMDU', is_on_intra: true, has_portal: false },
+    { lin_id: 2, name: 'MSC', scac: 'MSCU', is_on_intra: true, has_portal: false },
   ])
   api.apiGetEnrichedScheduleRates.mockResolvedValue(ENRICHED)
   api.apiSearchSchedulesBulk.mockResolvedValue(SCHEDULES)

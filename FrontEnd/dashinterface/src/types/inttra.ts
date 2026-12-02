@@ -96,3 +96,21 @@ export function toInttraCard(offer: InttraSpotRate): InttraSpotRateCard {
     validToDate: offer.validToDate,
   }
 }
+
+// ---- INTTRA booking validation (POST /booking-requests/{inq_id}/inttra-booking/validate) ----
+
+/** One issue found by the INTTRA booking validator (backend validation.py or local rules). */
+export interface ValidationIssue {
+  severity: 'error' | 'warning'
+  code: string
+  field: string
+  message: string
+  source: string // "INTTRA_GUIDE" | "LOCAL" | "PYDANTIC"
+}
+
+/** Backend validate endpoint response shape. */
+export interface BackendValidationResult {
+  can_submit: boolean
+  errors: ValidationIssue[]
+  warnings: ValidationIssue[]
+}

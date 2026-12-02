@@ -1,5 +1,5 @@
-import type { RateRecord, UnifiedRate, PortRecord, ServiceScope, RateSourceType, LinerRecord, TradeLaneRecord } from '../types'
-import { get, post, patch, postFile } from './client'
+import type { RateRecord, UnifiedRate, PortRecord, ServiceScope, RateSourceType, LinerRecord, TradeLaneRecord, OceanSchedule } from '../types'
+import { BASE, get, post, patch, del, postFile, throwApiError, getSessionBearerToken } from './client'
 
 // ---------------------------------------------------------------------------
 // Rate Search (AMS)
@@ -30,7 +30,7 @@ export function apiSearchRates(params: {
 //    table is named vessel_by_vessel_rate but both concepts are the same.
 //  • Backend returns FK integers (lin_id, tr_ln_id, cli_id, emp_id_sales)
 //    not joined names. liner_name and trade_lane are resolved from the
-//    /liners and /trade-lanes lookups fetched in the same call.
+//    /liners and /liners/trade-lanes lookups fetched in the same call.
 //    client_name (NAC), employee_name, commodity_name/type (Special) remain
 //    null - would require extra joins or lookup calls.
 //  • DB field 'iwe'           → frontend field 'service_scope'
@@ -85,7 +85,7 @@ function buildUnified(
 export async function apiFetchAllRates(): Promise<UnifiedRate[]> {
   const [liners, lanes, tariffs, nacs, contracted, vessels, faks, specials] = await Promise.all([
     get<LinerRecord[]>('/liners').catch((): LinerRecord[] => []),
-    get<TradeLaneRecord[]>('/liners/trade-lanes').catch((): TradeLaneRecord[] => []),
+    apiGetTradeLanes().catch((): TradeLaneRecord[] => []),
     get<TariffRaw[]>('/rates/tariff-rates').catch((): TariffRaw[]    => []),
     get<NacRaw[]>('/rates/nac-rates').catch(():       NacRaw[]       => []),
     get<ContractedRaw[]>('/rates/contracted-rates').catch((): ContractedRaw[] => []),
@@ -160,6 +160,8 @@ export function apiCreateTariffRate(payload: Record<string, unknown>): Promise<R
   return post<Record<string, unknown>>('/rates/tariff-rates', payload)
 }
 
+// The preview/bulk pair below is gone on master (replaced by apiUploadBulkTariffRates and
+// apiIngestTariffRates). It stays only until RecordRate is moved to the new pair.
 export interface BulkTariffPreviewRow {
   origin: string
   destination: string
@@ -190,6 +192,44 @@ export function apiBulkCreateTariffRates(data: {
   return post<{ created: number }>('/rates/tariff-rates/bulk', data)
 }
 
+export type TariffSheetType = 'standardized' | 'one_lanka' | 'pil' | 'laec'
+
+export interface BulkTariffRow {
+  liner: string
+  trade_lane: string
+  origin: string
+  destination: string
+  container_type: string
+  rate: number
+  currency: string
+  valid_from: string
+  valid_to: string
+  max_weight: number
+  free_time?: string | null
+  iwe?: string | null
+  transit?: string | null
+  note?: string | null
+  special_remark?: string | null
+}
+
+export interface BulkTariffUploadResult {
+  inserted_count: number
+  tar_ids: number[]
+  failed_count: number
+  failed_rows: { row: number; errors: { msg: string; loc?: (string | number)[] }[] }[]
+}
+
+export function apiUploadBulkTariffRates(file: File, sheetType: TariffSheetType) {
+  const query = new URLSearchParams({ sheet_type: sheetType })
+  return postFile<BulkTariffUploadResult | BulkTariffRow[] | { rows: BulkTariffRow[] }>(
+    `/rates/tariff-rates/bulk-upload?${query}`, file,
+  )
+}
+
+export function apiIngestTariffRates(rows: BulkTariffRow[]): Promise<BulkTariffUploadResult> {
+  return post<BulkTariffUploadResult>('/rates/tariff-rates/ingest', rows)
+}
+
 export function apiCreateContractedRate(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
   return post<Record<string, unknown>>('/rates/contracted-rates', payload)
 }
@@ -218,6 +258,146 @@ export function apiGetLiners(): Promise<LinerRecord[]> {
   return get<LinerRecord[]>('/liners')
 }
 
-export function apiGetTradeLanes(): Promise<TradeLaneRecord[]> {
-  return get<TradeLaneRecord[]>('/liners/trade-lanes')
+export async function apiGetTradeLanes(): Promise<TradeLaneRecord[]> {
+  const rows = await get<Array<Partial<TradeLaneRecord> & {
+    tr_ln_id?: number
+    tr_ln_name?: string
+  }>>('/liners/trade-lanes')
+
+  return rows.flatMap(row => {
+    const trln_id = row.trln_id ?? row.tr_ln_id
+    const trln_name = (row.trln_name ?? row.tr_ln_name)?.trim()
+    return trln_id != null && trln_name ? [{ trln_id, trln_name }] : []
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Ports (validate / create) - these routes need the switch-user bearer token
+// ---------------------------------------------------------------------------
+
+export interface PortNew {
+  unlocode: string
+  name: string
+  country: string
+}
+
+export interface ValidatedPort {
+  port_code: string
+  port_name: string
+  country: string
+  country_code: string
+}
+
+export type PortValidationResult =
+  | { status: 'valid'; port: ValidatedPort }
+  | { status: 'ambiguous'; candidates: ValidatedPort[] }
+  | { status: 'not_found' }
+
+async function requestPort<T>(path: string, data?: PortNew): Promise<T> {
+  const headers = new Headers()
+  const token = getSessionBearerToken()
+  if (token) headers.set('Authorization', `Bearer ${token}`)
+  if (data) headers.set('Content-Type', 'application/json')
+  const method = data ? 'POST' : 'GET'
+  const response = await fetch(`${BASE}${path}`, {
+    method,
+    headers,
+    body: data ? JSON.stringify(data) : undefined,
+    signal: AbortSignal.timeout(15_000),
+  })
+  if (response.status === 503) throw new Error('The port service is unavailable. Please retry.')
+  if (!response.ok) await throwApiError(method, path, response)
+  return response.json()
+}
+
+export function apiValidatePort(input: string): Promise<PortValidationResult> {
+  const query = new URLSearchParams({ q: input.trim() })
+  return requestPort(`/liners/ports/validate?${query}`)
+}
+
+export function apiCreatePort(port: PortNew): Promise<PortNew> {
+  return requestPort('/liners/ports', port)
+}
+
+// ---------------------------------------------------------------------------
+// Adhoc Rates
+// ---------------------------------------------------------------------------
+
+export interface AdhocRateFields {
+  rate: number
+  valid_from: string
+  valid_to: string
+  teus?: number
+  remark?: string
+}
+
+export interface AdhocRateRow extends AdhocRateFields {
+  adhoc_id: number
+  schedule_id: number
+}
+
+/**
+ * Create a new adhoc rate together with its ocean schedule in a single transaction.
+ * The backend inserts both atomically - if the adhoc rate insert fails the schedule
+ * is rolled back as well.
+ */
+export function apiCreateAdhocRate(
+  schedule: OceanSchedule & { linId?: number | null },
+  adhocRate: AdhocRateFields,
+): Promise<{ adhoc_id: number; schedule_id: number }> {
+  const schedulePayload: Record<string, unknown> = {
+    scac: schedule.scac,
+    lin_id: schedule.linId ?? null,
+    origin_unloc: schedule.originUnloc,
+    destination_unloc: schedule.destinationUnloc,
+    vessel_name: schedule.vesselName ?? null,
+    voyage_number: schedule.voyageNumber ?? null,
+    origin_departure_date: schedule.originDepartureDate ?? null,
+    destination_arrival_date: schedule.destinationArrivalDate ?? null,
+    total_duration: schedule.totalDuration ?? null,
+    schedule_type: schedule.scheduleType ?? null,
+    service_name: schedule.serviceName ?? null,
+    imo_number: schedule.imoNumber ?? null,
+    origin_country: schedule.originCountry ?? null,
+    origin_city_name: schedule.originCityName ?? null,
+    origin_subdivision: schedule.originSubdivision ?? null,
+    origin_terminal: schedule.originTerminal ?? null,
+    destination_country: schedule.destinationCountry ?? null,
+    destination_city_name: schedule.destinationCityName ?? null,
+    destination_subdivision: schedule.destinationSubdivision ?? null,
+    destination_terminal: schedule.destinationTerminal ?? null,
+    estimated_terminal_cutoff: schedule.estimatedTerminalCutoff ?? null,
+    terminal_cutoff: schedule.terminalCutoff ?? null,
+    bk_cutoff: schedule.bkCutoff ?? null,
+    si_cutoff: schedule.siCutoff ?? null,
+    haz_bk_cutoff: schedule.hazBkCutoff ?? null,
+    vgm_cutoff: schedule.vgmCutoff ?? null,
+    reefer_cutoff: schedule.reeferCutoff ?? null,
+    allows_roro: schedule.allowsRORO ?? null,
+    allows_breakbulk: schedule.allowsBreakbulk ?? null,
+    schedule_source: schedule.scheduleSource ?? null,
+    legs: schedule.legs ?? null,
+  }
+  // Strip null values to keep payload lean (backend treats missing = null)
+  for (const key of Object.keys(schedulePayload)) {
+    if (schedulePayload[key] == null) delete schedulePayload[key]
+  }
+  // Always include required fields even if null-ish (scac, origin_unloc, destination_unloc are required)
+  schedulePayload.scac = schedule.scac
+  schedulePayload.origin_unloc = schedule.originUnloc
+  schedulePayload.destination_unloc = schedule.destinationUnloc
+  if (schedule.linId != null) schedulePayload.lin_id = schedule.linId
+
+  const body = { schedule: schedulePayload, adhoc_rate: adhocRate }
+  return post<{ adhoc_id: number; schedule_id: number }>('/rates/adhoc-rates', body)
+}
+
+/** Update an existing adhoc rate. Accepts any subset of rate, valid_from, valid_to, teus, remark. */
+export function apiPatchAdhocRate(adhocId: number, data: Partial<AdhocRateFields>): Promise<AdhocRateRow> {
+  return patch<AdhocRateRow>(`/rates/adhoc-rates/${adhocId}`, data)
+}
+
+/** Delete an adhoc rate. */
+export function apiDeleteAdhocRate(adhocId: number): Promise<void> {
+  return del<void>(`/rates/adhoc-rates/${adhocId}`)
 }

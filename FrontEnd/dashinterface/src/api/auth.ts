@@ -1,12 +1,15 @@
 import type { Employee, EmployeeRecord } from '../types'
-import { get, post } from './client'
+import { get, post, setSessionBearerToken } from './client'
 
 // ---------------------------------------------------------------------------
 // Authentication
 // ---------------------------------------------------------------------------
 
-export function apiSwitchUser(empId: number): Promise<Employee> {
-  return post<Employee>(`/auth/switch-user/${empId}`, {})
+export async function apiSwitchUser(empId: number): Promise<Employee> {
+  setSessionBearerToken(undefined)
+  const employee = await post<Employee & { access_token?: string; token?: string }>(`/auth/switch-user/${empId}`, {})
+  setSessionBearerToken(employee.access_token ?? employee.token)
+  return employee
 }
 
 export function apiGetEmployeesDb(): Promise<EmployeeRecord[]> {

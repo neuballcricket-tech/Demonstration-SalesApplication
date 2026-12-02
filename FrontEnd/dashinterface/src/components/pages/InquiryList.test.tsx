@@ -73,9 +73,9 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn()
   api.apiGetLiners.mockReset()
   api.apiGetLiners.mockResolvedValue([
-    { lin_id: 3, name: 'Maersk', scac: 'MAEU', is_on_inttra: true, has_portal: false },
-    { lin_id: 5, name: 'MSC', scac: 'MSCU', is_on_inttra: true, has_portal: false },
-    { lin_id: 6, name: 'MSC', scac: 'MSCU', is_on_inttra: true, has_portal: false },
+    { lin_id: 3, name: 'Maersk', scac: 'MAEU', is_on_intra: true, has_portal: false },
+    { lin_id: 5, name: 'MSC', scac: 'MSCU', is_on_intra: true, has_portal: false },
+    { lin_id: 6, name: 'MSC', scac: 'MSCU', is_on_intra: true, has_portal: false },
   ])
 })
 
