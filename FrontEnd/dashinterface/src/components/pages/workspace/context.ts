@@ -31,4 +31,9 @@ export type WorkspaceRenderContext =
     setStepRibbonOpen: Dispatch<SetStateAction<boolean>>
     vesselCreatedPrompt: { vesselName: string; voyageNumber: string; pol: string; fpod: string; etdPol: string; etaFpod: string; bookingId: string } | null
     pendingVesselForBooking: UseWorkspaceActionsParams['pendingVesselForBooking']
+    selectStep: (stepKey: string) => void
+    isReleaseQueueStep: boolean
+    pendingConfirmationLoading: boolean
+    pendingConfirmationError: string | null
+    onRefreshPendingConfirmation: () => Promise<void>
   }

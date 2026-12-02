@@ -19,11 +19,10 @@ export const CS_STEPS: StepDef[] = [
   { key: 'cs-response',   label: 'Response',    actionKinds: ['customer-response'],  stepNumber: 6 },
   { key: 'cs-booking',    label: 'Booking Request', actionKinds: ['booking-request'],    stepNumber: 7 },
   { key: 'cs-release',    label: 'Release Order', actionKinds: ['release-booking'],  stepNumber: 8 },
-  { key: 'cs-cutoff',     label: 'Cut Offs',          actionKinds: ['record-cutoff'],   stepNumber: 9 },
-  { key: 'cs-si',          label: 'Cut Off Reminders', actionKinds: ['request-si'],       stepNumber: 10, group: 'post-cutoff' },
-  { key: 'cs-record-si',   label: 'Record SI',         actionKinds: ['submit-si'],        stepNumber: 10, group: 'post-cutoff' },
-
-  { key: 'cs-generate-si', label: 'Generate SI',       actionKinds: ['generate-si'],          stepNumber: 10, group: 'post-cutoff' },
+  // { key: 'cs-cutoff',     label: 'Cut Offs',          actionKinds: ['record-cutoff'],   stepNumber: 9 },
+  // { key: 'cs-si',          label: 'Cut Off Reminders', actionKinds: ['request-si'],       stepNumber: 10, group: 'post-cutoff' },
+  // { key: 'cs-record-si',   label: 'Record SI',         actionKinds: ['submit-si'],        stepNumber: 10, group: 'post-cutoff' },
+  // { key: 'cs-generate-si', label: 'Generate SI',       actionKinds: ['generate-si'],       stepNumber: 10, group: 'post-cutoff' },
 
   // --- Steps 11–17: BL processing pipeline - reserved for future release ---
   // These steps cover the full BL lifecycle (vessel schedule → vessel booking →

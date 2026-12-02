@@ -1,19 +1,21 @@
 import {
   WORKFLOW_STAGES, hasReceivedReleaseOrder, isSpotInquiry, daysUntil,
   type Inquiry, type Booking, type Quote, type Customer, type ActivityEntry, type ContainerLine,
-  type CompletedRateRequest, type UserRole,
+  type CompletedRateRequest, type UserRole, type LinerRecord,
 } from '../../../types'
-import type { KycPendingClient, KycRequestRecord, SentQuotationRow, AcceptedQuotationRow } from '../../../api'
+import type { KycPendingClient, KycRequestRecord, SentQuotationRow, AcceptedQuotationRow, PendingConfirmationBooking } from '../../../api'
 import type { WorkspaceItem } from './types'
 import { quotationContainerLabel } from '../workspaceSteps/utils'
 
 // Derives the pending work items from existing data (the body of the pendingItems useMemo in Workspace.tsx).
 export function buildPendingItems({
-  inquiries, bookings, quotes, customers, activityLog, kycPendingClients, kycRequests, activeRole,
+  inquiries, bookings, pendingConfirmationBookings, linerList, quotes, customers, activityLog, kycPendingClients, kycRequests, activeRole,
   completedRateRequests, sentQuotations, acceptedQuotations, findContext,
 }: {
   inquiries: Inquiry[]
   bookings: Booking[]
+  pendingConfirmationBookings: PendingConfirmationBooking[]
+  linerList: LinerRecord[]
   quotes: Quote[]
   customers: Customer[]
   activityLog: ActivityEntry[]
@@ -239,6 +241,62 @@ export function buildPendingItems({
       }
     }
 
+    // The pending-confirmation endpoint controls Procurement's release-order queue.
+    if (!role || role === 'Procurement') {
+      const existingBookings = new Map(bookings.map(booking => [booking.booking_id, booking]))
+      for (const row of pendingConfirmationBookings) {
+        if (row.status !== 'request_booking_success' || row.stage !== 'booking_request') continue
+        const existing = existingBookings.get(row.booking_id)
+        const liner = linerList.find(item => item.lin_id === row.lin_id)
+        const commodityNames = new Map(row.commodities.map(commodity => [commodity.com_id, commodity.name]))
+        const containerSummary = row.containers.map(container => {
+          const commodity = container.com_id == null ? undefined : commodityNames.get(container.com_id)
+          return [container.qty != null ? `${container.qty}x` : '', container.container_type, commodity ? `(${commodity})` : '']
+            .filter(Boolean).join(' ')
+        }).filter(Boolean).join(', ')
+        const bkg: Booking = {
+          quote_id: '', is_urgent: false, booked_by: 0, confirmed_by: null, released_by: null,
+          created_at: '', confirmed_at: null, released_at: null, procurement_notified: true, notes: '',
+          ...existing,
+          id: `BKG-${row.booking_id}`,
+          booking_id: row.booking_id,
+          inq_id: row.inq_id,
+          cli_id: row.cli_id,
+          lin_id: row.lin_id ?? undefined,
+          customer_name: row.client_name,
+          origin: row.origin,
+          destination: row.destination,
+          shipping_line: liner?.name ?? (row.lin_id == null ? '' : `Liner #${row.lin_id}`),
+          vessel_name: row.vessel ?? '',
+          voyage_number: row.voyage ?? '',
+          vessel_etd: row.vessel_etd ?? undefined,
+          container_type: row.containers[0]?.container_type ?? '',
+          quantity: row.containers.reduce((total, container) => total + (container.qty ?? 0), 0),
+          status: 'Booking Request Successful',
+          release_order_attached: false,
+        }
+        pending.push({
+          type: 'booking',
+          refId: bkg.id,
+          customerName: bkg.customer_name,
+          title: `Attach release order - ${bkg.customer_name}`,
+          subtitle: [
+            `${row.origin} → ${row.destination}`,
+            containerSummary,
+            bkg.shipping_line || 'No liner',
+            [row.vessel, row.voyage].filter(Boolean).join(' / '),
+            row.inttra_reference_number ? `INTTRA ${row.inttra_reference_number}` : '',
+          ].filter(Boolean).join(' · '),
+          urgentFlag: false,
+          createdAt: '',
+          previousContext: findContext(bkg.id),
+          actionLabel: 'Attach Release Order',
+          actionKind: 'attach-release-order',
+          sourceData: { booking: bkg },
+        })
+      }
+    }
+
     // --- From Bookings (by status) ---
     for (const bkg of bookings) {
       if (bkg.status === 'Pending Liner' && (!role || role === 'Procurement')) {
@@ -269,22 +327,6 @@ export function buildPendingItems({
           previousContext: findContext(bkg.id),
           actionLabel: 'Confirm Booking',
           actionKind: 'confirm-liner-booking',
-          sourceData: { booking: bkg },
-        })
-      }
-
-      if (bkg.status === 'Booking Request Successful' && !bkg.release_order_attached && (!role || role === 'Procurement')) {
-        pending.push({
-          type: 'booking',
-          refId: bkg.id,
-          customerName: bkg.customer_name,
-          title: `Attach release order - ${bkg.customer_name}`,
-          subtitle: `${bkg.quantity}x ${bkg.container_type} · ${bkg.shipping_line || 'No liner'} · ${bkg.vessel_name}${bkg.voyage_number ? ` / ${bkg.voyage_number}` : ''}`,
-          urgentFlag: bkg.is_urgent,
-          createdAt: bkg.created_at,
-          previousContext: findContext(bkg.id),
-          actionLabel: 'Attach Release Order',
-          actionKind: 'attach-release-order',
           sourceData: { booking: bkg },
         })
       }

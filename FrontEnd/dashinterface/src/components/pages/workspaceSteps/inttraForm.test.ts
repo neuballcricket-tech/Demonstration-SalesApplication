@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Booking, Inquiry, LinerRecord } from '../../../types'
 import {
-  INTTRA_FORWARDER, INTTRA_LEGS, INTTRA_PARTIES, addInttraRow, buildInttraPrefill, findBookingLiner, inttraCharges,
+  INTTRA_CLS_COMPANY, INTTRA_LEGS, INTTRA_PARTIES, addInttraRow, buildInttraPrefill, findBookingLiner, inttraCharges,
   inttraMissingFields, removeInttraRow, setInttraPartyCarrier, setInttraPartyRole,
 } from './inttraForm'
 import { parseBackendErrors } from './inttraValidation'
@@ -59,21 +59,22 @@ describe('buildInttraPrefill', () => {
     expect(buildInttraPrefill(booking({ container_type: 'odd' }), undefined, undefined, 'x').eq_0_sizeCode).toBe('22G1')
   })
 
-  it('reads the forwarder from the build env (VITE_INTTRA_FORWARDER_NAME / _COMPANY_ID)', async () => {
+  it('reads our company (Booker and Forwarder) from the build env (VITE_INTTRA_FORWARDER_NAME / _COMPANY_ID)', async () => {
     vi.stubEnv('VITE_INTTRA_FORWARDER_NAME', 'TEST-AUDIT-FIX Forwarder')
     vi.stubEnv('VITE_INTTRA_FORWARDER_COMPANY_ID', '000001')
     vi.resetModules()
     try {
       const fresh = await import('./inttraForm')
-      expect(fresh.INTTRA_FORWARDER).toEqual({ name: 'TEST-AUDIT-FIX Forwarder', companyId: '000001' })
+      expect(fresh.INTTRA_CLS_COMPANY).toEqual({ name: 'TEST-AUDIT-FIX Forwarder', companyId: '000001' })
     } finally {
       vi.unstubAllEnvs()
     }
   })
 
-  it('fills the forwarder party with the forwarder', () => {
+  it('fills the Booker and Forwarder parties with our company', () => {
     const f = buildInttraPrefill(booking(), inq, liner, 'Tester')
-    expect(f).toMatchObject({ party_4_role: 'Forwarder', party_4_name: INTTRA_FORWARDER.name, party_4_inttraId: INTTRA_FORWARDER.companyId })
+    expect(f).toMatchObject({ party_1_role: 'Booker', party_1_name: INTTRA_CLS_COMPANY.name, party_1_inttraId: INTTRA_CLS_COMPANY.companyId })
+    expect(f).toMatchObject({ party_4_role: 'Forwarder', party_4_name: INTTRA_CLS_COMPANY.name, party_4_inttraId: INTTRA_CLS_COMPANY.companyId })
   })
 
   it("takes the carrier by the booking's lin_id before its name, with the SCAC trimmed and upper-case on the alias and the leg", () => {
@@ -90,12 +91,15 @@ describe('buildInttraPrefill', () => {
 })
 
 describe('INTTRA party pickers', () => {
-  it('picking the Forwarder role fills our forwarder name and INTTRA company ID; other roles change only the role', () => {
+  it('picking the Forwarder or Booker role fills our company name and INTTRA company ID; other roles change only the role', () => {
     const fm = form({ party_3_name: 'Someone' })
     setInttraPartyRole(fm.set, 3, 'Consignee')
     expect(fm.values).toEqual({ party_3_name: 'Someone', party_3_role: 'Consignee' })
     setInttraPartyRole(fm.set, 3, 'Forwarder')
-    expect(fm.values).toMatchObject({ party_3_role: 'Forwarder', party_3_name: INTTRA_FORWARDER.name, party_3_inttraId: INTTRA_FORWARDER.companyId })
+    expect(fm.values).toMatchObject({ party_3_role: 'Forwarder', party_3_name: INTTRA_CLS_COMPANY.name, party_3_inttraId: INTTRA_CLS_COMPANY.companyId })
+    const booker = form({ party_1_name: 'Someone' })
+    setInttraPartyRole(booker.set, 1, 'Booker')
+    expect(booker.values).toEqual({ party_1_role: 'Booker', party_1_name: INTTRA_CLS_COMPANY.name, party_1_inttraId: INTTRA_CLS_COMPANY.companyId })
   })
 
   it('picking a carrier sets its name, its SCAC as alias and on the first main-carriage leg only', () => {

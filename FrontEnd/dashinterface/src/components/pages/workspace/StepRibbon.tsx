@@ -7,7 +7,7 @@ import type { WorkspaceRenderContext } from './context'
 // Bottom bar: the workflow step navigation for the active role (collapsible).
 export function renderStepRibbon(ctx: WorkspaceRenderContext) {
   const {
-    setActiveStep, roleSteps, stepCounts, groupHasItems, effectiveStep, roleColor, stepRibbonOpen, setStepRibbonOpen,
+    selectStep, roleSteps, stepCounts, groupHasItems, effectiveStep, roleColor, stepRibbonOpen, setStepRibbonOpen,
   } = ctx
   return (
       <nav aria-label="Workflow steps" className="sticky inset-x-0 bottom-0 z-10 overflow-hidden border-t border-line-soft bg-surface">
@@ -59,7 +59,7 @@ export function renderStepRibbon(ctx: WorkspaceRenderContext) {
                 key={step.key}
                 aria-current={isActive ? 'step' : undefined}
                 disabled={isGreyedOut}
-                onClick={() => { if (!isGreyedOut) setActiveStep(step.key) }}
+                onClick={() => { if (!isGreyedOut) selectStep(step.key) }}
                 className={cn(
                   'relative flex shrink-0 items-center border-none text-label transition-colors',
                   compact ? 'flex-row gap-1.5 rounded-control px-2.5 py-0.5' : 'min-w-20 flex-col gap-1 rounded-card px-3.5 py-1.5',

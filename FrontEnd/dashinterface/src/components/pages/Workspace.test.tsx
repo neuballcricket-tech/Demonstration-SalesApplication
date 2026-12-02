@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ComponentProps } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -37,6 +37,8 @@ function renderWorkspace(over: Record<string, unknown> = {}, roleValue: RoleCont
     inquiries: [], bookings: [], quotes: [], customers: [], clientList: [], activityLog: [], vesselSchedules: [],
     kycPendingClients: [], kycRequests: [kycRequest],
     completedRateRequests: [], unsentQuotations: [], sentQuotations: [], acceptedQuotations: [], linerList: [],
+    pendingConfirmationBookings: [], pendingConfirmationLoading: false, pendingConfirmationError: null,
+    onRefreshPendingConfirmation: vi.fn().mockResolvedValue(undefined),
     ...over,
   } as unknown as ComponentProps<typeof Workspace>
   const ui = (p: ComponentProps<typeof Workspace>) => <RoleContext.Provider value={roleValue}><Workspace {...p} /></RoleContext.Provider>
@@ -191,5 +193,68 @@ describe('Workspace', () => {
     expect(api.apiUpdateKycStage).toHaveBeenCalledTimes(1)
     expect(consoleError).toHaveBeenCalledWith('[Workspace] update KYC stage failed:', expect.any(Error))
     consoleError.mockRestore()
+  })
+
+  it('CS has no cutoff or SI steps any more: the ribbon ends at Release Order', () => {
+    const csRole = { ...role, activeEmployee: { id: 3, name: 'cs-test', role: 'CS' }, activeRole: 'CS' } as unknown as RoleContextValue
+    renderWorkspace({ kycRequests: [] }, csRole)
+    const steps = screen.getByRole('navigation', { name: 'Workflow steps' })
+    const labels = within(steps).getAllByRole('button').map(b => b.textContent ?? '')
+    expect(labels.at(-1)).toMatch(/Release Order/)
+    for (const gone of ['Cut Offs', 'Cut Off Reminders', 'Record SI', 'Generate SI']) {
+      expect(labels.some(l => l.includes(gone))).toBe(false)
+    }
+  })
+
+  describe('the Release Order queue (pending-confirmation)', () => {
+    const procurement = { ...role, activeEmployee: { id: 5, name: 'proc-test', role: 'Procurement' }, activeRole: 'Procurement' } as unknown as RoleContextValue
+    const queueRow = {
+      booking_id: 7, inq_id: 40, cli_id: 3, client_name: 'TEST-AUDIT-FIX Queue (delete me)', lin_id: null,
+      origin: 'LKCMB', destination: 'DEHAM', vessel: 'MSC GULSUN', voyage: 'FA248W', vessel_etd: null,
+      status: 'request_booking_success', stage: 'booking_request', inttra_reference_number: null,
+      containers: [{ cont_id: 1, inq_id: 40, com_id: null, container_type: '20GP', qty: 1, destination: 'DEHAM', zip_code: null, is_fully_loaded: null, free_time: null, temperature: null, address: null }],
+      commodities: [],
+    }
+
+    it('loads the queue for Procurement and Admin when the Workspace opens, not for CS', () => {
+      for (const [activeRole, calls] of [['Procurement', 1], ['Admin', 1], ['CS', 0]] as const) {
+        const onRefreshPendingConfirmation = vi.fn().mockResolvedValue(undefined)
+        const value = { ...role, activeRole } as unknown as RoleContextValue
+        renderWorkspace({ kycRequests: [], onRefreshPendingConfirmation }, value)
+        expect(onRefreshPendingConfirmation).toHaveBeenCalledTimes(calls)
+        cleanup()
+      }
+    })
+
+    it('lists the queue rows on the Release Order step and reloads the queue when the step is clicked', async () => {
+      const onRefreshPendingConfirmation = vi.fn().mockResolvedValue(undefined)
+      const { user } = renderWorkspace({ kycRequests: [], pendingConfirmationBookings: [queueRow], onRefreshPendingConfirmation }, procurement)
+      const steps = screen.getByRole('navigation', { name: 'Workflow steps' })
+      expect(steps.querySelector('[aria-current="step"]')).toHaveTextContent('Release Order')
+      expect(screen.getByRole('button', { name: /^TEST-AUDIT-FIX Queue \(delete me\)/ })).toBeInTheDocument()
+      onRefreshPendingConfirmation.mockClear()
+      await user.click(within(steps).getByRole('button', { name: /Booking Request/ }))
+      expect(onRefreshPendingConfirmation).not.toHaveBeenCalled()
+      await user.click(within(steps).getByRole('button', { name: /Release Order/ }))
+      expect(onRefreshPendingConfirmation).toHaveBeenCalledTimes(1)
+    })
+
+    it('shows the loading state, and a load error with Retry, only on the Release Order step', async () => {
+      const onRefreshPendingConfirmation = vi.fn().mockResolvedValue(undefined)
+      const { user, rerender } = renderWorkspace({ kycRequests: [], addressStep: 'proc-release', pendingConfirmationLoading: true, onRefreshPendingConfirmation }, procurement)
+      expect(screen.getByRole('status')).toHaveTextContent('Loading pending release orders…')
+      expect(screen.queryByText('Nothing in this step right now.')).not.toBeInTheDocument()
+
+      rerender({ kycRequests: [], addressStep: 'proc-release', pendingConfirmationLoading: false, pendingConfirmationError: 'Server error (500)', onRefreshPendingConfirmation })
+      const alert = screen.getByRole('alert')
+      expect(alert).toHaveTextContent('Server error (500)')
+      onRefreshPendingConfirmation.mockClear()
+      await user.click(within(alert).getByRole('button', { name: 'Retry' }))
+      expect(onRefreshPendingConfirmation).toHaveBeenCalledTimes(1)
+
+      rerender({ kycRequests: [], addressStep: 'proc-booking', pendingConfirmationError: 'Server error (500)', onRefreshPendingConfirmation })
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(screen.getByText('Nothing in this step right now.')).toBeInTheDocument()
+    })
   })
 })

@@ -235,8 +235,8 @@ const ISO_SIZE_BY_CONTAINER: Record<string, string> = {
   '20 FLAT RACK': '22P1', '40 FLAT RACK': '42P1',
 }
 
-/** Our forwarder party on INTTRA bookings, from the build env (FrontEnd/dashinterface/.env). Blank when unset. */
-export const INTTRA_FORWARDER: { name: string; companyId: string } = {
+/** Our company (CL Synergy) as the Booker and Forwarder party on INTTRA bookings, from the build env (FrontEnd/dashinterface/.env). Blank when unset. */
+export const INTTRA_CLS_COMPANY: { name: string; companyId: string } = {
   name: import.meta.env.VITE_INTTRA_FORWARDER_NAME ?? '',
   companyId: import.meta.env.VITE_INTTRA_FORWARDER_COMPANY_ID ?? '',
 }
@@ -283,14 +283,14 @@ export function buildInttraPrefill(
     // 0: Carrier
     party_0_role: 'Carrier', party_0_name: liner?.name ?? bkg.shipping_line, party_0_inttraId: '', party_0_alias: carrierScac, party_0_address: '', party_0_city: '', party_0_country: '', party_0_chargeCount: '0',
     // 1: Booker
-    party_1_role: 'Booker', party_1_name: 'CL SYNERGY LIMITED', party_1_inttraId: '', party_1_alias: '', party_1_address: '', party_1_city: '', party_1_country: '', party_1_chargeCount: '0',
+    party_1_role: 'Booker', party_1_name: INTTRA_CLS_COMPANY.name, party_1_inttraId: INTTRA_CLS_COMPANY.companyId, party_1_alias: '', party_1_address: '', party_1_city: '', party_1_country: '', party_1_chargeCount: '0',
     // 2: Shipper (with freight charge)
     party_2_role: 'Shipper', party_2_name: bkg.customer_name || '', party_2_inttraId: '', party_2_alias: '', party_2_address: '', party_2_city: '', party_2_country: '',
     party_2_chargeCount: '1', party_2_charge_0_type: 'OceanFreight', party_2_charge_0_term: 'Prepaid',
     // 3: Consignee
     party_3_role: 'Consignee', party_3_name: '', party_3_inttraId: '', party_3_alias: '', party_3_address: '', party_3_city: '', party_3_country: '', party_3_chargeCount: '0',
     // 4: Forwarder
-    party_4_role: 'Forwarder', party_4_name: INTTRA_FORWARDER.name, party_4_inttraId: INTTRA_FORWARDER.companyId, party_4_alias: '', party_4_address: '', party_4_city: '', party_4_country: '', party_4_chargeCount: '0',
+    party_4_role: 'Forwarder', party_4_name: INTTRA_CLS_COMPANY.name, party_4_inttraId: INTTRA_CLS_COMPANY.companyId, party_4_alias: '', party_4_address: '', party_4_city: '', party_4_country: '', party_4_chargeCount: '0',
     // --- Dynamic References (indexed) ---
     refCount: '1',
     ref_0_type: 'ContractNumber', ref_0_value: bkg.contract_no || bkg.ra_number || '',
@@ -332,12 +332,12 @@ export function buildInttraPrefill(
   }
 }
 
-/** Sets a party's role. Picking Forwarder fills in our forwarder name and INTTRA company ID. */
+/** Sets a party's role. Picking Forwarder or Booker fills in our company name and INTTRA company ID. */
 export function setInttraPartyRole(set: FormSet, i: number, role: string) {
   set(`party_${i}_role`, role)
-  if (role === 'Forwarder') {
-    set(`party_${i}_name`, INTTRA_FORWARDER.name)
-    set(`party_${i}_inttraId`, INTTRA_FORWARDER.companyId)
+  if (role === 'Forwarder' || role === 'Booker') {
+    set(`party_${i}_name`, INTTRA_CLS_COMPANY.name)
+    set(`party_${i}_inttraId`, INTTRA_CLS_COMPANY.companyId)
   }
 }
 

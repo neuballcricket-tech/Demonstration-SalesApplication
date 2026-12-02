@@ -47,15 +47,27 @@ vi.mock('./components/pages/Workspace', async () => {
     onFlash: (msg: string, action?: { label: string; onClick: () => void }, isError?: boolean) => void
     onStartRateCheck: (inquiry: object, container: undefined, variant: string) => void
     onCreateBooking: (payload: object) => Promise<string>
-    onAttachReleaseOrder: (bookingId: string, fields: object) => Promise<void>
+    onAttachReleaseOrder: (booking: Booking, fields: object) => Promise<void>
     onReleaseBooking: (bookingId: string, note: string) => Promise<void>
+    pendingConfirmationBookings: { booking_id: number }[]
+    pendingConfirmationLoading: boolean
+    pendingConfirmationError: string | null
+    onRefreshPendingConfirmation: () => Promise<void>
   }
+  // A release-order queue row that is not in the bookings list
+  const queueBooking = {
+    id: 'BKG-8', booking_id: 8, inq_id: 42, cli_id: 5, customer_name: 'Queue Co', origin: 'LKCMB', destination: 'DEHAM',
+    shipping_line: 'MSC', container_type: '20GP', quantity: 1, status: 'Booking Request Successful', release_order_attached: false,
+  } as unknown as Booking
   const bookingPayload = {
     customer_name: 'Acme', quote_id: '40', shipping_line: 'MSC', container_type: "20'GP", quantity: 1,
     origin: 'LKCMB', destination: 'DEHAM', is_urgent: false, booked_by: 9, notes: '', inq_id: 40, cli_id: 3, bl_type: 'Seaway Bill',
   }
   return {
-    default: function Workspace({ inquiries, bookings, addressStep, onStepChange, onFlash, onStartRateCheck, onCreateBooking, onAttachReleaseOrder, onReleaseBooking, ...lists }: Props) {
+    default: function Workspace({
+      inquiries, bookings, addressStep, onStepChange, onFlash, onStartRateCheck, onCreateBooking, onAttachReleaseOrder, onReleaseBooking,
+      pendingConfirmationBookings, pendingConfirmationLoading, pendingConfirmationError, onRefreshPendingConfirmation, ...lists
+    }: Props) {
       const [dialogOpen, setDialogOpen] = useState(false)
       const [result, setResult] = useState('')
       const report = (p: Promise<unknown>) => p.then(r => setResult(`ok ${r ?? ''}`), (e: Error) => setResult(`error: ${e.message}`))
@@ -81,7 +93,10 @@ vi.mock('./components/pages/Workspace', async () => {
           <button onClick={() => onFlash('Booking has not been saved', undefined, true)}>Flash flagged error</button>
           <button onClick={() => report(onCreateBooking({ ...bookingPayload, lin_id: 2 }))}>Create booking</button>
           <button onClick={() => report(onCreateBooking(bookingPayload))}>Create booking without carrier</button>
-          <button onClick={() => report(onAttachReleaseOrder(bookings[0]?.id ?? '', { reference_nbr: 'REF-1', cargo_weight: '12.5' }))}>Attach release order</button>
+          <button onClick={() => report(onAttachReleaseOrder(bookings[0], { reference_nbr: 'REF-1', cargo_weight: '12.5' }))}>Attach release order</button>
+          <button onClick={() => report(onAttachReleaseOrder(queueBooking, { reference_nbr: 'REF-8' }))}>Attach queue release order</button>
+          <button onClick={() => void onRefreshPendingConfirmation()}>Load release queue</button>
+          <p>Queue: {pendingConfirmationBookings.map(b => b.booking_id).join(',') || 'empty'}{pendingConfirmationLoading ? ' (loading)' : ''}{pendingConfirmationError ? ` (error: ${pendingConfirmationError})` : ''}</p>
           <button onClick={() => report(onReleaseBooking(bookings[0]?.id ?? '', 'Sent by email'))}>Release booking</button>
           <p data-testid="action-result">{result}</p>
         </>
@@ -428,7 +443,7 @@ describe('App booking queues and saves', () => {
       calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined })
       const key = Object.keys(body).find(k => k === `${method} ${path}`)
       const value = key ? body[key] : []
-      if (value instanceof Response) return value
+      if (value instanceof Response || value instanceof Promise) return value
       return new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
     sessionStorage.setItem('loggedInEmployeeId', '9')
@@ -529,6 +544,40 @@ describe('App booking queues and saves', () => {
     const [released] = await shownBookings(3)
     expect(released).toMatchObject({ status: 'Release Order Received', released_by: 9, notes: 'Sent by email' })
   })
+
+  it('loads the release-order queue from /booking-requests/pending-confirmation and shows a failed load', async () => {
+    const user = userEvent.setup()
+    body['GET /booking-requests/pending-confirmation'] = [{ booking_id: 8 }, { booking_id: 9 }]
+    renderApp()
+    await shownBookings(3)
+    expect(screen.getByText(/^Queue:/)).toHaveTextContent('Queue: empty')
+    await user.click(screen.getByRole('button', { name: 'Load release queue' }))
+    await waitFor(() => expect(screen.getByText(/^Queue:/)).toHaveTextContent('Queue: 8,9'))
+
+    body['GET /booking-requests/pending-confirmation'] = new Response(JSON.stringify({ detail: 'Queue down' }), { status: 500 })
+    await user.click(screen.getByRole('button', { name: 'Load release queue' }))
+    // The rows already shown stay; the error is passed to the Workspace
+    await waitFor(() => expect(screen.getByText(/^Queue:/)).toHaveTextContent('Queue: 8,9 (error: Queue down)'))
+  })
+
+  it('attaches a release order to a queue booking not in the list: adds it as received, drops it from the queue and reloads the queue', async () => {
+    const user = userEvent.setup()
+    body['GET /booking-requests/pending-confirmation'] = [{ booking_id: 8 }]
+    renderApp()
+    await shownBookings(3)
+    await user.click(screen.getByRole('button', { name: 'Load release queue' }))
+    await waitFor(() => expect(screen.getByText(/^Queue:/)).toHaveTextContent('Queue: 8'))
+
+    body['GET /booking-requests/pending-confirmation'] = new Promise<Response>(() => {}) as unknown as Response
+    await user.click(screen.getByRole('button', { name: 'Attach queue release order' }))
+    await waitFor(() => expect(screen.getByTestId('action-result')).toHaveTextContent(/^ok/))
+    expect(calls.find(c => c.method === 'POST' && c.path === '/booking-requests/release-orders')?.body).toMatchObject({ booking_id: 8, inq_id: 42, cli_id: 5, liner_ref: 'REF-8' })
+    const [added] = await shownBookings(4)
+    expect(added).toMatchObject({ id: 'BKG-8', customer_name: 'Queue Co', status: 'Release Order Received', release_order_attached: true, ro_id: 12 })
+    // Dropped at once, and reloaded (the reload is still running here)
+    expect(screen.getByText(/^Queue:/)).toHaveTextContent('Queue: empty (loading)')
+    expect(calls.filter(c => c.path === '/booking-requests/pending-confirmation')).toHaveLength(2)
+  })
 })
 
 describe('App sign-in', () => {
@@ -604,15 +653,17 @@ describe('App sign-out', () => {
     let listsHang = false
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       const path = new URL(url, 'http://localhost').pathname
-      const isList = /\/(rate-requests\/completed-for-quoting|quotations\/(unsent|sent|accepted))$/.test(path)
+      const isList = /\/(rate-requests\/completed-for-quoting|quotations\/(unsent|sent|accepted)|booking-requests\/pending-confirmation)$/.test(path)
       if (isList && listsHang) return new Promise<Response>(() => {})
-      const body = path.endsWith('/completed-for-quoting') ? { requests: [{}] } : isList ? [{}] : []
+      const body = path.endsWith('/completed-for-quoting') ? { requests: [{}] } : path.endsWith('/pending-confirmation') ? [{ booking_id: 0 }] : isList ? [{}] : []
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
     sessionStorage.setItem('loggedInEmployeeId', '9')
     const user = userEvent.setup({ delay: null })
     renderApp()
     expect(await screen.findByText('Lists: 1/1/1/1')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Load release queue' }))
+    expect(await screen.findByText('Queue: 0')).toBeInTheDocument()
 
     listsHang = true
     await user.click(screen.getByRole('link', { name: /IT-AD.*Admin/ }))
@@ -624,6 +675,8 @@ describe('App sign-out', () => {
     await user.click(screen.getByRole('button', { name: 'Sign In' }))
     await user.click(await screen.findByRole('link', { name: 'Workspace' }))
     expect(await screen.findByText('Lists: 0/0/0/0')).toBeInTheDocument()
+    // The release-order queue is cleared too
+    expect(screen.getByText(/^Queue:/)).toHaveTextContent('Queue: empty')
   })
 })
 

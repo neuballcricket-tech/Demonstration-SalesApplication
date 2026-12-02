@@ -1,5 +1,5 @@
 import { PanelLeftClose, PanelLeftOpen, Plus } from 'lucide-react'
-import { Badge, Button, Tooltip } from '../../ui'
+import { Badge, Button, ErrorState, LoadingState, Tooltip } from '../../ui'
 import { cn } from '../../../lib/cn'
 import { TYPE_BADGE_TONE } from './types'
 import type { WorkspaceRenderContext } from './context'
@@ -9,7 +9,9 @@ export function renderItemList(ctx: WorkspaceRenderContext) {
   const {
     onGoTo, effectiveStep, filteredItems, itemGroups, setSelectedItemId, selectedItem, getItemKey, handleAction,
     leftPanelOpen, setLeftPanelOpen,
+    isReleaseQueueStep, pendingConfirmationLoading, pendingConfirmationError, onRefreshPendingConfirmation,
   } = ctx
+  const queueError = isReleaseQueueStep ? pendingConfirmationError : null
   return (
       <div className={cn('flex min-h-0 shrink-0 flex-col overflow-hidden border-r border-line-soft bg-surface transition-[width] duration-200', leftPanelOpen ? 'w-[344px]' : 'w-12')}>
         {leftPanelOpen ? (
@@ -41,10 +43,15 @@ export function renderItemList(ctx: WorkspaceRenderContext) {
           </div>
         </div>
         <div className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 pb-3">
+          {queueError && <ErrorState message={queueError} onRetry={() => void onRefreshPendingConfirmation()} />}
           {filteredItems.length === 0 ? (
-            <p className="m-0 px-2.5 py-7 text-center text-control text-fg-muted">
-              Nothing in this step right now.
-            </p>
+            isReleaseQueueStep && pendingConfirmationLoading ? (
+              <LoadingState label="Loading pending release orders…" />
+            ) : !queueError && (
+              <p className="m-0 px-2.5 py-7 text-center text-control text-fg-muted">
+                Nothing in this step right now.
+              </p>
+            )
           ) : (
             itemGroups.map(group => (
               <div key={group.rfqRef ?? 'ungrouped'} className="flex flex-col gap-1">

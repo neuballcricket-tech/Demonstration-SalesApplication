@@ -67,8 +67,8 @@ export function getSessionBearerToken(): string | undefined {
   return sessionBearerToken
 }
 
-export async function get<T>(path: string, timeoutMs = 15_000): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, { signal: AbortSignal.timeout(timeoutMs) })
+export async function get<T>(path: string, timeoutMs = 15_000, headers?: HeadersInit): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, { headers, signal: AbortSignal.timeout(timeoutMs) })
   if (!res.ok) await throwApiError('GET', path, res)
   return res.json()
 }

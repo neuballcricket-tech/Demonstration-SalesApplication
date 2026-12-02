@@ -8,7 +8,7 @@ import {
   type ReleaseOrderFields, type BackendValidationResult,
 } from '../../types'
 import { useRole } from '../../RoleContext'
-import { apiValidateInttraBooking, type KycPendingClient, type KycRequestRecord, type QuotationOptionRow, type UnsentQuotation, type SentQuotationRow, type AcceptedQuotationRow } from '../../api'
+import { apiValidateInttraBooking, type KycPendingClient, type KycRequestRecord, type QuotationOptionRow, type UnsentQuotation, type SentQuotationRow, type AcceptedQuotationRow, type PendingConfirmationBooking } from '../../api'
 import type { CompletedRateRequest } from '../../types'
 import { useWorkspaceActions, buildInttraPayload } from './workspaceSteps/useWorkspaceActions'
 import { generateReleaseOrderDraft } from './workspaceSteps/utils'
@@ -28,6 +28,10 @@ import { renderActionModal, renderVesselCreatedPrompt } from './workspace/Modals
 interface WorkspaceProps {
   inquiries: Inquiry[]
   bookings: Booking[]
+  pendingConfirmationBookings: PendingConfirmationBooking[]   // Procurement's release-order queue
+  pendingConfirmationLoading: boolean
+  pendingConfirmationError: string | null
+  onRefreshPendingConfirmation: () => Promise<void>
   quotes: Quote[]
   customers: Customer[]
   clientList: ClientRecord[]
@@ -37,7 +41,7 @@ interface WorkspaceProps {
   onConfirmBooking: (bookingId: string, vesselName: string, voyageNumber: string, skipApi?: boolean) => Promise<void>
   onMarkRaAssigned: (bookingId: string, raNumber: string, vessel: string, carrier: string) => Promise<void>
   onRevertBookingRequest: (bookingId: string) => void
-  onAttachReleaseOrder: (bookingId: string, fields: ReleaseOrderFields) => Promise<void>
+  onAttachReleaseOrder: (booking: Booking, fields: ReleaseOrderFields) => Promise<void>
   onReleaseBooking: (bookingId: string, note: string) => Promise<void>
   onAcknowledgeProcurement: (bookingId: string) => void
   onCreateBooking: (payload: {
@@ -98,6 +102,7 @@ interface WorkspaceProps {
 
 export default function Workspace({
   inquiries, bookings, quotes, customers, clientList, activityLog,
+  pendingConfirmationBookings, pendingConfirmationLoading, pendingConfirmationError, onRefreshPendingConfirmation,
   onGoTo, onAdvanceWorkflow, onConfirmBooking, onMarkRaAssigned, onRevertBookingRequest, onAttachReleaseOrder, onReleaseBooking,
   onAcknowledgeProcurement, onCreateBooking,
   onSetBookingSiCutoff, onSetBookingBlCutoff, onSetBookingVgmCutoff, onSetBookingFilingCutoff,
@@ -349,9 +354,9 @@ export default function Workspace({
   // ---------------------------------------------------------------------------
 
   const { pendingItems } = useMemo(() => buildPendingItems({
-    inquiries, bookings, quotes, customers, activityLog, kycPendingClients, kycRequests, activeRole,
+    inquiries, bookings, pendingConfirmationBookings, linerList, quotes, customers, activityLog, kycPendingClients, kycRequests, activeRole,
     completedRateRequests, sentQuotations, acceptedQuotations, findContext,
-  }), [inquiries, bookings, quotes, customers, activityLog, activeRole, kycPendingClients, kycRequests, completedRateRequests, sentQuotations, acceptedQuotations]) // eslint-disable-line react-hooks/exhaustive-deps
+  }), [inquiries, bookings, pendingConfirmationBookings, linerList, quotes, customers, activityLog, activeRole, kycPendingClients, kycRequests, completedRateRequests, sentQuotations, acceptedQuotations]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------------------------------------------------------------------------
   // Step-based filtering (replaces filter chips)
@@ -386,6 +391,16 @@ export default function Workspace({
     )
     return firstWithItems?.key ?? roleSteps[0]?.key ?? null
   }, [activeStep, roleSteps, stepCounts])
+
+  // Procurement's and Admin's Release Order step lists the pending-confirmation queue: reload it when the role starts, and on a click of the step
+  const isReleaseQueueStep = effectiveStep === 'proc-release' || effectiveStep === 'adm-proc-release'
+  useEffect(() => {
+    if (activeRole === 'Procurement' || activeRole === 'Admin') void onRefreshPendingConfirmation()
+  }, [activeRole, onRefreshPendingConfirmation])
+  const selectStep = (stepKey: string) => {
+    setActiveStep(stepKey)
+    if (stepKey === 'proc-release' || stepKey === 'adm-proc-release') void onRefreshPendingConfirmation()
+  }
 
   const filteredItems = useMemo(() => {
     if (!effectiveStep) return pendingItems
@@ -625,10 +640,11 @@ export default function Workspace({
     setHouseBlConsignee, siField, setSiField, siIsNvocc, siEmailShow, setSiEmailShow, siEmailDraft, setSiEmailDraft,
     siLinerEmail, setSiLinerEmail, mblField, setMblField, hblField, setHblField, hblContainers, setHblContainers,
     mblContainers, setMblContainers, hblCollapsed, toggleHblSection, mblSelectedHblIds, setMblSelectedHblIds,
-    mblHblSearch, setMblHblSearch, paField, setPaField, setActiveStep, mkReleaseOrderDraft, roleSteps,
+    mblHblSearch, setMblHblSearch, paField, setPaField, setActiveStep, selectStep, mkReleaseOrderDraft, roleSteps,
     stepCounts, groupHasItems, effectiveStep, filteredItems, itemGroups, setSelectedItemId, selectedItem,
     getItemKey, inlineActionModal, handleAction, modalSubmitting, handleModalSubmit, submitInlineItem, roleColor, leftPanelOpen,
     setLeftPanelOpen, stepRibbonOpen, setStepRibbonOpen,
+    isReleaseQueueStep, pendingConfirmationLoading, pendingConfirmationError, onRefreshPendingConfirmation,
   }
 
   return (

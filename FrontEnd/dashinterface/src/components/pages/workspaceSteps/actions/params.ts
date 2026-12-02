@@ -3,7 +3,7 @@
 import type React from 'react'
 import type {
   Inquiry, Customer, ActivityEntry, WorkflowStage, ContainerLine, LinerRecord, ClientRecord,
-  ReleaseOrderFields, VesselSchedule, QuoteStatus, KycStatus, UserRole, BackendValidationResult,
+  Booking, ReleaseOrderFields, VesselSchedule, QuoteStatus, KycStatus, UserRole, BackendValidationResult,
 } from '../../../../types'
 import type { KycPendingClient, KycRequestRecord, QuotationOptionRow } from '../../../../api'
 import type {
@@ -246,7 +246,7 @@ export interface UseWorkspaceActionsParams {
   onConfirmBooking: (bookingId: string, vesselName: string, voyageNumber: string, skipApi?: boolean) => Promise<void>
   onMarkRaAssigned: (bookingId: string, raNumber: string, vessel: string, carrier: string) => Promise<void>
   onRevertBookingRequest: (bookingId: string) => void
-  onAttachReleaseOrder: (bookingId: string, fields: ReleaseOrderFields) => Promise<void>
+  onAttachReleaseOrder: (booking: Booking, fields: ReleaseOrderFields) => Promise<void>
   onReleaseBooking: (bookingId: string, note: string) => Promise<void>
   onAcknowledgeProcurement: (bookingId: string) => void
   onCreateBooking: (payload: {

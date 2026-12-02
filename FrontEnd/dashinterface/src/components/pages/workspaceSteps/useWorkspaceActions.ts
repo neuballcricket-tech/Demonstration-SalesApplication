@@ -548,7 +548,7 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
         const roBkg = (item?.sourceData?.booking ?? selectedItem?.sourceData?.booking) as Booking | undefined
         if (!roBkg) break
         try {
-          await onAttachReleaseOrder(roBkg.id, roFields)
+          await onAttachReleaseOrder(roBkg, roFields)
         } catch (err) {
           onFlash(`Could not save release order: ${errorText(err)}`)
           return  // keep the form open with the user's input

@@ -1,5 +1,5 @@
 import type { BackendReleaseOrderPayload, BackendValidationResult } from '../types'
-import { BASE, get, post, patch } from './client'
+import { BASE, get, post, patch, getSessionBearerToken } from './client'
 
 // ---------------------------------------------------------------------------
 // Booking Requests
@@ -88,6 +88,53 @@ export function apiGetReviewedBookingRequests(): Promise<BackendBookingRecord[]>
   return get<BackendBookingRecord[]>('/booking-requests/reviewed')
 }
 
+/** A booking request whose liner booking succeeded and that still waits for its release order (GET /booking-requests/pending-confirmation). */
+export interface PendingConfirmationBooking {
+  booking_id: number
+  inq_id: number
+  cli_id: number
+  client_name: string
+  lin_id: number | null
+  origin: string
+  destination: string
+  vessel: string | null
+  voyage: string | null
+  vessel_etd: string | null
+  status: 'request_booking_success'
+  stage: 'booking_request'
+  inttra_reference_number: string | null
+  containers: {
+    cont_id: number
+    inq_id: number | null
+    com_id: number | null
+    container_type: string | null
+    qty: number | null
+    destination: string
+    zip_code: string | null
+    is_fully_loaded: boolean | null
+    free_time: string | null
+    temperature: number | null
+    address: string | null
+  }[]
+  commodities: {
+    com_id: number
+    inq_id: number
+    name: string | null
+    com_type: string | null
+    description: string | null
+    weight: number | null
+    remark: string | null
+    hs_code: string | null
+  }[]
+}
+
+/** Procurement's release-order queue. Sends the session bearer token when there is one. */
+export function apiGetPendingConfirmationBookings(): Promise<PendingConfirmationBooking[]> {
+  const token = getSessionBearerToken()
+  const headers = token ? { Authorization: `Bearer ${token}` } : undefined
+  return get<PendingConfirmationBooking[]>('/booking-requests/pending-confirmation', undefined, headers)
+}
+
 /** Shape of a release order record returned by GET /booking-requests/release-orders */
 export interface BackendReleaseOrderRecord {
   ro_id: number
@@ -119,7 +166,8 @@ export interface BackendReleaseOrderRecord {
 export function apiCreateBookingRequest(
   data: BookingRequestPayload
 ): Promise<{ booking_id: number }> {
-  return post<{ booking_id: number }>('/booking-requests', data)
+  // TODO: Remove this temporary Procurement assignment when authentication is enabled.
+  return post<{ booking_id: number }>('/booking-requests', { ...data, emp_id_proc: 6 })
 }
 
 /** Partial update of booking request fields. */

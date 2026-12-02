@@ -209,7 +209,7 @@ describe('handleModalSubmit booking saves App awaits', () => {
     const onAttachReleaseOrder = vi.fn().mockResolvedValue(undefined)
     const ok = setup({ selectedItem: roItem, onAttachReleaseOrder, roFields: { reference_nbr: 'R1' } } as unknown as Partial<UseWorkspaceActionsParams>)
     await ok.handleModalSubmit(null)
-    expect(onAttachReleaseOrder).toHaveBeenCalledWith('BKG-1', { reference_nbr: 'R1' })
+    expect(onAttachReleaseOrder).toHaveBeenCalledWith(booking, { reference_nbr: 'R1' })
     expect(ok.fns.onFlash).toHaveBeenCalledWith('Release order sent to CS - TEST-AUDIT-FIX (delete me)', undefined)
   })
 
@@ -229,7 +229,7 @@ describe('handleModalSubmit with a stale actionModal (another item opened earlie
     const onAttachReleaseOrder = vi.fn().mockResolvedValue(undefined)
     const { handleModalSubmit, fns } = setup({ actionModal: stale, selectedItem: item('attach-release-order'), onAttachReleaseOrder, roFields: {} } as unknown as Partial<UseWorkspaceActionsParams>)
     await handleModalSubmit(null)
-    expect(onAttachReleaseOrder).toHaveBeenCalledWith('BKG-1', {})
+    expect(onAttachReleaseOrder).toHaveBeenCalledWith(booking, {})
     expect(apiCreateQuotation).not.toHaveBeenCalled()
     expect(fns.onFlash).not.toHaveBeenCalledWith('Select a matching rate before saving the quotation')
     // The stale item is left as it is

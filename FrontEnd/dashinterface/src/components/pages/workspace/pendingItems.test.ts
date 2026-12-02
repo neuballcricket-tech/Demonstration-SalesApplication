@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { Booking, CompletedRateRequest, Inquiry } from '../../../types'
-import type { AcceptedQuotationRow, KycPendingClient, KycRequestRecord, SentQuotationRow } from '../../../api'
+import type { Booking, CompletedRateRequest, Inquiry, LinerRecord } from '../../../types'
+import type { AcceptedQuotationRow, KycPendingClient, KycRequestRecord, PendingConfirmationBooking, SentQuotationRow } from '../../../api'
 import { buildPendingItems } from './pendingItems'
 
 vi.mock('html2pdf.js', () => ({ default: vi.fn() }))
@@ -9,7 +9,7 @@ type Args = Parameters<typeof buildPendingItems>[0]
 
 function build(over: Partial<Args> = {}) {
   return buildPendingItems({
-    inquiries: [], bookings: [], quotes: [], customers: [], activityLog: [], kycPendingClients: [], kycRequests: [],
+    inquiries: [], bookings: [], pendingConfirmationBookings: [], linerList: [], quotes: [], customers: [], activityLog: [], kycPendingClients: [], kycRequests: [],
     activeRole: 'CS', completedRateRequests: [], sentQuotations: [], acceptedQuotations: [], findContext: () => null,
     ...over,
   }).pendingItems
@@ -133,6 +133,15 @@ describe('buildPendingItems: KYC queue', () => {
 })
 
 describe('buildPendingItems: bookings', () => {
+  const queueRow = (over: Partial<PendingConfirmationBooking> = {}): PendingConfirmationBooking => ({
+    booking_id: 7, inq_id: 40, cli_id: 3, client_name: 'TEST-AUDIT-FIX Client (delete me)', lin_id: 1,
+    origin: 'LKCMB', destination: 'DEHAM', vessel: 'MSC GULSUN', voyage: 'FA248W', vessel_etd: '2026-12-20',
+    status: 'request_booking_success', stage: 'booking_request', inttra_reference_number: '2005123456',
+    containers: [{ cont_id: 1, inq_id: 40, com_id: 5, container_type: "40'RF", qty: 2, destination: 'DEHAM', zip_code: null, is_fully_loaded: null, free_time: null, temperature: null, address: null }],
+    commodities: [{ com_id: 5, inq_id: 40, name: 'Tea', com_type: null, description: null, weight: null, remark: null, hs_code: null }],
+    ...over,
+  })
+
   const booking = (id: string, over: Partial<Booking>) => ({
     id, customer_name: 'TEST-AUDIT-FIX Client (delete me)', quantity: 2, container_type: "40'RF", origin: 'LKCMB', destination: 'DEHAM',
     shipping_line: '', vessel_name: 'MSC GULSUN', voyage_number: '', is_urgent: false, procurement_notified: true, created_at: '2026-12-01',
@@ -142,22 +151,24 @@ describe('buildPendingItems: bookings', () => {
   it('labels a booking with no liner as No liner in the Procurement items', () => {
     const items = build({
       activeRole: 'Procurement',
-      bookings: [booking('B-1', { status: 'RA Assigned' }), booking('B-2', { status: 'Booking Request Successful', voyage_number: 'FA248W' })],
+      bookings: [booking('B-1', { status: 'RA Assigned' })],
+      pendingConfirmationBookings: [queueRow({ lin_id: null })],
     })
     expect(items.map(i => i.subtitle)).toEqual([
       "2x 40'RF · No liner · RA# pending",
-      "2x 40'RF · No liner · MSC GULSUN / FA248W",
+      "LKCMB → DEHAM · 2x 40'RF (Tea) · No liner · MSC GULSUN / FA248W · INTTRA 2005123456",
     ])
   })
 
-  it('maps the booking statuses to their steps: Procurement attaches the release order, CS hands it over once received', () => {
+  it('maps the booking statuses to their steps: the bookings list no longer feeds Procurement\'s release-order queue, CS hands it over once received', () => {
     const bookings = [
       booking('B-1', { status: 'Booking Request Successful' }),
       booking('B-2', { status: 'Release Order Received', release_order_attached: true, released_by: null }),
       booking('B-3', { status: 'Release Order Received', release_order_attached: true, released_by: 0 }),
       booking('B-4', { status: 'Booking Request Successful', release_order_attached: true }),
     ]
-    expect(build({ activeRole: 'Procurement', bookings }).map(i => `${i.refId}:${i.actionKind}`)).toEqual(['B-1:attach-release-order'])
+    // Booking Request Successful alone is not an attach item: the pending-confirmation endpoint drives that queue
+    expect(build({ activeRole: 'Procurement', bookings }).map(i => `${i.refId}:${i.actionKind}`)).toEqual([])
     const cs = build({ activeRole: 'CS', bookings }).map(i => `${i.refId}:${i.actionKind}`)
     // released_by 0 is a recorded handoff (== null check), so B-3 has no release item
     expect(cs.filter(k => k.endsWith('release-booking'))).toEqual(['B-2:release-booking'])
@@ -179,5 +190,49 @@ describe('buildPendingItems: new workflow stages', () => {
     const stages = ['booking-confirmed', 'release-order-received', 'shipping-instructions-generated', 'hbl-drafted', 'mbl-drafted', 'pre-advice-sent', 'pre-alert-sent']
     const items = build({ inquiries: stages.map((workflow_stage, i) => inquiry({ id: `INQ-${i}`, inq_id: i + 1, workflow_stage } as Partial<Inquiry>)) })
     expect(items).toEqual([])
+  })
+})
+
+describe('buildPendingItems: the pending-confirmation release-order queue', () => {
+  const row = (over: Partial<PendingConfirmationBooking> = {}): PendingConfirmationBooking => ({
+    booking_id: 7, inq_id: 40, cli_id: 3, client_name: 'TEST-AUDIT-FIX Client (delete me)', lin_id: 1,
+    origin: 'LKCMB', destination: 'DEHAM', vessel: 'MSC GULSUN', voyage: 'FA248W', vessel_etd: '2026-12-20',
+    status: 'request_booking_success', stage: 'booking_request', inttra_reference_number: null,
+    containers: [
+      { cont_id: 1, inq_id: 40, com_id: 5, container_type: '20GP', qty: 2, destination: 'DEHAM', zip_code: null, is_fully_loaded: null, free_time: null, temperature: null, address: null },
+      { cont_id: 2, inq_id: 40, com_id: null, container_type: '40HC', qty: 1, destination: 'DEHAM', zip_code: null, is_fully_loaded: null, free_time: null, temperature: null, address: null },
+    ],
+    commodities: [{ com_id: 5, inq_id: 40, name: 'Tea', com_type: null, description: null, weight: null, remark: null, hs_code: null }],
+    ...over,
+  })
+  const liners = [{ lin_id: 1, name: 'MSC' }] as LinerRecord[]
+
+  it('lists each queue row as an Attach Release Order item for Procurement and Admin, with a booking built from the row', () => {
+    for (const activeRole of ['Procurement', 'Admin'] as const) {
+      const items = build({ activeRole, pendingConfirmationBookings: [row()], linerList: liners })
+      expect(items).toHaveLength(1)
+      expect(items[0]).toMatchObject({
+        refId: 'BKG-7', actionKind: 'attach-release-order', actionLabel: 'Attach Release Order',
+        title: 'Attach release order - TEST-AUDIT-FIX Client (delete me)',
+        subtitle: 'LKCMB → DEHAM · 2x 20GP (Tea), 1x 40HC · MSC · MSC GULSUN / FA248W',
+      })
+      expect(items[0].sourceData.booking).toMatchObject({
+        id: 'BKG-7', booking_id: 7, inq_id: 40, cli_id: 3, lin_id: 1, shipping_line: 'MSC', container_type: '20GP', quantity: 3,
+        vessel_name: 'MSC GULSUN', voyage_number: 'FA248W', vessel_etd: '2026-12-20', status: 'Booking Request Successful', release_order_attached: false,
+      })
+    }
+  })
+
+  it('keeps the known booking\'s other fields, and shows an unknown liner by its id', () => {
+    const known = { id: 'BKG-7', booking_id: 7, quote_id: 'Q-1', notes: 'urgent pickup', bl_type: 'OBL' } as unknown as Booking
+    const items = build({ activeRole: 'Procurement', bookings: [known], pendingConfirmationBookings: [row({ lin_id: 9 })], linerList: liners })
+    expect(items[0].sourceData.booking).toMatchObject({ quote_id: 'Q-1', notes: 'urgent pickup', bl_type: 'OBL', shipping_line: 'Liner #9' })
+  })
+
+  it('is not shown to CS or Sales, and skips rows not at request_booking_success / booking_request', () => {
+    expect(build({ activeRole: 'CS', pendingConfirmationBookings: [row()] })).toEqual([])
+    expect(build({ activeRole: 'Sales', pendingConfirmationBookings: [row()] })).toEqual([])
+    const off = [row({ status: 'other' as 'request_booking_success' }), row({ stage: 'other' as 'booking_request' })]
+    expect(build({ activeRole: 'Procurement', pendingConfirmationBookings: off })).toEqual([])
   })
 })

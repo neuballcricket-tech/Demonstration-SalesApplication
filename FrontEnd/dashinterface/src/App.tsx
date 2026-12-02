@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect, useRef, type ComponentType } from 'react'
+import { lazy, Suspense, useState, useEffect, useRef, useCallback, type ComponentType } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { SearchX } from 'lucide-react'
 import TopBar from './components/layout/TopBar'
@@ -34,6 +34,7 @@ import {
   apiCreateBookingRequest, apiPatchBookingRequest, apiReviewBookingRequest,
   apiConfirmBookingRequest, apiCreateReleaseOrder, apiPatchReleaseOrder,
   apiGetBookingRequests, apiGetReviewedBookingRequests, apiFetchPendingReleaseOrders, apiGetLiners,
+  apiGetPendingConfirmationBookings, type PendingConfirmationBooking,
   apiFetchCompletedRateRequests, apiGetUnsentQuotations, apiGetSentQuotations, apiGetAcceptedQuotations,
   type BackendBookingRecord, type BackendReleaseOrderRecord,
   type UnsentQuotation, type SentQuotationRow, type AcceptedQuotationRow,
@@ -465,6 +466,10 @@ export default function App() {
   }
 
   const handleLogout = () => {
+    pendingConfirmationRequest.current++
+    setPendingConfirmationBookings([])
+    setPendingConfirmationLoading(false)
+    setPendingConfirmationError(null)
     sessionStorage.removeItem('loggedInEmployeeId')
     setLoggedInEmployeeId(null)
     // The next user must not see this user's Workspace lists while theirs load
@@ -565,6 +570,26 @@ export default function App() {
   const [quotes, setQuotes] = useState<Quote[]>([])
   const [shipments, setShipments] = useState<Shipment[]>([])
   const [bookings, setBookings] = useState<Booking[]>([])
+  // Procurement's release-order queue (GET /booking-requests/pending-confirmation). Only the newest request may write it.
+  const [pendingConfirmationBookings, setPendingConfirmationBookings] = useState<PendingConfirmationBooking[]>([])
+  const [pendingConfirmationLoading, setPendingConfirmationLoading] = useState(false)
+  const [pendingConfirmationError, setPendingConfirmationError] = useState<string | null>(null)
+  const pendingConfirmationRequest = useRef(0)
+  const refreshPendingConfirmation = useCallback(async () => {
+    const request = ++pendingConfirmationRequest.current
+    setPendingConfirmationLoading(true)
+    setPendingConfirmationError(null)
+    try {
+      const rows = await apiGetPendingConfirmationBookings()
+      if (request === pendingConfirmationRequest.current) setPendingConfirmationBookings(rows)
+    } catch (err) {
+      if (request === pendingConfirmationRequest.current) {
+        setPendingConfirmationError(err instanceof Error ? err.message : 'Could not load pending bookings')
+      }
+    } finally {
+      if (request === pendingConfirmationRequest.current) setPendingConfirmationLoading(false)
+    }
+  }, [])
   const [vesselSchedules, setVesselSchedules] = useState<VesselSchedule[]>([])
   const [activityLog, setActivityLog] = useState<ActivityEntry[]>([])
   // Reference data - fetched once at startup and cached for the session
@@ -815,6 +840,7 @@ export default function App() {
         ? { ...b, status: 'Booking Request Successful' as const, vessel_name: vesselName, voyage_number: voyageNumber, confirmed_by: activeEmployeeId, confirmed_at: nowStamp() }
         : b
     ))
+    void refreshPendingConfirmation()
   }
 
   const markRaAssigned = async (bookingId: string, raNumber: string, vessel: string, carrier: string) => {
@@ -852,8 +878,8 @@ export default function App() {
     })
   }
 
-  const attachReleaseOrder = async (bookingId: string, fields: ReleaseOrderFields) => {
-    const bkg = bookings.find(b => b.id === bookingId)
+  // Takes the booking itself: a queue row from pending-confirmation may not be in `bookings` yet
+  const attachReleaseOrder = async (bkg: Booking, fields: ReleaseOrderFields) => {
     if (!bkg?.booking_id || !bkg.inq_id || !bkg.cli_id) throw new Error('Booking has not been saved')
     const roPayload: BackendReleaseOrderPayload = {
       inq_id: bkg.inq_id,
@@ -873,10 +899,17 @@ export default function App() {
       cargo_desc: fields.cargo_description || undefined,
     }
     const result = await apiCreateReleaseOrder(roPayload)
-    setBookings(prev => prev.map(b => b.id === bookingId
-      ? { ...b, status: 'Release Order Received' as const, release_order_attached: true, release_order_fields: fields,
-          ro_id: typeof result.ro_id === 'number' ? result.ro_id : b.ro_id }
-      : b))
+    setBookings(prev => {
+      const existing = prev.find(b => b.booking_id === bkg.booking_id)
+      const updated: Booking = {
+        ...(existing ?? bkg),
+        status: 'Release Order Received', release_order_attached: true, release_order_fields: fields,
+        ro_id: typeof result.ro_id === 'number' ? result.ro_id : existing?.ro_id,
+      }
+      return existing ? prev.map(b => b === existing ? updated : b) : [updated, ...prev]
+    })
+    setPendingConfirmationBookings(prev => prev.filter(b => b.booking_id !== bkg.booking_id))
+    void refreshPendingConfirmation()
     // Inquiry ids are String(inq_id) (mapInquiryRows); the backend has already moved the stage
     advanceWorkflow(String(bkg.inq_id), 'release-order-received', true)
   }
@@ -1353,6 +1386,10 @@ export default function App() {
           <Workspace
             inquiries={inquiries}
             bookings={bookings}
+            pendingConfirmationBookings={pendingConfirmationBookings}
+            pendingConfirmationLoading={pendingConfirmationLoading}
+            pendingConfirmationError={pendingConfirmationError}
+            onRefreshPendingConfirmation={refreshPendingConfirmation}
             quotes={quotes}
             customers={customers}
             clientList={clientList}
