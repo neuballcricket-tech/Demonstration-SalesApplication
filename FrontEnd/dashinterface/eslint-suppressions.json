@@ -34,11 +34,6 @@
       "count": 1
     }
   },
-  "src/components/shared/PortCombobox.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/useWebSocket.ts": {
     "react-hooks/immutability": {
       "count": 1

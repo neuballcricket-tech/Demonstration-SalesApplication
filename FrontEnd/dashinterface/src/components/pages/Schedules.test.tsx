@@ -6,7 +6,7 @@ import type { AggregateScheduleRatesResponse, OceanSchedule } from '../../types'
 import { todayISO } from '../ui'
 import Schedules from './Schedules'
 
-const api = vi.hoisted(() => ({ apiGetLiners: vi.fn(), apiGetEnrichedScheduleRates: vi.fn(), apiSearchSchedulesBulk: vi.fn() }))
+const api = vi.hoisted(() => ({ apiGetLiners: vi.fn(), apiGetEnrichedScheduleRates: vi.fn(), apiSearchSchedulesBulk: vi.fn(), apiValidatePort: vi.fn() }))
 vi.mock('../../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../api')>()), ...api }))
 
 type User = ReturnType<typeof userEvent.setup>
@@ -47,7 +47,8 @@ function renderPage() {
 const visible = <T extends HTMLElement>(els: T[]) => els.filter(e => !e.closest('.hidden'))
 const port = (name: 'Origin' | 'Destination', i = 0) => visible(screen.getAllByRole('combobox', { name: `${name}, row ${i + 1}` }))[0]
 const typePort = async (user: User, name: 'Origin' | 'Destination', code: string, i = 0) => {
-  await user.type(port(name, i), code)
+  // Enter checks the port with the backend (mocked below), which commits it
+  await user.type(port(name, i), `${code}{Enter}`)
   await user.keyboard('{Escape}')
 }
 const count = () => screen.getByText(/^\d+ schedules?$|^\d+ of \d+ \(filtered\)$/).textContent
@@ -60,6 +61,9 @@ beforeEach(() => {
   ])
   api.apiGetEnrichedScheduleRates.mockResolvedValue(ENRICHED)
   api.apiSearchSchedulesBulk.mockResolvedValue(SCHEDULES)
+  api.apiValidatePort.mockImplementation(async (q: string) => ({
+    status: 'valid', port: { port_code: q.toUpperCase(), port_name: q.toUpperCase(), country: '', country_code: '' },
+  }))
 })
 
 describe('port pair names', () => {

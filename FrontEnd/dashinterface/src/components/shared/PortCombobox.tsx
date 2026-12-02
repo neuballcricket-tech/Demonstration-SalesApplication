@@ -1,25 +1,24 @@
 /**
- * Two-tier port autocomplete.
+ * Port autocomplete, validated by the backend.
  *
- * Tier 1 - curated list of ~40 frequent Colombo-export ports shown as a searchable dropdown.
- *   Matches on UNLOCODE code or city/country label. Always valid.
- *   Accepts "Port/Country" slash format as well as comma format while filtering.
+ * The curated list of ~40 frequent Colombo-export ports is shown as a searchable dropdown
+ * (matches on UNLOCODE, city/country label, and "Port/Country" slash format).
  *
- * Tier 2 - full UN/LOCODE database (public/ports.json, 99k+ entries) used as a fallback
- *   validator when the user types something not in the curated list.
- *   Accepted input formats:
- *     • UNLOCODE:    "NLRTM" → Rotterdam/Netherlands
- *     • Slash style: "Rotterdam/Netherlands" → NLRTM (reverse value lookup)
- *     • Any mix of slashes, commas and spaces is normalised for comparison.
- *   Fetched lazily on first need; UNLOCODE→label and label→UNLOCODE caches held in module scope.
+ * Every port is checked with the backend (GET /liners/ports/validate) before it is committed:
+ * when one is picked from the list, on Enter, and on blur. The backend answers:
+ *   - valid: the port is committed;
+ *   - ambiguous: the matching ports are listed to choose from;
+ *   - not found: the user can create the port (POST /liners/ports) from a dialog;
+ *   - an error (e.g. the port service is down): the message is shown with a Retry button.
  *
  * Only the 5-character UNLOCODE is sent to the parent via onChange, and the input shows it once
- * committed, with the port's label in the message below.
- * When input is invalid, similar curated suggestions are shown inline.
+ * committed, with the port's name in the message below. Editing the text clears the committed
+ * value (onChange('')) until a port is validated again.
  */
 
-import { useState, useRef, useEffect, useId, type AriaAttributes } from 'react'
-import { ComboBox } from '../ui'
+import { useState, useRef, useEffect, useId, type AriaAttributes, type FormEvent, type MouseEvent, type ReactNode } from 'react'
+import { apiCreatePort, apiValidatePort, type PortNew, type ValidatedPort } from '../../api'
+import { Button, ComboBox, Field, Input, Modal } from '../ui'
 
 // ---------------------------------------------------------------------------
 // Curated port list
@@ -65,7 +64,7 @@ const CURATED_PORTS: CuratedPort[] = [
   { code: 'JPTYO', label: 'Tokyo, Japan' },
   { code: 'JPOSA', label: 'Osaka, Japan' },
   { code: 'JPNGO', label: 'Nagoya, Japan' },
-  // USA (standard UN/LOCODEs - absent from ports.json but authoritative)
+  // USA (standard UN/LOCODEs)
   { code: 'USLAX', label: 'Los Angeles, USA' },
   { code: 'USLGB', label: 'Long Beach, USA' },
   { code: 'USNYC', label: 'New York, USA' },
@@ -84,32 +83,6 @@ const CURATED_PORTS: CuratedPort[] = [
   { code: 'KEMBA', label: 'Mombasa, Kenya' },
   { code: 'ZADUR', label: 'Durban, South Africa' },
 ]
-
-// ---------------------------------------------------------------------------
-// Full ports.json - fetched lazily, cached in module scope
-// ---------------------------------------------------------------------------
-
-let fullPortsCache: Record<string, string> | null = null
-// Reverse map: normalised label → UNLOCODE (built once from fullPortsCache)
-let reversePortsCache: Map<string, string> | null = null
-
-async function getFullPorts(): Promise<Record<string, string>> {
-  if (fullPortsCache) return fullPortsCache
-  const res = await fetch('/ports.json')
-  if (!res.ok) throw new Error('ports.json not available')
-  fullPortsCache = (await res.json()) as Record<string, string>
-  return fullPortsCache
-}
-
-async function getReversePorts(): Promise<Map<string, string>> {
-  if (reversePortsCache) return reversePortsCache
-  const allPorts = await getFullPorts()
-  reversePortsCache = new Map()
-  for (const [code, label] of Object.entries(allPorts)) {
-    reversePortsCache.set(normPort(label), code)
-  }
-  return reversePortsCache
-}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -141,14 +114,122 @@ function filterCurated(query: string): CuratedPort[] {
 }
 
 // ---------------------------------------------------------------------------
+// Create port dialog
+// ---------------------------------------------------------------------------
+
+const UNLOCODE = /^[A-Z]{2}[A-Z0-9]{3}$/
+
+/** Pre-fills the dialog from what was typed: a UNLOCODE, or "Name/Country" / "Name, Country". */
+function newPortFromQuery(query: string): PortNew {
+  if (UNLOCODE.test(query.toUpperCase()) && !/\s/.test(query)) {
+    return { unlocode: query.toUpperCase(), name: '', country: '' }
+  }
+  const [name, country = ''] = query.split(/[/,]/, 2)
+  return { unlocode: '', name: name.trim(), country: country.trim() }
+}
+
+const PORT_FIELDS = [['unlocode', 'UN/LOCODE'], ['name', 'Port name'], ['country', 'Country']] as const
+
+function CreatePortDialog({ initial, onClose, onCreated }: {
+  initial: PortNew
+  onClose: () => void
+  onCreated: (port: PortNew) => void
+}) {
+  const [port, setPort] = useState(initial)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  // In-flight guard: the buttons and fields stay enabled while saving (disabling the focused one would drop focus out of the dialog)
+  const savingRef = useRef(false)
+  const formId = useId()
+  const canSave = UNLOCODE.test(port.unlocode.trim().toUpperCase()) && !!port.name.trim() && !!port.country.trim()
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (savingRef.current || !canSave) return
+    savingRef.current = true
+    setSaving(true)
+    setError('')
+    try {
+      onCreated(await apiCreatePort({
+        unlocode: port.unlocode.trim().toUpperCase(),
+        name: port.name.trim(),
+        country: port.country.trim(),
+      }))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create port')
+    } finally {
+      savingRef.current = false
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Modal
+      isOpen
+      onClose={onClose}
+      title="Create port"
+      size="sm"
+      isDismissable={!saving}
+      footer={
+        <>
+          <Button onClick={() => { if (!savingRef.current) onClose() }}>Cancel</Button>
+          <Button variant="primary" type="submit" form={formId} disabled={!canSave} aria-busy={saving || undefined}>
+            {saving ? 'Creating…' : 'Create port'}
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} onSubmit={submit} className="flex flex-col gap-3">
+        {PORT_FIELDS.map(([field, label]) => (
+          <Field key={field} label={label} required>
+            {ids => (
+              <Input
+                {...ids}
+                value={port[field]}
+                readOnly={saving}
+                maxLength={field === 'unlocode' ? 5 : undefined}
+                onChange={event => setPort(prev => ({ ...prev, [field]: event.target.value }))}
+              />
+            )}
+          </Field>
+        ))}
+        {error && <p role="alert" className="m-0 text-label text-danger">{error}</p>}
+      </form>
+    </Modal>
+  )
+}
+
+// ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
 
 type Validation =
-  | { status: 'idle' }
-  | { status: 'validating' }
+  | { status: 'idle' | 'validating' | 'not_found' }
   | { status: 'valid'; label: string }
-  | { status: 'invalid'; similar: CuratedPort[] }
+  | { status: 'ambiguous'; candidates: ValidatedPort[] }
+  | { status: 'error'; message: string }
+
+/** A curated code from outside (prefill, reset) shows its label; anything else waits for blur or Enter to be checked. */
+function outsideValidation(value: string): Validation {
+  const label = curatedLabel(value)
+  return label ? { status: 'valid', label } : { status: 'idle' }
+}
+
+const portLabel = (name: string, country: string) => [name, country].filter(Boolean).join(', ')
+
+/** A text-sized button inside the message line. */
+function LinkButton({ onClick, children }: { onClick: (e: MouseEvent<HTMLButtonElement>) => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      className="border-none bg-transparent p-0 text-label text-primary underline"
+      onMouseDown={e => e.preventDefault()}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  )
+}
 
 interface PortComboboxProps {
   value: string
@@ -172,177 +253,187 @@ const showAll = () => true
 export default function PortCombobox({ value, onChange, placeholder, id, 'aria-labelledby': ariaLabelledby, 'aria-label': ariaLabel, 'aria-describedby': ariaDescribedby, style, ...aria }: PortComboboxProps) {
   // inputText is what shows in the input:
   //   - While searching: raw query (e.g. "hamb")
-  //   - When committed: the UNLOCODE (e.g. "DEHAM"), with its label in the message below
+  //   - When committed: the UNLOCODE (e.g. "DEHAM"), with its name in the message below
   const [inputText, setInputText] = useState<string>(value)
-  const [validation, setValidation] = useState<Validation>({ status: 'idle' })
+  const [validation, setValidation] = useState<Validation>(() => outsideValidation(value))
+  const [newPort, setNewPort] = useState<PortNew | null>(null)
 
-  const isFocusedRef = useRef(false)
+  // Bumped by every edit and every check, so an older check's answer is dropped
+  const sequence = useRef(0)
+  // The code this component last sent to the parent; a different `value` came from outside
+  const committedValue = useRef(value)
+  const latestOnChange = useRef(onChange)
+  // The text as of the latest edit (the ComboBox may report the same pick twice in one event)
+  const textRef = useRef(value)
   const wrapperRef = useRef<HTMLDivElement>(null)
   const messageId = useId()
 
-  // Sync external value changes (e.g., form reset) into display, but don't
-  // override the user's live input while they're focused.
+  useEffect(() => { latestOnChange.current = onChange }, [onChange])
+  useEffect(() => () => { sequence.current++ }, [])
+
+  // An outside change (form reset, prefill) replaces the text and cancels any check in flight
   useEffect(() => {
-    if (isFocusedRef.current) return
-    if (!value) {
-      setInputText('')
-      setValidation({ status: 'idle' })
-    } else {
-      const lbl = curatedLabel(value)
-      setInputText(value)
-      if (lbl) setValidation({ status: 'valid', label: lbl })
-    }
+    if (value === committedValue.current) return
+    committedValue.current = value
+    textRef.current = value
+    sequence.current++
+    setInputText(value)
+    setValidation(outsideValidation(value))
+    setNewPort(null)
   }, [value])
 
   const suggestions = filterCurated(inputText).map(p => ({ value: p.code, description: p.label }))
 
-  function commitPort(port: CuratedPort) {
-    setInputText(port.code)
-    setValidation({ status: 'valid', label: port.label })
-    onChange(port.code)
+  function uncommitPort() {
+    if (!committedValue.current) return
+    committedValue.current = ''
+    latestOnChange.current('')
   }
 
-  // Called on every keystroke, and with the code when a port is picked from the list.
-  function handleInputChange(text: string) {
-    setInputText(text)
-    setValidation({ status: 'idle' })
+  function commitPort(code: string, label: string) {
+    committedValue.current = code
+    textRef.current = code
+    setInputText(code)
+    setValidation({ status: 'valid', label })
+    latestOnChange.current(code)
+  }
 
-    if (!text.trim()) {
-      onChange('')
+  async function validatePort(query: string) {
+    const request = ++sequence.current
+    uncommitPort()
+    const trimmed = query.trim()
+    if (!trimmed) {
+      setValidation({ status: 'idle' })
       return
     }
-
-    // Auto-commit if the user typed (or picked) an exact curated UNLOCODE
-    const exact = CURATED_PORTS.find(p => p.code === text.trim().toUpperCase())
-    if (exact) commitPort(exact)
-  }
-
-  async function handleBlur(e: React.FocusEvent<HTMLDivElement>) {
-    // Focus moving between the input and the "Did you mean" buttons is not a blur of the field
-    if (e.currentTarget.contains(e.relatedTarget)) return
-    isFocusedRef.current = false
-
-    const raw = inputText.trim()
-    if (!raw || validation.status === 'valid') return
-
-    // 1. Extract leading token as a potential UNLOCODE (letters/digits only)
-    const potentialCode = raw.split(/[\s\u2014-]+/)[0].toUpperCase().replace(/[^A-Z0-9]/g, '')
-
-    // 2. Check curated list by code
-    const curatedByCode = CURATED_PORTS.find(p => p.code === potentialCode)
-    if (curatedByCode) { commitPort(curatedByCode); return }
-
-    // 3. Check curated list by label using normalised comparison
-    //    Accepts "Colombo/Sri Lanka", "Colombo, Sri Lanka", "colombo sri lanka", etc.
-    const rawNorm = normPort(raw)
-    const curatedByLabel = CURATED_PORTS.find(p => normPort(p.label) === rawNorm)
-    if (curatedByLabel) { commitPort(curatedByLabel); return }
-
-    if (raw.length < 3) return
-
-    // 4. Validate against full ports.json
     setValidation({ status: 'validating' })
     try {
-      const allPorts = await getFullPorts()
-
-      // 4a. Try as UNLOCODE key (e.g. "NLRTM")
-      if (potentialCode.length >= 3) {
-        const lbl = allPorts[potentialCode]
-        if (lbl) {
-          setInputText(potentialCode)
-          setValidation({ status: 'valid', label: lbl })
-          onChange(potentialCode)
-          return
-        }
+      const result = await apiValidatePort(trimmed)
+      if (request !== sequence.current) return
+      if (result.status === 'valid') {
+        const { port_code, port_name, country } = result.port
+        commitPort(port_code, portLabel(port_name, country))
+      } else if (result.status === 'ambiguous') {
+        setValidation(result)
+      } else {
+        setValidation({ status: 'not_found' })
       }
-
-      // 4b. Try as Port/Country value (e.g. "Rotterdam/Netherlands").
-      //     Uses the reverse map (built once, then cached) for O(1) lookup.
-      const reverseMap = await getReversePorts()
-      const codeFromLabel = reverseMap.get(rawNorm)
-      if (codeFromLabel) {
-        const portLabel = allPorts[codeFromLabel]
-        setInputText(codeFromLabel)
-        setValidation({ status: 'valid', label: portLabel })
-        onChange(codeFromLabel)
-        return
-      }
-
-      // 4c. Not found - show similar curated suggestions
-      const words = raw.toLowerCase().split(/[\s/,]+/).filter(w => w.length >= 2)
-      const similar = CURATED_PORTS.filter(p =>
-        words.some(w => p.code.toLowerCase().includes(w) || normPort(p.label).includes(w))
-      ).slice(0, 5)
-      setValidation({ status: 'invalid', similar })
-      onChange('')
-    } catch {
-      // ports.json unavailable - pass a 5-char alphanumeric token through as-is
-      if (potentialCode.length === 5) onChange(potentialCode)
-      setValidation({ status: 'idle' })
+    } catch (err) {
+      if (request !== sequence.current) return
+      setValidation({ status: 'error', message: err instanceof Error ? err.message : 'Could not validate port. Please retry.' })
     }
   }
 
-  function pickSimilar(port: CuratedPort, e: React.MouseEvent<HTMLButtonElement>) {
-    // A keyboard press leaves focus on the button, which disappears once the port is valid, so
-    // return focus to the input. A mouse click (mousedown is prevented) leaves focus where it was.
+  // Called on every keystroke, and with the code when a port is picked from the list
+  function handleInputChange(text: string) {
+    if (text === textRef.current) return
+    textRef.current = text
+    sequence.current++
+    uncommitPort()
+    setInputText(text)
+    setValidation({ status: 'idle' })
+  }
+
+  function handleBlur(e: React.FocusEvent<HTMLDivElement>) {
+    // Focus moving between the input and the message buttons is not a blur of the field
+    if (e.currentTarget.contains(e.relatedTarget)) return
+    if (validation.status === 'idle' && inputText.trim()) {
+      void validatePort(committedValue.current || inputText)
+    }
+  }
+
+  // Enter checks the typed text, unless it is picking the highlighted option (the ComboBox handles that).
+  // Capture phase: the ComboBox stops the key from bubbling.
+  function handleKeyDownCapture(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (e.key !== 'Enter' || !inputText.trim()) return
+    const target = e.target as HTMLElement
+    if (target.tagName !== 'INPUT' || target.getAttribute('aria-activedescendant')) return
+    e.preventDefault()
+    void validatePort(committedValue.current || inputText)
+  }
+
+  // A keyboard press leaves focus on a message button, which disappears once the port is valid (or
+  // while it is checked again), so return focus to the input. A mouse click (mousedown is prevented)
+  // leaves focus where it was.
+  function keepFocus(e: MouseEvent<HTMLButtonElement>, action: () => void) {
     const hadFocus = document.activeElement === e.currentTarget
-    commitPort(port)
+    action()
     if (hadFocus) wrapperRef.current?.querySelector('input')?.focus()
   }
 
-  return (
-    <div
-      ref={wrapperRef}
-      className="flex flex-col gap-0.5"
-      style={style}
-      onFocus={() => { isFocusedRef.current = true }}
-      onBlur={handleBlur}
-    >
-      <ComboBox
-        items={suggestions}
-        filter={showAll}
-        value={inputText}
-        onChange={handleInputChange}
-        placeholder={placeholder ?? 'Type port name or UNLOCODE'}
-        aria-label={ariaLabelledby ? undefined : (ariaLabel ?? placeholder ?? 'Type port name or UNLOCODE')}
-        aria-labelledby={ariaLabelledby}
-        aria-describedby={[ariaDescribedby, validation.status !== 'idle' && messageId].filter(Boolean).join(' ') || undefined}
-        {...aria}
-        isInvalid={validation.status === 'invalid'}
-        id={id}
-        menuTrigger="focus"
-      />
+  const isInvalid = validation.status === 'not_found' || validation.status === 'error'
 
-      <div id={messageId} className="text-label">
-        {validation.status === 'validating' && (
-          <span className="text-fg-muted">Checking port...</span>
-        )}
-        {validation.status === 'valid' && (
-          <span className="text-success">✓ {validation.label}</span>
-        )}
-        {validation.status === 'invalid' && (
-          <span className="text-danger">
-            Port not recognised.
-            {validation.similar.length > 0 && (
-              <> Did you mean:{' '}
-                {validation.similar.map((p, i) => (
-                  <span key={p.code}>
-                    <button
-                      type="button"
-                      className="border-none bg-transparent p-0 text-label text-primary underline"
-                      onMouseDown={e => e.preventDefault()}
-                      onClick={e => pickSimilar(p, e)}
-                    >
-                      {p.code}
-                    </button>
-                    {i < validation.similar.length - 1 ? ', ' : ''}
-                  </span>
-                ))}
-              </>
-            )}
-          </span>
-        )}
+  return (
+    <>
+      <div
+        ref={wrapperRef}
+        className="flex flex-col gap-0.5"
+        style={style}
+        onBlur={handleBlur}
+        onKeyDownCapture={handleKeyDownCapture}
+      >
+        <ComboBox
+          items={suggestions}
+          filter={showAll}
+          value={inputText}
+          onChange={handleInputChange}
+          onPick={code => void validatePort(code)}
+          placeholder={placeholder ?? 'Type port name or UNLOCODE'}
+          aria-label={ariaLabelledby ? undefined : (ariaLabel ?? placeholder ?? 'Type port name or UNLOCODE')}
+          aria-labelledby={ariaLabelledby}
+          aria-describedby={[ariaDescribedby, validation.status !== 'idle' && messageId].filter(Boolean).join(' ') || undefined}
+          {...aria}
+          isInvalid={isInvalid}
+          id={id}
+          menuTrigger="focus"
+        />
+
+        <div id={messageId} className="text-label">
+          {validation.status === 'validating' && (
+            <span role="status" className="text-fg-muted">Checking port...</span>
+          )}
+          {validation.status === 'valid' && (
+            <span className="text-success">✓ {validation.label}</span>
+          )}
+          {validation.status === 'ambiguous' && (
+            <span className="text-fg">
+              Choose a matching port:{' '}
+              {validation.candidates.map((port, i) => (
+                <span key={port.port_code}>
+                  <LinkButton onClick={e => keepFocus(e, () => commitPort(port.port_code, portLabel(port.port_name, port.country)))}>
+                    {port.port_code} - {portLabel(port.port_name, port.country)}
+                  </LinkButton>
+                  {i < validation.candidates.length - 1 ? ', ' : ''}
+                </span>
+              ))}
+            </span>
+          )}
+          {validation.status === 'not_found' && (
+            <span role="alert" className="text-danger">
+              Port not recognised.{' '}
+              <LinkButton onClick={() => setNewPort(newPortFromQuery(inputText.trim()))}>Create port</LinkButton>
+            </span>
+          )}
+          {validation.status === 'error' && (
+            <span role="alert" className="text-danger">
+              {validation.message}{' '}
+              <LinkButton onClick={e => keepFocus(e, () => void validatePort(inputText))}>Retry</LinkButton>
+            </span>
+          )}
+        </div>
       </div>
-    </div>
+
+      {newPort && (
+        <CreatePortDialog
+          initial={newPort}
+          onClose={() => setNewPort(null)}
+          onCreated={port => {
+            setNewPort(null)
+            commitPort(port.unlocode, portLabel(port.name, port.country))
+            wrapperRef.current?.querySelector('input')?.focus()
+          }}
+        />
+      )}
+    </>
   )
 }

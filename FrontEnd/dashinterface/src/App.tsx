@@ -283,6 +283,7 @@ export default function App() {
     Promise.all([apiGetClientsDb(), apiGetLiners()])
       .then(([cl, liners]) => {
         setClientList(cl)
+        setLinerList(liners)
         setCustomers(cl.map(r => ({
           id:            String(r.cli_id),
           name:          r.name,
@@ -414,6 +415,7 @@ export default function App() {
     flash(`${inquiryId} → ${stageLabel}`)
   }
 
+  const [linerList, setLinerList] = useState<LinerRecord[]>([])
   const [inquiries, setInquiries] = useState<Inquiry[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
   const [missingItems, _setMissingItems] = useState<MissingItem[]>([])
@@ -1189,7 +1191,7 @@ export default function App() {
           />
         )
       case 'rate-list':
-        return <RateList onFlash={flash} />
+        return <RateList onFlash={flash} linerList={linerList} />
       case 'booking-list':
         return <BookingList bookings={bookings} activityLog={activityLog} />
       case 'followups':
@@ -1267,6 +1269,7 @@ export default function App() {
         return (
           <NewInquiry
             clientList={clientList}
+            linerList={linerList}
             contactPersonList={contactPersonList}
             activeEmployee={activeEmployee}
             onCreateInquiry={addInquiry}

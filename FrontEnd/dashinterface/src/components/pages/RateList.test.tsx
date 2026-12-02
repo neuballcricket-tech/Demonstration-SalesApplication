@@ -3,10 +3,10 @@ import userEvent from '@testing-library/user-event'
 import { I18nProvider } from 'react-aria-components'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { RoleContext, type RoleContextValue } from '../../RoleContext'
-import type { UnifiedRate } from '../../types'
+import type { LinerRecord, UnifiedRate } from '../../types'
 import RateList from './RateList'
 
-const api = vi.hoisted(() => ({ apiFetchAllRates: vi.fn(), apiUpdateRate: vi.fn(), apiGetLiners: vi.fn(), apiGetTradeLanes: vi.fn() }))
+const api = vi.hoisted(() => ({ apiFetchAllRates: vi.fn(), apiUpdateRate: vi.fn(), apiGetTradeLanes: vi.fn() }))
 vi.mock('../../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../api')>()), ...api }))
 
 type User = ReturnType<typeof userEvent.setup>
@@ -32,11 +32,18 @@ const roleFor = (activeRole: string) => ({
   canAccessPage: () => true,
 } as unknown as RoleContextValue)
 
+// The backend repeats liner names; each value must be listed once
+const LINERS = [
+  { lin_id: 2, name: 'MSC', scac: 'MSCU', is_on_intra: true, has_portal: false },
+  { lin_id: 7, name: 'MSC', scac: 'MSCU', is_on_intra: true, has_portal: false },
+  { lin_id: 4, name: 'Hapag-Lloyd', scac: null, is_on_intra: true, has_portal: false },
+] as LinerRecord[]
+
 function renderList(activeRole = 'Admin') {
   const onFlash = vi.fn()
   render(
     <I18nProvider locale="en-GB">
-      <RoleContext.Provider value={roleFor(activeRole)}><RateList onFlash={onFlash} /></RoleContext.Provider>
+      <RoleContext.Provider value={roleFor(activeRole)}><RateList onFlash={onFlash} linerList={LINERS} /></RoleContext.Provider>
     </I18nProvider>,
   )
   return { onFlash, user: userEvent.setup({ delay: null }) }
@@ -61,12 +68,6 @@ beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset()
   api.apiFetchAllRates.mockResolvedValue(RATES)
   api.apiUpdateRate.mockResolvedValue({ success: true })
-  // The backend repeats liner names; each value must be listed once
-  api.apiGetLiners.mockResolvedValue([
-    { lin_id: 2, name: 'MSC', scac: 'MSCU', is_on_intra: true, has_portal: false },
-    { lin_id: 7, name: 'MSC', scac: 'MSCU', is_on_intra: true, has_portal: false },
-    { lin_id: 4, name: 'Hapag-Lloyd', scac: null, is_on_intra: true, has_portal: false },
-  ])
   api.apiGetTradeLanes.mockResolvedValue([{ trln_id: 1, trln_name: 'Asia - North Europe' }, { trln_id: 2, trln_name: 'Asia - Mediterranean' }])
 })
 
@@ -97,6 +98,13 @@ describe('RateList filters', () => {
     await user.clear(screen.getByRole('textbox', { name: 'Destination' }))
     await user.type(screen.getByRole('textbox', { name: 'Container Type' }), 'zz')
     expect(screen.getByText('No rates match these filters.')).toBeInTheDocument()
+  })
+
+  it('lists a rate the backend repeats only once', async () => {
+    api.apiFetchAllRates.mockResolvedValue([...RATES, RATES[2], RATES[0]])
+    renderList()
+    expect(await screen.findByText('Showing 3 of 3')).toBeInTheDocument()
+    expect(ids()).toEqual(['902', '901', '4'])
   })
 
   it('limits CS and Sales to FAK, Tariff and Spot rates with no edit action', async () => {

@@ -1,4 +1,4 @@
-import { useState, useEffect, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ArrowLeft, Plus, Save, X } from 'lucide-react'
 import {
   SBUS, INQUIRY_PRIORITIES, COMMODITY_TYPES, CONTAINER_TYPES, CONTAINER_TYPE_LABELS,
@@ -8,7 +8,6 @@ import {
   type SBU, type DeliveryType,
   type InquiryPriority, type CommodityType, type ContainerType,
 } from '../../types'
-import { apiGetLiners } from '../../api'
 import TagInput from '../shared/TagInput'
 import PortCombobox from '../shared/PortCombobox'
 import SearchCombobox from '../shared/SearchCombobox'
@@ -61,19 +60,20 @@ function SubHead({ children }: { children: ReactNode }) {
 interface NewInquiryProps {
   clientList: ClientRecord[]
   contactPersonList: ContactPersonRecord[]
+  linerList: LinerRecord[]
   activeEmployee: { id: number; name: string }
   onCreateInquiry: (data: Omit<Inquiry, 'id' | 'created_at' | 'status' | 'completed_at' | 'followup_note' | 'inquiry_text'>) => Promise<Inquiry>
   onFlash: (msg: string, action?: { label: string; onClick: () => void }) => void
   onGoBack: () => void
 }
 
-export default function NewInquiry({ clientList, contactPersonList, activeEmployee, onCreateInquiry, onGoBack }: NewInquiryProps) {
+export default function NewInquiry({ clientList, contactPersonList, linerList, activeEmployee, onCreateInquiry, onGoBack }: NewInquiryProps) {
   // Inquiry-level state
   const [niCustomer, setNiCustomer] = useState('')
   const [saving, setSaving] = useState(false)
   const [niOrigin, setNiOrigin] = useState('')
   const [niChannel, setNiChannel] = useState<Channel>('Email')
-  const [niSbu, setNiSbu] = useState<SBU>('Ocean Imports')
+  const [niSbu, setNiSbu] = useState<SBU>('Ocean Exports')
   const [niDelivery, setNiDelivery] = useState<DeliveryType>('port-to-port')
   const [niPriority, setNiPriority] = useState<InquiryPriority>('Medium')
   const [niIncoterm, setNiIncoterm] = useState('')
@@ -87,13 +87,10 @@ export default function NewInquiry({ clientList, contactPersonList, activeEmploy
 
   // Multi-container state
   const [containers, setContainers] = useState<ContainerLine[]>([emptyContainerLine()])
-
-  // Reference data - liners fetched locally; clients/contacts come from app-level cache via props
-  const [linerList, setLinerList] = useState<LinerRecord[]>([])
-
-  useEffect(() => {
-    apiGetLiners().then(setLinerList).catch(() => {})
-  }, [])
+  const originCode = niOrigin.trim().toUpperCase()
+  const matchesOrigin = (destination: string) => originCode !== '' && destination.trim().toUpperCase() === originCode
+  const hasMatchingDestination = containers.some(container => matchesOrigin(container.destination))
+  const canSave = Boolean(niCustomer.trim() && originCode && containers.every(container => container.destination.trim()) && !hasMatchingDestination)
 
   const formatLinerLabel = (name: string) => {
     const l = linerList.find(x => x.name === name)
@@ -121,7 +118,7 @@ export default function NewInquiry({ clientList, contactPersonList, activeEmploy
 
   const resetForm = () => {
     setNiCustomer(''); setNiOrigin('')
-    setNiChannel('Email'); setNiSbu('Ocean Imports'); setNiDelivery('port-to-port')
+    setNiChannel('Email'); setNiSbu('Ocean Exports'); setNiDelivery('port-to-port')
     setNiPriority('Medium'); setNiIncoterm(''); setNiCargoReadyDate(''); setNiPreferredRate('')
     setNiPreferredLiners([])
     setNiRemark('')
@@ -145,7 +142,7 @@ export default function NewInquiry({ clientList, contactPersonList, activeEmploy
 
   const handleSave = async () => {
     const customerName = niCustomer.trim()
-    if (!customerName || saving) return
+    if (!canSave || saving) return
     const firstContainer = containers[0]
     const autoRequest = [
       firstContainer ? `${firstContainer.quantity}x ${firstContainer.containerType}` : '',
@@ -162,8 +159,8 @@ export default function NewInquiry({ clientList, contactPersonList, activeEmploy
         ...(matchedCli ? { cli_id: matchedCli.cli_id } : {}),
         ...(matchedCp  ? { cpid:   matchedCp.cp_id   } : {}),
         request: autoRequest,
-        origin: niOrigin.trim(),
-        destination: firstContainer?.destination.trim() ?? '',
+        origin: originCode,
+        destination: firstContainer.destination.trim(),
         delivery_type: niDelivery,
         sbu: niSbu,
         employee_id: activeEmployee.id,
@@ -193,8 +190,6 @@ export default function NewInquiry({ clientList, contactPersonList, activeEmploy
       setSaving(false)
     }
   }
-
-  const canSave = !!niCustomer.trim()
 
   const channelLabel = niChannel === 'Email' ? 'Email Address' : niChannel === 'WhatsApp' ? 'WhatsApp Number' : niChannel === 'Phone' ? 'Phone Number' : 'WeChat ID'
 
@@ -333,7 +328,7 @@ export default function NewInquiry({ clientList, contactPersonList, activeEmploy
               {ids => <Input {...ids} value={c.commodityName} onChange={e => updateContainer(idx, { commodityName: e.target.value })} placeholder="e.g. Cotton T-shirts" />}
             </Field>
 
-            <Field label="Destination" required>
+            <Field label="Destination" required error={matchesOrigin(c.destination) ? 'Destination must differ from origin.' : undefined}>
               {ids => <PortCombobox {...ids} value={c.destination} onChange={dest => updateContainer(idx, { destination: dest })} placeholder="e.g. Hamburg/Germany" />}
             </Field>
             <Field label="Container" required>

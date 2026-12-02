@@ -5,7 +5,7 @@ import {
   type UnifiedRate, type RateSourceType,
   type LinerRecord, type TradeLaneRecord,
 } from '../../types'
-import { apiFetchAllRates, apiUpdateRate, apiGetLiners, apiGetTradeLanes } from '../../api'
+import { apiFetchAllRates, apiUpdateRate, apiGetTradeLanes } from '../../api'
 import { useRole } from '../../RoleContext'
 import {
   Badge, Button, Checkbox, DatePicker, EmptyState, Field, Input, LoadingState, Modal, NumberInput, Select, Textarea, Tooltip,
@@ -269,7 +269,12 @@ function detailFields(r: UnifiedRate): [string, string][] {
 // Component
 // ---------------------------------------------------------------------------
 
-export default function RateList({ onFlash }: { onFlash: (msg: string) => void }) {
+interface RateListProps {
+  onFlash: (msg: string) => void
+  linerList: LinerRecord[]
+}
+
+export default function RateList({ onFlash, linerList }: RateListProps) {
   const { activeRole } = useRole()
   const isRestrictedRole = activeRole === 'CS' || activeRole === 'Sales'
 
@@ -278,7 +283,7 @@ export default function RateList({ onFlash }: { onFlash: (msg: string) => void }
   const [loading, setLoading] = useState(false)
   const [loaded, setLoaded] = useState(false)
 
-  const [liners, setLiners] = useState<LinerRecord[]>([])
+  const liners = linerList
   const [tradeLanes, setTradeLanes] = useState<TradeLaneRecord[]>([])
 
   // ---- Filter state ----
@@ -315,7 +320,17 @@ export default function RateList({ onFlash }: { onFlash: (msg: string) => void }
   const loadRates = () => {
     setLoading(true)
     apiFetchAllRates()
-      .then(data => { setRates(data); setLoaded(true) })
+      .then(data => {
+        // Deduplicate by id - backend JOINs can produce repeated rows
+        const seen = new Set<string>()
+        const deduped = data.filter(r => {
+          if (seen.has(r.id)) return false
+          seen.add(r.id)
+          return true
+        })
+        setRates(deduped)
+        setLoaded(true)
+      })
       .catch(err => { console.error('[RateList] apiFetchAllRates failed:', err); setLoaded(true) })
       .finally(() => setLoading(false))
   }
@@ -393,7 +408,6 @@ export default function RateList({ onFlash }: { onFlash: (msg: string) => void }
 
   // ---- Fetch reference data on mount ----
   useEffect(() => {
-    apiGetLiners().then(setLiners).catch(() => {})
     apiGetTradeLanes().then(setTradeLanes).catch(() => {})
     loadRates()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps

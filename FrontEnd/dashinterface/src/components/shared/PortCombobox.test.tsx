@@ -1,18 +1,31 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { PortValidationResult, ValidatedPort } from '../../api'
 import PortCombobox from './PortCombobox'
 import { Field } from '../ui'
 
-// Stand-in for public/ports.json (UNLOCODE -> "Port/Country").
-const PORTS_JSON = { LKGAL: 'Galle/Sri Lanka', NLRTM: 'Rotterdam/Netherlands' }
+const api = vi.hoisted(() => ({ apiValidatePort: vi.fn(), apiCreatePort: vi.fn() }))
+vi.mock('../../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../api')>()), ...api }))
 
-beforeAll(() => {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => ({ ok: true, json: async () => PORTS_JSON })),
-  )
+// Stand-in for the backend port table
+const PORTS: ValidatedPort[] = [
+  { port_code: 'LKCMB', port_name: 'Colombo', country: 'Sri Lanka', country_code: 'LK' },
+  { port_code: 'DEHAM', port_name: 'Hamburg', country: 'Germany', country_code: 'DE' },
+  { port_code: 'SGSIN', port_name: 'Singapore', country: 'Singapore', country_code: 'SG' },
+  { port_code: 'LKGAL', port_name: 'Galle', country: 'Sri Lanka', country_code: 'LK' },
+]
+const norm = (s: string) => s.toLowerCase().replace(/[/,]+/g, ' ').replace(/\s+/g, ' ').trim()
+function validate(q: string): PortValidationResult {
+  const n = norm(q)
+  const port = PORTS.find(p => p.port_code.toLowerCase() === n || norm(`${p.port_name} ${p.country}`) === n)
+  return port ? { status: 'valid', port } : { status: 'not_found' }
+}
+
+beforeEach(() => {
+  api.apiValidatePort.mockReset().mockImplementation(async (q: string) => validate(q))
+  api.apiCreatePort.mockReset().mockImplementation(async (port: unknown) => port)
 })
 
 function Harness({ initial = '', onChange = () => {} }: { initial?: string; onChange?: (code: string) => void }) {
@@ -72,12 +85,15 @@ describe('PortCombobox', () => {
     expect(onChange).not.toHaveBeenCalled()
   })
 
-  it('typing a known code selects it', async () => {
+  it('a typed code is checked with the backend on Enter, then committed', async () => {
     const onChange = vi.fn()
     const user = userEvent.setup()
     render(<Harness onChange={onChange} />)
     await user.type(screen.getByRole('combobox'), 'deham')
-    expect(onChange).toHaveBeenLastCalledWith('DEHAM')
+    expect(onChange).not.toHaveBeenCalled()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith('DEHAM'))
+    expect(api.apiValidatePort).toHaveBeenCalledWith('deham')
     expect(screen.getByRole('combobox')).toHaveValue('DEHAM')
     expect(screen.getByText('✓ Hamburg, Germany')).toBeInTheDocument()
   })
@@ -88,8 +104,10 @@ describe('PortCombobox', () => {
     render(<Harness onChange={onChange} />)
     await user.type(screen.getByRole('combobox'), 'hamb')
     await user.click(screen.getByRole('option', { name: 'DEHAM' }))
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith('DEHAM'))
     expect(onChange).toHaveBeenCalledTimes(1)
-    expect(onChange).toHaveBeenCalledWith('DEHAM')
+    expect(api.apiValidatePort).toHaveBeenCalledTimes(1)
+    expect(api.apiValidatePort).toHaveBeenCalledWith('DEHAM')
     expect(screen.getByRole('combobox')).toHaveValue('DEHAM')
     expect(screen.getByText('✓ Hamburg, Germany')).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
@@ -102,9 +120,9 @@ describe('PortCombobox', () => {
     await user.type(screen.getByRole('combobox'), 'singap')
     await user.keyboard('{ArrowDown}{Enter}')
     await user.tab()
-    await new Promise((r) => setTimeout(r, 200))
-    expect(onChange).toHaveBeenLastCalledWith('SGSIN')
-    expect(screen.getByText('✓ Singapore')).toBeInTheDocument()
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith('SGSIN'))
+    expect(screen.getByText('✓ Singapore, Singapore')).toBeInTheDocument()
+    expect(api.apiValidatePort).toHaveBeenCalledTimes(1)
   })
 
   it('clearing the input calls onChange with an empty string', async () => {
@@ -115,7 +133,18 @@ describe('PortCombobox', () => {
     expect(onChange).toHaveBeenLastCalledWith('')
   })
 
-  it('blur resolves a curated "Port/Country" label to its code', async () => {
+  it('editing a committed port clears the parent value until it is checked again', async () => {
+    const onChange = vi.fn()
+    const user = userEvent.setup()
+    render(<Harness initial="LKCMB" onChange={onChange} />)
+    await user.type(screen.getByRole('combobox'), 'X')
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onChange).toHaveBeenLastCalledWith('')
+    expect(screen.getByRole('combobox')).toHaveValue('LKCMBX')
+    expect(screen.queryByText(/✓/)).not.toBeInTheDocument()
+  })
+
+  it('blur resolves a "Port/Country" label to its code', async () => {
     const onChange = vi.fn()
     const user = userEvent.setup()
     render(<Harness onChange={onChange} />)
@@ -125,57 +154,117 @@ describe('PortCombobox', () => {
     expect(await screen.findByText('✓ Colombo, Sri Lanka')).toBeInTheDocument()
   })
 
-  it('blur accepts a UNLOCODE from the full ports list', async () => {
+  it('blur accepts a UNLOCODE the backend knows', async () => {
     const onChange = vi.fn()
     const user = userEvent.setup()
     render(<Harness onChange={onChange} />)
     await user.type(screen.getByRole('combobox'), 'lkgal')
     await user.tab()
     await waitFor(() => expect(onChange).toHaveBeenLastCalledWith('LKGAL'))
-    expect(await screen.findByText('✓ Galle/Sri Lanka')).toBeInTheDocument()
+    expect(await screen.findByText('✓ Galle, Sri Lanka')).toBeInTheDocument()
   })
 
-  it('blur accepts a "Port/Country" value from the full ports list', async () => {
+  it('shows "Checking port..." while the backend answers, and drops an answer to older text', async () => {
+    let answer!: (r: PortValidationResult) => void
+    api.apiValidatePort.mockImplementationOnce(() => new Promise(r => { answer = r }))
     const onChange = vi.fn()
     const user = userEvent.setup()
     render(<Harness onChange={onChange} />)
-    await user.type(screen.getByRole('combobox'), 'Galle, Sri Lanka')
+    const input = screen.getByRole('combobox')
+    await user.type(input, 'deham')
     await user.tab()
-    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith('LKGAL'))
+    expect(await screen.findByRole('status')).toHaveTextContent('Checking port...')
+    // Typing again before the answer arrives makes that answer stale
+    await user.type(input, 'x')
+    answer({ status: 'valid', port: PORTS[1] })
+    await new Promise(r => setTimeout(r, 0))
+    expect(onChange).not.toHaveBeenCalled()
+    expect(input).toHaveValue('dehamx')
   })
 
-  it('unknown port shows the not-recognised message with suggestions', async () => {
+  it('an ambiguous answer lists the matching ports to choose from', async () => {
+    api.apiValidatePort.mockResolvedValueOnce({ status: 'ambiguous', candidates: [PORTS[0], PORTS[3]] })
     const onChange = vi.fn()
     const user = userEvent.setup()
     render(<Harness onChange={onChange} />)
-    await user.type(screen.getByRole('combobox'), 'hamburg xyz')
+    await user.type(screen.getByRole('combobox'), 'Sri Lanka')
     await user.tab()
-    expect(await screen.findByText(/Port not recognised\./)).toBeInTheDocument()
-    expect(screen.getByText(/Did you mean:/)).toBeInTheDocument()
-    expect(onChange).toHaveBeenLastCalledWith('')
+    expect(await screen.findByText(/Choose a matching port:/)).toBeInTheDocument()
+    expect(screen.getByRole('combobox')).toHaveAccessibleDescription(/Choose a matching port:/)
+    const galle = screen.getByRole('button', { name: 'LKGAL - Galle, Sri Lanka' })
+    galle.focus()
+    await user.keyboard('{Enter}')
+    expect(onChange).toHaveBeenLastCalledWith('LKGAL')
+    expect(screen.getByText('✓ Galle, Sri Lanka')).toBeInTheDocument()
+    // Pressed from the keyboard: focus goes back to the input
+    expect(screen.getByRole('combobox')).toHaveFocus()
+  })
+
+  it('a service error shows the message with a Retry that checks again', async () => {
+    api.apiValidatePort.mockRejectedValueOnce(new Error('The port service is unavailable. Please retry.'))
+    const onChange = vi.fn()
+    const user = userEvent.setup()
+    render(<Harness onChange={onChange} />)
+    await user.type(screen.getByRole('combobox'), 'deham')
+    await user.tab()
+    expect(await screen.findByRole('alert')).toHaveTextContent('The port service is unavailable. Please retry.')
+    expect(screen.getByRole('combobox')).toHaveAttribute('aria-invalid', 'true')
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith('DEHAM'))
+    expect(api.apiValidatePort).toHaveBeenCalledTimes(2)
+  })
+
+  it('an unknown port offers to create it, and the created port is committed', async () => {
+    api.apiValidatePort.mockResolvedValueOnce({ status: 'not_found' })
+    const onChange = vi.fn()
+    const user = userEvent.setup()
+    render(<Harness onChange={onChange} />)
+    await user.type(screen.getByRole('combobox'), 'Hambantota/Sri Lanka')
+    await user.tab()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Port not recognised.')
+    expect(onChange).not.toHaveBeenCalled()
     expect(screen.getByRole('combobox')).toHaveAttribute('aria-invalid', 'true')
     expect(screen.getByRole('combobox')).toHaveAccessibleDescription(/Port not recognised\./)
-    const deham = screen.getByRole('button', { name: 'DEHAM' })
-    // Looks like a link: reset native button chrome, message-sized text
-    expect(deham).toHaveClass('border-none', 'bg-transparent', 'p-0', 'text-label', 'text-primary', 'underline')
-    await user.click(deham)
-    expect(onChange).toHaveBeenLastCalledWith('DEHAM')
-    expect(screen.getByText('✓ Hamburg, Germany')).toBeInTheDocument()
-    // A mouse click does not pull focus back into the input (which would reopen the list)
-    expect(screen.getByRole('combobox')).not.toHaveFocus()
+    // The dialog only opens when asked for
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Create port' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Create port' })
+    const d = within(dialog)
+    // Pre-filled from the typed "Name/Country"
+    expect(d.getByRole('textbox', { name: 'Port name' })).toHaveValue('Hambantota')
+    expect(d.getByRole('textbox', { name: 'Country' })).toHaveValue('Sri Lanka')
+    const create = screen.getByRole('button', { name: 'Create port' })
+    expect(create).toBeDisabled() // no UN/LOCODE yet
+    await user.type(d.getByRole('textbox', { name: 'UN/LOCODE' }), 'lkhbaz')
+    expect(d.getByRole('textbox', { name: 'UN/LOCODE' })).toHaveValue('lkhba') // 5 characters at most
+    await user.click(create)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(api.apiCreatePort).toHaveBeenCalledWith({ unlocode: 'LKHBA', name: 'Hambantota', country: 'Sri Lanka' })
+    expect(onChange).toHaveBeenLastCalledWith('LKHBA')
+    expect(screen.getByRole('combobox')).toHaveValue('LKHBA')
+    expect(screen.getByText('✓ Hambantota, Sri Lanka')).toBeInTheDocument()
   })
 
-  it('a "Did you mean" button pressed from the keyboard returns focus to the input', async () => {
+  it('a typed UN/LOCODE pre-fills the code; a failed create keeps the dialog open with the error', async () => {
+    api.apiValidatePort.mockResolvedValueOnce({ status: 'not_found' })
+    api.apiCreatePort.mockRejectedValueOnce(new Error('Port already exists'))
     const onChange = vi.fn()
     const user = userEvent.setup()
     render(<Harness onChange={onChange} />)
-    await user.type(screen.getByRole('combobox'), 'hamburg xyz')
-    await user.tab()
-    const deham = await screen.findByRole('button', { name: 'DEHAM' })
-    deham.focus()
+    await user.type(screen.getByRole('combobox'), 'lkhba')
     await user.keyboard('{Enter}')
-    expect(onChange).toHaveBeenLastCalledWith('DEHAM')
-    expect(screen.getByRole('combobox')).toHaveFocus()
+    await user.click(await screen.findByRole('button', { name: 'Create port' }))
+    const d = within(await screen.findByRole('dialog', { name: 'Create port' }))
+    expect(d.getByRole('textbox', { name: 'UN/LOCODE' })).toHaveValue('LKHBA')
+    await user.type(d.getByRole('textbox', { name: 'Port name' }), 'Hambantota')
+    await user.type(d.getByRole('textbox', { name: 'Country' }), 'Sri Lanka')
+    await user.click(screen.getByRole('button', { name: 'Create port' }))
+    expect(await d.findByRole('alert')).toHaveTextContent('Port already exists')
+    expect(onChange).not.toHaveBeenCalled()
+    await user.click(d.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getByText(/Port not recognised\./)).toBeInTheDocument()
   })
 
   it('shows an external value as its code with the label message, and resets', async () => {
@@ -225,7 +314,7 @@ describe('PortCombobox', () => {
       </>,
     )
     const input = screen.getByRole('combobox', { name: 'From' })
-    await user.type(input, 'LKCMB')
-    expect(input).toHaveAccessibleDescription('Required ✓ Colombo, Sri Lanka')
+    await user.type(input, 'LKCMB{Enter}')
+    await waitFor(() => expect(input).toHaveAccessibleDescription('Required ✓ Colombo, Sri Lanka'))
   })
 })
