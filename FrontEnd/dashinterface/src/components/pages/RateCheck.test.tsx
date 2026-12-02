@@ -50,7 +50,7 @@ const schedule = (schedule_id: number, liner_name: string, vessel_name: string) 
   schedule_id, scac: 'TEST', lin_id: 1, liner_name, vessel_name, voyage_number: '610W', origin_unloc: 'LKCMB', destination_unloc: 'DEHAM',
   origin_departure_date: '2026-12-05T00:00:00', destination_arrival_date: '2026-12-29T00:00:00', total_duration: 24, schedule_type: 'Direct',
 })
-// Keyed by schedule id, as the brief's schedule-rate lookup expects
+// Keyed by schedule id here; the backend keys by position (see the brief test with BY_POSITION)
 const AGGREGATE: AggregateScheduleRatesResponse = {
   9101: { schedule: schedule(9101, 'Maersk', 'TEST-AUDIT-FIX Vessel A'), tariff_rates: [rate(501, '20GP', 1450), rate(502, '40GP', 2350)], fak_rates: [rate(601, '40HC', 2200)], special_rate: [], vessel_by_vessel_rate: [], nac: [], contracted_rates: [] },
   9102: { schedule: schedule(9102, 'MSC', 'TEST-AUDIT-FIX Vessel B'), tariff_rates: [rate(511, '20GP', 1500)], fak_rates: [], special_rate: [], vessel_by_vessel_rate: [], nac: [], contracted_rates: [] },
@@ -250,6 +250,18 @@ describe('RateCheck rate selection', () => {
     expect(api.apiCreateRateRequest).toHaveBeenCalledTimes(1)
     expect(api.apiCreateRateRequest.mock.calls[0][0].selected_schedules.map((s: { vessel_name: string }) => s.vessel_name)).toEqual(['TEST-AUDIT-FIX Vessel B'])
     expect(api.apiAddRateRequestOption).toHaveBeenCalledWith(77, { request_id: 77, rate_type: 'tariff_rates', rate_id: 511, schedule_id: 9102 })
+  })
+
+  it('the brief finds the selected schedule rates by schedule id when the response is keyed by position', async () => {
+    const BY_POSITION = { 0: AGGREGATE[9101], 1: AGGREGATE[9102] } as AggregateScheduleRatesResponse
+    api.apiGetEnrichedScheduleRates.mockResolvedValue(BY_POSITION)
+    const { user } = renderRateCheck('cs-sales')
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Tariff rates for MSC TEST-AUDIT-FIX Vessel B / 610W' }))
+    await user.click(screen.getByRole('button', { name: /Review & Send/ }))
+    const brief = screen.getByText('RATE BRIEF').parentElement!
+    expect(brief).toHaveTextContent('Schedules (1)')
+    expect(brief).toHaveTextContent('MSC (Tariff)')
+    expect(brief).not.toHaveTextContent('Maersk (Tariff)')
   })
 
   it('a multi-container inquiry lists every line, and the manual entry starts from the first line', async () => {

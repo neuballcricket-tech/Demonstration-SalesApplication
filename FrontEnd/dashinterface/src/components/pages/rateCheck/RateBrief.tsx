@@ -91,8 +91,10 @@ export function renderRateBrief(ctx: RateCheckRenderContext) {
     const aggregateBriefItems: { scheduleName: string; rateType: string; rate: AggregateRate }[] = []
     const briefDataSource = isProcurement ? aggregateData : enrichedData
     if (hasAggregateSelections && briefDataSource) {
-      for (const [schId, entry] of Object.entries(briefDataSource)) {
-        if (schId === ROUTE_RATES_KEY || !('schedule' in entry)) continue
+      for (const [key, entry] of Object.entries(briefDataSource)) {
+        if (key === ROUTE_RATES_KEY || !('schedule' in entry)) continue
+        // The response is keyed by position (0, 1, 2...); selection keys use the schedule id
+        const schId = entry.schedule.schedule_id
         const schLabel = entry.schedule.liner_name || entry.schedule.scac || '-'
         const groups = [
           { rateType: 'Tariff', rates: entry.tariff_rates, key: 'tariff_rates' },
