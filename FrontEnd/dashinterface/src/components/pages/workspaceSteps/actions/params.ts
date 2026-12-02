@@ -3,7 +3,7 @@
 import type React from 'react'
 import type {
   Inquiry, Customer, ActivityEntry, WorkflowStage, ContainerLine, LinerRecord, ClientRecord,
-  ReleaseOrderFields, VesselSchedule, QuoteStatus, KycStatus, UserRole,
+  ReleaseOrderFields, VesselSchedule, QuoteStatus, KycStatus, UserRole, BackendValidationResult,
 } from '../../../../types'
 import type { KycPendingClient, KycRequestRecord, QuotationOptionRow } from '../../../../api'
 import type {
@@ -161,6 +161,7 @@ export interface UseWorkspaceActionsParams {
   setInttraForm: React.Dispatch<React.SetStateAction<Record<string, string>>>
   setInttraLoading: React.Dispatch<React.SetStateAction<boolean>>
   setInttraError: React.Dispatch<React.SetStateAction<string | null>>
+  setBackendValidation: React.Dispatch<React.SetStateAction<BackendValidationResult | null>>
   setLastQuotationId: React.Dispatch<React.SetStateAction<number | null>>
   setQuotationOptions: React.Dispatch<React.SetStateAction<QuotationOptionRow[]>>
   setSelectedOptionRateId: React.Dispatch<React.SetStateAction<number | null>>

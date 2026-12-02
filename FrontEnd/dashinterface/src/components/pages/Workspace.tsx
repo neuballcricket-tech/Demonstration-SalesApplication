@@ -519,7 +519,7 @@ export default function Workspace({
     setOptionOverrides,
     setSendMethod, setWaConfirmed, setEmailConfirmed, setDraftCollapsed,
     setCustomerContactEmail, setCustomerContactPhone, setQuotationSending,
-    setCustomerDecision, setLinerBooked, setInttraForm, setInttraLoading, setInttraError,
+    setCustomerDecision, setLinerBooked, setInttraForm, setInttraLoading, setInttraError, setBackendValidation,
     setLastQuotationId, setQuotationOptions, setSelectedOptionRateId, setQuotationOptionsLoading,
     setBkShippingLine, setBkContainerType, setBkQuantity, setBkContainers,
     setBkCommodity, setBkCargoReadyDate, setBkVessel, setBkVesselEtd, setBkVoyage, setBkPod,

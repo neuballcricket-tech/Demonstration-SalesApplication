@@ -145,7 +145,7 @@ export function reviewBookingRequestAction(p: UseWorkspaceActionsParams, item: W
 }
 
 export function confirmLinerBookingAction(p: UseWorkspaceActionsParams, item: WorkspaceItem) {
-  const { inquiries, linerList, activeEmployee, setActionModal, setFormNote, setLinerBooked, setInttraForm, setInttraError } = p
+  const { inquiries, linerList, activeEmployee, setActionModal, setFormNote, setLinerBooked, setInttraForm, setInttraError, setBackendValidation } = p
   setLinerBooked('')
   setFormNote('')
   // Prefill INTTRA form from booking + inquiry data
@@ -154,6 +154,8 @@ export function confirmLinerBookingAction(p: UseWorkspaceActionsParams, item: Wo
   const cbLiner = linerList.find(l => l.name.toLowerCase() === cbBkg.shipping_line.toLowerCase())
   setInttraForm(buildInttraPrefill(cbBkg, cbInq, cbLiner, activeEmployee.name))
   setInttraError(null)
+  // Drop the previous booking's backend validation so its can_submit=false can't block this one
+  setBackendValidation(null)
   setActionModal(item)
 }
 

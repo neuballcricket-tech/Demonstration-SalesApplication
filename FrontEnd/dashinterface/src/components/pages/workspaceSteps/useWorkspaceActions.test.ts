@@ -67,6 +67,13 @@ describe('handleAction prefills', () => {
     expect(fns.setInttraError).toHaveBeenCalledWith(null)
     expect(fns.setLinerBooked).toHaveBeenCalledWith('')
   })
+
+  it('confirm-liner-booking drops the previous booking backend validation before opening', () => {
+    const { handleAction, fns } = setup()
+    handleAction(item('confirm-liner-booking'))
+    expect(fns.setBackendValidation).toHaveBeenCalledWith(null)
+    expect(fns.setBackendValidation.mock.invocationCallOrder[0]).toBeLessThan(fns.setActionModal.mock.invocationCallOrder[0])
+  })
 })
 
 describe('handleModalSubmit confirm-liner-booking, INTTRA tab', () => {
