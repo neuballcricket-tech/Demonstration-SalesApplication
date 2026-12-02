@@ -41,6 +41,11 @@ describe('buildPendingItems: inquiries', () => {
     expect(items[0].sourceData.containerIdx).toBe(0)
   })
 
+  it('leaves an empty request out of the subtitle instead of starting it with a separator', () => {
+    const [item] = build({ inquiries: [inquiry({ request: undefined })] })
+    expect(item.subtitle).toBe('LKCMB → NLRTM · 2x 20GP, 1x 40HC · Port-to-Port')
+  })
+
   it('falls back to the inquiry container fields when the inquiry has no container lines', () => {
     const items = build({ inquiries: [inquiry({ containers: undefined, container_type: '40GP', container_qty: 3 })] })
     expect(items).toHaveLength(1)
@@ -118,6 +123,12 @@ describe('buildPendingItems: KYC queue', () => {
       kycRequests: [request(1, 'kyc_pending'), request(3, 'kyc_completed'), request(4, 'kyc_uninitiated')],
     })
     expect(items.map(i => i.refId)).toEqual(['KYC-2', 'KYC-4'])
+  })
+
+  it('keys Finance review items by client when the backend sends no kyc_id, so each client keeps its item', () => {
+    const noId = (cli_id: number) => ({ ...request(cli_id, 'kyc_pending'), kyc_id: null }) as KycRequestRecord
+    const items = build({ activeRole: 'Finance', kycRequests: [noId(24), noId(25), request(26, 'documents_submitted')] })
+    expect(items.map(i => i.refId).sort()).toEqual(['KYC-CLI-24', 'KYC-CLI-25', 'KYC-REQ-260'])
   })
 })
 

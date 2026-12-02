@@ -90,7 +90,7 @@ export function apiGetKycPendingClients(): Promise<KycPendingClient[]> {
 
 /** Full KYC request record returned by GET /kyc/kyc-requests/requests */
 export interface KycRequestRecord {
-  kyc_id: number
+  kyc_id: number | null              // the backend currently sends null (backend issue)
   cli_id: number
   name?: string                      // client company name (joined from clients table)
   kyc_stage?: string                 // current stage: kyc_uninitiated | kyc_pending | documents_submitted | kyc_completed

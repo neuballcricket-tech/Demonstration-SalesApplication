@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Booking } from '../../../types'
-import { apiCreateQuotation, apiSubmitInttraBooking, apiValidateInttraBooking } from '../../../api'
+import { apiCreateQuotation, apiSubmitInttraBooking, apiUpdateKycStage, apiValidateInttraBooking, type KycRequestRecord } from '../../../api'
 // useWorkspaceActions is a plain factory (no hooks inside), so the test calls it outside a component
 import { useWorkspaceActions as createWorkspaceActions, type UseWorkspaceActionsParams } from './useWorkspaceActions'
 import type { WorkspaceItem } from './types'
@@ -11,6 +11,7 @@ vi.mock('../../../api', async importOriginal => ({
   apiValidateInttraBooking: vi.fn(),
   apiSubmitInttraBooking: vi.fn(),
   apiCreateQuotation: vi.fn(),
+  apiUpdateKycStage: vi.fn(),
 }))
 
 const booking = {
@@ -268,4 +269,20 @@ describe('handleModalSubmit prepare-quotation', () => {
     // USD 1,000 + 0.30 flat; JPY 1,234 + 7.5% = 1,326.55, and the yen has no minor unit
     expect(options.map(o => [o.currency, o.amt, o.final_amt])).toEqual([['USD', 1000, 1000.3], ['JPY', 1234, 1327]])
   })
+})
+
+describe('handleModalSubmit verify-kyc', () => {
+  const request = (cli_id: number, kyc_id: number | null) => ({ kyc_id, cli_id, name: `Client ${cli_id}`, kyc_stage: 'kyc_pending' }) as KycRequestRecord
+
+  it.each([['approve', 'kyc_completed'], ['reject', 'kyc_uninitiated']])(
+    '%s takes only that client off the review queue when the backend sends no kyc_id', async (decision, stage) => {
+      const submitted = request(24, null)
+      const { handleModalSubmit, fns } = setup({
+        activeRole: 'Finance', formDecision: decision, actionModal: item('verify-kyc', { kycRequest: submitted }),
+      } as Partial<UseWorkspaceActionsParams>)
+      await handleModalSubmit()
+      expect(apiUpdateKycStage).toHaveBeenCalledWith(24, stage)
+      const update = fns.onSetKycRequests.mock.calls[0][0] as (prev: KycRequestRecord[]) => KycRequestRecord[]
+      expect(update([submitted, request(25, null), request(26, 260)]).map(r => r.cli_id)).toEqual([25, 26])
+    })
 })

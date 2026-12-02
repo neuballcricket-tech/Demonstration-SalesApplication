@@ -130,7 +130,7 @@ export function buildPendingItems({
         refId: inq.id,
         customerName: inq.customer_name,
         title,
-        subtitle: `${inq.request ?? ''} · ${routeLabel} · ${containerLabel} · ${inq.delivery_type === 'door-to-door' ? 'Door-to-Door' : 'Port-to-Port'}`,
+        subtitle: [inq.request, routeLabel, containerLabel, inq.delivery_type === 'door-to-door' ? 'Door-to-Door' : 'Port-to-Port'].filter(Boolean).join(' · '),
         urgentFlag: isSpotInquiry(inq.inquiry_text ?? ''),
         createdAt: inq.created_at,
         previousContext: findContext(inq.id),
@@ -678,7 +678,8 @@ export function buildPendingItems({
         const totalDocs = req.docs ? Object.keys(req.docs).length : 0
         pending.push({
           type: 'inquiry',
-          refId: `KYC-REQ-${req.kyc_id}`,
+          // The backend sends kyc_id null for now: fall back to the client, so items stay distinct
+          refId: req.kyc_id != null ? `KYC-REQ-${req.kyc_id}` : `KYC-CLI-${req.cli_id}`,
           customerName: req.name ?? `Client #${req.cli_id}`,
           title: `Verify KYC for ${req.name ?? `Client #${req.cli_id}`}`,
           subtitle: `${docsSubmitted}/${totalDocs} documents submitted · ${req.cli_type ?? 'Unknown type'} · ${req.currency ?? ''}`.trim().replace(/\s·\s$/, ''),

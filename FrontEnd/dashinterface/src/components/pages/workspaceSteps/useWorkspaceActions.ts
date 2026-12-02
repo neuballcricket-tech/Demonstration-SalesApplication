@@ -11,7 +11,7 @@ import {
   apiCreateKycRequest, apiCreateQuotation, apiPatchQuotation, apiMarkQuotationSent,
   apiRecordQuotationResponse, apiUpdateKycStage, apiUploadQuotationDocument, BACKEND_ACTOR_ID,
   apiSubmitInttraBooking, apiValidateInttraBooking,
-  type QuotationOptionPayload,
+  type QuotationOptionPayload, type KycRequestRecord,
 } from '../../../api'
 import type { WorkspaceItem } from './types'
 import { buildQuotationHtml, generateQuotationPdfBlob } from './utils'
@@ -48,6 +48,10 @@ import {
 export type { UseWorkspaceActionsParams } from './actions/params'
 export { lookupQuotationId } from './actions/shared'
 export { buildInttraPayload } from './inttraForm'
+
+// The backend sends kyc_id null for now; then the client identifies the request (its stage is per client)
+const isSameKycRequest = (a: KycRequestRecord, b: KycRequestRecord) =>
+  b.kyc_id != null ? a.kyc_id === b.kyc_id : a.cli_id === b.cli_id
 
 // ---------------------------------------------------------------------------
 // Factory function
@@ -300,7 +304,7 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
           }
           // Remove from Finance's review queue locally
           if (kycRequest) {
-            onSetKycRequests(prev => prev.filter(r => r.kyc_id !== kycRequest.kyc_id))
+            onSetKycRequests(prev => prev.filter(r => !isSameKycRequest(r, kycRequest)))
           }
           // Update local customer record if present
           const matchedCustomer = customers.find(c => c.name.toLowerCase() === kycCustomerName.toLowerCase())
@@ -329,7 +333,7 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
           }
           // Remove from Finance's review queue locally
           if (kycRequest) {
-            onSetKycRequests(prev => prev.filter(r => r.kyc_id !== kycRequest.kyc_id))
+            onSetKycRequests(prev => prev.filter(r => !isSameKycRequest(r, kycRequest)))
           }
           onLogActivity({
             actor_role: activeRole,
