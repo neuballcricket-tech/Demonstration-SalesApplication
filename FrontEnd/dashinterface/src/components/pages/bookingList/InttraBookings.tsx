@@ -4,7 +4,7 @@ import { apiFetchAllInttraBookings, apiSearchInttraBooking, type InttraBookingRe
 import { Badge, Button, EmptyState, Field, Input, LoadingState, Modal, Select, Tooltip, type Option } from '../../ui'
 import { labelClass } from '../../ui/controlStyles'
 import { cn } from '../../../lib/cn'
-import { STATUS_TONE } from './bookingStatus'
+import { bookingStatusLabel, STATUS_TONE } from './bookingStatus'
 import { InttraSearchDialog } from './InttraSearchDialog'
 import { inttraStateTone, obj, parseInttraSearch, text } from './inttraSearch'
 
@@ -46,7 +46,7 @@ function InttraBookingDialog({ booking: b, onClose }: { booking: InttraBookingRe
         <Detail label="Client"><span className="font-semibold">{b.client_name}</span></Detail>
         <Detail label="Route">{b.origin} → {b.destination}</Detail>
         <Detail label="Liner">{b.liner_name || '-'}{b.liner_scac ? ` (${b.liner_scac})` : ''}</Detail>
-        <Detail label="Status">{b.status}</Detail>
+        <Detail label="Status">{bookingStatusLabel(b.status)}</Detail>
         <Detail label="Carrier Booking Ref"><span className="font-mono text-label">{b.inttra_booking_reference_id || '-'}</span></Detail>
         <Detail label="Incoterm">{b.incoterm || '-'}</Detail>
         <Detail label="Service Mode">{b.service_mode || '-'}</Detail>
@@ -238,7 +238,7 @@ export function InttraBookings() {
                         {ib.liner_name || <span className="text-fg-muted">-</span>}
                         {ib.liner_scac && <span className="ml-1 text-label text-fg-muted">({ib.liner_scac})</span>}
                       </td>
-                      <td className={TD}><Badge tone={STATUS_TONE[ib.status] ?? 'neutral'}>{ib.status}</Badge></td>
+                      <td className={TD}><Badge tone={STATUS_TONE[bookingStatusLabel(ib.status)] ?? 'neutral'}>{bookingStatusLabel(ib.status)}</Badge></td>
                       <td className={TD}><AcceptanceBadge accepted={ib.inttra_acceptence} /></td>
                       <td className={cn(TD, 'font-mono text-label text-fg-muted')}>{ib.inttra_booking_reference_id || '-'}</td>
                       <td className={cn(TD, 'text-label text-fg-muted')}>{ib.cargo_ready_date || '-'}</td>
