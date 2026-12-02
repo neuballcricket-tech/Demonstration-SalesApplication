@@ -48,6 +48,10 @@ vi.mock('./components/pages/Workspace', async () => {
 vi.mock('./components/pages/RateCheck', () => ({
   default: ({ onGoToQuotations }: { onGoToQuotations: () => void }) => <button onClick={onGoToQuotations}>Proceed</button>,
 }))
+vi.mock('./components/pages/Schedules', () => ({
+  default: ({ linerList, linersLoaded }: { linerList: { name: string }[]; linersLoaded: boolean }) =>
+    <p>Schedules liners: {linerList.map(l => l.name).join(', ') || 'none'} ({linersLoaded ? 'loaded' : 'not loaded'})</p>,
+}))
 vi.mock('./components/pages/Customers', async () => {
   await customersFile.arrived
   return { default: () => <p>Customers page</p> }
@@ -343,5 +347,41 @@ describe('App sign-in', () => {
     await user.type(screen.getByLabelText('Password'), 'it-ad-9x')
     await user.click(screen.getByRole('button', { name: 'Sign In' }))
     expect(await screen.findByRole('listitem')).toHaveTextContent('General')
+  })
+})
+
+describe('App liner list', () => {
+  const stubLiners = (liners: Response) => vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (new URL(url, 'http://localhost').pathname.endsWith('/liners')) return liners.clone()
+    return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }))
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    sessionStorage.setItem('loggedInEmployeeId', '9')
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    sessionStorage.clear()
+  })
+
+  it('gives Schedules the liners App fetched once, marked as loaded', async () => {
+    stubLiners(new Response('[{"lin_id":2,"name":"MSC","scac":"MSCU"}]', { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    const user = userEvent.setup({ delay: null })
+    render(<App />)
+    await screen.findByText('Step: first')
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/liners'))).toHaveLength(1))
+    await user.click(screen.getByRole('button', { name: 'Schedules' }))
+    expect(await screen.findByText('Schedules liners: MSC (loaded)')).toBeInTheDocument()
+  })
+
+  it('tells Schedules the liners are not loaded when GET /liners fails', async () => {
+    stubLiners(new Response('{"detail":"down"}', { status: 500, headers: { 'Content-Type': 'application/json' } }))
+    const user = userEvent.setup({ delay: null })
+    render(<App />)
+    await screen.findByText('Step: first')
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/liners'))).toBe(true))
+    await user.click(screen.getByRole('button', { name: 'Schedules' }))
+    expect(await screen.findByText('Schedules liners: none (not loaded)')).toBeInTheDocument()
   })
 })

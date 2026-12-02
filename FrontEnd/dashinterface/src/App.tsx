@@ -289,6 +289,7 @@ export default function App() {
       .then(([cl, liners]) => {
         setClientList(cl)
         setLinerList(liners)
+        setLinersLoaded(true)
         setCustomers(cl.map(r => ({
           id:            String(r.cli_id),
           name:          r.name,
@@ -442,6 +443,7 @@ export default function App() {
   }
 
   const [linerList, setLinerList] = useState<LinerRecord[]>([])
+  const [linersLoaded, setLinersLoaded] = useState(false)
   const [inquiries, setInquiries] = useState<Inquiry[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
   const [missingItems, _setMissingItems] = useState<MissingItem[]>([])
@@ -1259,7 +1261,7 @@ export default function App() {
       case 'kyc':
         return <KYCForm customers={customers} onFlash={flash} />
       case 'schedules':
-        return <Schedules onFlash={flash} />
+        return <Schedules onFlash={flash} linerList={linerList} linersLoaded={linersLoaded} />
       case 'tracking':
         return <TrackAndTrace onFlash={flash} />
       case 'workspace':

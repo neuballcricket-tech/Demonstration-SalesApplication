@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { Search, Loader2, Globe, Ship, Filter, X, Plus, ArrowRight } from 'lucide-react'
-import { apiGetEnrichedScheduleRates, apiGetLiners, apiSearchSchedulesBulk } from '../../api'
+import { apiGetEnrichedScheduleRates, apiSearchSchedulesBulk } from '../../api'
 import type { AggregateScheduleRatesResponse, AggregateRate, LinerRecord, OceanSchedule } from '../../types'
 import { linerDisplay } from '../../types'
 import PortCombobox from '../shared/PortCombobox'
@@ -411,6 +411,9 @@ function PortPairRows({ pairs, onUpdate, onRemove, onAdd }: {
 
 interface SchedulesProps {
   onFlash: (msg: string) => void
+  linerList: LinerRecord[]
+  /** False until App has loaded the liners (and when that failed), so the no-SCAC warning waits for real data. */
+  linersLoaded: boolean
 }
 
 /** Liner filter fallback: SCACs for liners stored without one, and the whole list when no liner has a SCAC. */
@@ -423,13 +426,8 @@ const COMMON_SCHEDULE_LINERS = [
   { name: 'Evergreen', scac: 'EGLV' },
 ]
 
-export default function Schedules({ onFlash }: SchedulesProps) {
+export default function Schedules({ onFlash, linerList, linersLoaded }: SchedulesProps) {
   const [activeTab, setActiveTab] = useState<'rates' | 'search'>('rates')
-
-  // ── Shared: liner list ──
-  const [linerList, setLinerList] = useState<LinerRecord[]>([])
-  const [linersLoaded, setLinersLoaded] = useState(false)
-  useEffect(() => { apiGetLiners().then(l => { setLinerList(l); setLinersLoaded(true) }).catch(() => {}) }, [])
 
   // ====================================================================
   // TAB 1 - Schedules (enriched schedule rates)

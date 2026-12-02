@@ -2,12 +2,12 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { I18nProvider } from 'react-aria-components'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AggregateScheduleRatesResponse, OceanSchedule } from '../../types'
+import type { AggregateScheduleRatesResponse, LinerRecord, OceanSchedule } from '../../types'
 import { todayISO } from '../ui'
 import Schedules from './Schedules'
 
 const api = vi.hoisted(() => ({
-  apiGetLiners: vi.fn(), apiGetEnrichedScheduleRates: vi.fn(), apiSearchSchedulesBulk: vi.fn(), apiValidatePort: vi.fn(),
+  apiGetEnrichedScheduleRates: vi.fn(), apiSearchSchedulesBulk: vi.fn(), apiValidatePort: vi.fn(),
   apiSaveSchedules: vi.fn(), apiCreateAdhocRate: vi.fn(), apiPatchAdhocRate: vi.fn(), apiDeleteAdhocRate: vi.fn(),
 }))
 vi.mock('../../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../api')>()), ...api }))
@@ -40,10 +40,18 @@ const SCHEDULES: OceanSchedule[] = [
   { scac: 'CMDU', carrierName: 'CMA CGM', serviceName: null, vesselName: 'JULES VERNE', voyageNumber: '0FL5', originUnloc: 'LKCMB', originCityName: 'Colombo', destinationUnloc: 'DEHAM', destinationCityName: 'Hamburg', originDepartureDate: '2026-12-12T06:00:00', destinationArrivalDate: '2027-01-08T08:00:00', bkCutoff: null, totalDuration: 27, scheduleType: 'transshipment' },
 ] as unknown as OceanSchedule[]
 
-function renderPage() {
+const LINERS: LinerRecord[] = [
+  { lin_id: 1, name: 'CMA CGM', scac: 'CMDU', is_on_intra: true, has_portal: false },
+  { lin_id: 2, name: 'MSC', scac: 'MSCU', is_on_intra: true, has_portal: false },
+]
+
+/** The liner list comes from App: `linersLoaded` stays false until App's fetch succeeds. */
+function renderPage({ linerList = LINERS, linersLoaded = true }: { linerList?: LinerRecord[]; linersLoaded?: boolean } = {}) {
   const onFlash = vi.fn()
-  render(<I18nProvider locale="en-GB"><Schedules onFlash={onFlash} /></I18nProvider>)
-  return { onFlash, user: userEvent.setup({ delay: null }) }
+  const page = (liners: LinerRecord[], loaded: boolean) =>
+    <I18nProvider locale="en-GB"><Schedules onFlash={onFlash} linerList={liners} linersLoaded={loaded} /></I18nProvider>
+  const { rerender } = render(page(linerList, linersLoaded))
+  return { onFlash, user: userEvent.setup({ delay: null }), rerenderLiners: (liners: LinerRecord[]) => rerender(page(liners, true)) }
 }
 
 /** Visible (active tab) elements only: both tabs stay mounted. */
@@ -58,10 +66,6 @@ const count = () => screen.getByText(/^\d+ schedules?$|^\d+ of \d+ \(filtered\)$
 
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset()
-  api.apiGetLiners.mockResolvedValue([
-    { lin_id: 1, name: 'CMA CGM', scac: 'CMDU', is_on_intra: true, has_portal: false },
-    { lin_id: 2, name: 'MSC', scac: 'MSCU', is_on_intra: true, has_portal: false },
-  ])
   api.apiGetEnrichedScheduleRates.mockResolvedValue(ENRICHED)
   api.apiSearchSchedulesBulk.mockResolvedValue(SCHEDULES)
   api.apiValidatePort.mockImplementation(async (q: string) => ({
@@ -181,21 +185,18 @@ describe('Schedules tab', () => {
   })
 
   it('fills missing liner SCACs from the common list, and offers the whole list when no liner has one', async () => {
-    api.apiGetLiners.mockResolvedValueOnce([
+    const { user } = renderPage({ linerList: [
       { lin_id: 1, name: 'CMA CGM', scac: 'cmdu ', is_on_intra: true, has_portal: false },
       { lin_id: 3, name: ' Maersk', scac: null, is_on_intra: true, has_portal: false },
       { lin_id: 4, name: 'Local Liner', scac: null, is_on_intra: false, has_portal: false },
-    ])
-    const { user } = renderPage()
-    await waitFor(() => expect(api.apiGetLiners).toHaveBeenCalled())
+    ] })
     await user.click(screen.getByRole('button', { name: /Filter by Liner/ }))
     expect((await screen.findAllByRole('option')).map(o => o.textContent)).toEqual(['All liners', 'CMA CGM – CMDU', ' Maersk – MAEU'])
     await user.keyboard('{Escape}')
   })
 
   it('falls back to the common liners when the liner list is empty', async () => {
-    api.apiGetLiners.mockResolvedValueOnce([])
-    const { user } = renderPage()
+    const { user } = renderPage({ linerList: [] })
     await user.click(screen.getByRole('button', { name: /Filter by Liner/ }))
     expect((await screen.findAllByRole('option')).map(o => o.textContent)).toEqual([
       'All liners', 'Maersk – MAEU', 'MSC – MSCU', 'CMA CGM – CMDU', 'Hapag-Lloyd – HLCU', 'ONE – ONEY', 'Evergreen – EGLV',
@@ -279,25 +280,23 @@ describe('Search Schedules tab', () => {
   })
 
   it('warns when no liner has a SCAC code, only once the liners have loaded, and without marking the field invalid', async () => {
-    let resolveLiners!: (v: unknown[]) => void
-    api.apiGetLiners.mockReturnValueOnce(new Promise(resolve => { resolveLiners = resolve }))
-    const { user } = renderPage()
+    const { user, rerenderLiners } = renderPage({ linerList: [], linersLoaded: false })
     await user.click(screen.getAllByRole('button', { name: 'Search Schedules' })[0])
     const carriers = screen.getByRole('combobox', { name: /Carriers/ })
     expect(carriers).not.toHaveAccessibleDescription()
     expect(screen.queryByText(/No liners with SCAC codes/)).not.toBeInTheDocument()
 
-    resolveLiners([{ lin_id: 3, name: 'Maersk', scac: null, is_on_intra: true, has_portal: false }])
+    rerenderLiners([{ lin_id: 3, name: 'Maersk', scac: null, is_on_intra: true, has_portal: false }])
     await waitFor(() => expect(carriers)
       .toHaveAccessibleDescription('No liners with SCAC codes found. Populate SCAC codes in the liners table.'))
     expect(carriers).not.toBeInvalid()
   })
 
   it('does not warn about missing SCAC codes when loading the liners fails', async () => {
-    api.apiGetLiners.mockRejectedValueOnce(new Error('down'))
-    const { user } = renderPage()
+    // App leaves linersLoaded false when GET /liners fails
+    const { user } = renderPage({ linerList: [], linersLoaded: false })
     await user.click(screen.getAllByRole('button', { name: 'Search Schedules' })[0])
-    await waitFor(() => expect(api.apiGetLiners).toHaveBeenCalled())
+    expect(screen.getByRole('combobox', { name: /Carriers/ })).not.toHaveAccessibleDescription()
     expect(screen.queryByText(/No liners with SCAC codes/)).not.toBeInTheDocument()
   })
 })
