@@ -127,6 +127,7 @@ vi.mock('./components/pages/Customers', async () => {
           <p data-testid="customers">{customers.map(c => `${c.name}: ${c.location || '-'} ${c.tier}`).join('; ')}</p>
           <button onClick={() => save({ location: 'Colombo, LK' })}>Move Acme</button>
           <button onClick={() => save({ location: '', tier: 'Key Account' })}>Make Acme key account</button>
+          <button onClick={() => save({ location: 'Colombo, LK', tier: 'Key Account' })}>Save Acme form as key account</button>
           <p data-testid="customer-save">{saved}</p>
         </>
       )
@@ -442,7 +443,8 @@ describe('App booking queues and saves', () => {
       const path = new URL(url, 'http://localhost').pathname.replace(/^\/api/, '')
       calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined })
       const key = Object.keys(body).find(k => k === `${method} ${path}`)
-      const value = key ? body[key] : []
+      const raw = key ? body[key] : []
+      const value = typeof raw === 'function' ? raw() : raw
       if (value instanceof Response || value instanceof Promise) return value
       return new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
@@ -580,6 +582,51 @@ describe('App booking queues and saves', () => {
   })
 })
 
+describe('App refresh Retry', () => {
+  let body: Record<string, unknown>
+  const order = (liner_ref: string) => ({ ro_id: 9, booking_id: 3, inq_id: 41, cli_id: 4, client_name: 'Beta', origin: 'LKCMB', destination: 'NLRTM', qty: 2, container_type: '40HC', liner_ref })
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    body = { 'GET /booking-requests/release-orders': [order('LR-3')] }
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET'
+      const path = new URL(url, 'http://localhost').pathname.replace(/^\/api/, '')
+      const raw = body[`${method} ${path}`] ?? []
+      const value = typeof raw === 'function' ? raw() : raw
+      if (value instanceof Response) return value
+      return new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    sessionStorage.setItem('loggedInEmployeeId', '9')
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    sessionStorage.clear()
+  })
+
+  it('merges a retried refresh onto the bookings as they are then, not as they were when it first failed', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderApp('/rfq-new')
+    // Leaving New RFQ refreshes the data; the inquiries fail
+    body['GET /inquiries/inquiries'] = () => new Response('{"detail":"warming up"}', { status: 503, headers: { 'Content-Type': 'application/json' } })
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }, { timeout: 10_000 }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Could not load inquiries from the server')
+
+    // Meanwhile the booking is handed to the customer (a local field the queues do not carry)
+    await user.click(screen.getByRole('button', { name: 'Release booking' }))
+    await waitFor(() => expect(screen.getByTestId('action-result')).toHaveTextContent(/^ok/))
+
+    delete body['GET /inquiries/inquiries']
+    body['GET /booking-requests/release-orders'] = [order('LR-3b')]
+    await user.click(within(alert).getByRole('button', { name: /Retry/ }))
+    const output = screen.getByTestId('bookings')
+    await waitFor(() => expect((JSON.parse(output.textContent!) as Booking[])[0].release_order_fields?.reference_nbr).toBe('LR-3b'))
+    expect((JSON.parse(output.textContent!) as Booking[])[0]).toMatchObject({ id: 'BKG-3', released_by: 9, notes: 'Sent by email' })
+  })
+})
+
 describe('App sign-in', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -677,6 +724,24 @@ describe('App sign-out', () => {
     expect(await screen.findByText('Lists: 0/0/0/0')).toBeInTheDocument()
     // The release-order queue is cleared too
     expect(screen.getByText(/^Queue:/)).toHaveTextContent('Queue: empty')
+  })
+
+  it("does not show the last user's error message to the next user", async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    sessionStorage.setItem('loggedInEmployeeId', '9')
+    const user = userEvent.setup({ delay: null })
+    renderApp()
+    await user.click(await screen.findByRole('button', { name: 'Flash error' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not save the note')
+
+    await user.click(screen.getByRole('link', { name: /IT-AD.*Admin/ }))
+    await screen.findByText('Department')
+    await user.click(screen.getAllByRole('button', { name: 'Sign Out' }).find(b => !b.closest('nav'))!)
+    await user.click(await screen.findByRole('button', { name: /^IT-AD/ }))
+    await user.type(screen.getByLabelText('Password'), 'it-ad-9x')
+    await user.click(screen.getByRole('button', { name: 'Sign In' }))
+    await screen.findByRole('navigation', { name: 'Main menu' })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })
 
@@ -873,7 +938,7 @@ describe('App routes', () => {
 
 describe('App customer updates', () => {
   let calls: Array<{ method: string; path: string; body: unknown }>
-  let patchResponse: () => Response
+  let patchResponse: () => Response | Promise<Response>
   beforeEach(() => {
     customersFile.arrive()
     calls = []
@@ -915,6 +980,24 @@ describe('App customer updates', () => {
     await user.click(screen.getByRole('button', { name: 'Make Acme key account' }))
     await waitFor(() => expect(screen.getByTestId('customers')).toHaveTextContent('Key Account'))
     expect(calls.filter(c => c.method !== 'GET')).toEqual([])
+  })
+
+  it('a failed save undoes only its own fields, keeping a newer edit made while it ran', async () => {
+    let fail!: () => void
+    patchResponse = () => new Promise<Response>(resolve => {
+      fail = () => resolve(new Response('{"detail":"down"}', { status: 500, headers: { 'Content-Type': 'application/json' } }))
+    })
+    const user = await openCustomers()
+    await user.click(screen.getByRole('button', { name: 'Move Acme' }))
+    await waitFor(() => expect(calls.filter(c => c.method === 'PATCH')).toHaveLength(1))
+    // The dialog closed on Save; the user reopens it and saves the whole form again with a new tier
+    await user.click(screen.getByRole('button', { name: 'Save Acme form as key account' }))
+    await waitFor(() => expect(screen.getByTestId('customer-save')).toHaveTextContent('saved'))
+    expect(calls.filter(c => c.method === 'PATCH')).toHaveLength(1) // the location had not changed again
+
+    fail()
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Could not update customer Acme: down'))
+    expect(screen.getByTestId('customers')).toHaveTextContent('Acme: - Key Account')
   })
 
   it('undoes the edit and shows an error when the backend refuses it, so no Updated message follows', async () => {
