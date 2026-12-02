@@ -136,6 +136,14 @@ export function apiGetContactPersons(): Promise<ContactPersonRecord[]> {
   return Promise.resolve([])
 }
 
+/** One client's contacts (GET /clients/clients/{cli_id}/contacts answers only cpid and name). */
+export function apiGetClientContacts(client: { cli_id: number; name: string }): Promise<ContactPersonRecord[]> {
+  return get<Array<{ cpid: number; name: string | null }>>(`/clients/clients/${client.cli_id}/contacts`)
+    .then(rows => rows.map(r => ({
+      cp_id: r.cpid, name: r.name, email: null, whatsapp: null, wechat: null, cli_id: client.cli_id, client_name: client.name,
+    })))
+}
+
 export function apiGetClientsDb(): Promise<ClientRecord[]> {
   return get<ClientRecord[]>('/clients/clients')
 }

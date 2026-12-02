@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { ArrowLeft, Plus, Save, X } from 'lucide-react'
 import {
   SBUS, INQUIRY_PRIORITIES, COMMODITY_TYPES, CONTAINER_TYPES, CONTAINER_TYPE_LABELS,
@@ -13,6 +13,7 @@ import PortCombobox from '../shared/PortCombobox'
 import SearchCombobox from '../shared/SearchCombobox'
 import { Button, DatePicker, Field, Input, NumberInput, Select, Tooltip, type Option } from '../ui'
 import { cn } from '../../lib/cn'
+import { apiGetClientContacts } from '../../api'
 
 const CHANNELS = ['Email', 'WhatsApp', 'Phone', 'WeChat'] as const
 type Channel = typeof CHANNELS[number]
@@ -133,8 +134,24 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, a
   const matchedCli = clientList.find(
     cl => cl.name.trim().toLowerCase() === niCustomer.trim().toLowerCase()
   ) ?? null
+
+  // The matched client's contacts, loaded when the name matches, so an existing contact is reused
+  // (case 3) instead of being created again with every inquiry. Without them the contact is saved as new.
+  const [clientContacts, setClientContacts] = useState<ContactPersonRecord[]>([])
+  const matchedCliId = matchedCli?.cli_id
+  const matchedCliName = matchedCli?.name
+  useEffect(() => {
+    if (matchedCliId == null || matchedCliName == null) return
+    let current = true
+    apiGetClientContacts({ cli_id: matchedCliId, name: matchedCliName })
+      .then(contacts => { if (current) setClientContacts(contacts) })
+      .catch(err => console.warn('[NewInquiry] Could not load the client contacts:', err))
+    return () => { current = false }
+  }, [matchedCliId, matchedCliName])
+  const knownContacts = [...contactPersonList, ...clientContacts.filter(cp => cp.cli_id === matchedCliId)]
+
   const matchedCp = matchedCli
-    ? (contactPersonList.find(
+    ? (knownContacts.find(
         cp => cp.cli_id === matchedCli.cli_id &&
               (cp.name ?? '').trim().toLowerCase() === niContactPerson.trim().toLowerCase()
       ) ?? null)
@@ -194,7 +211,7 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, a
   const channelLabel = niChannel === 'Email' ? 'Email Address' : niChannel === 'WhatsApp' ? 'WhatsApp Number' : niChannel === 'Phone' ? 'Phone Number' : 'WeChat ID'
 
   const contactItems = (matchedCli
-    ? contactPersonList.filter(cp => cp.cli_id === matchedCli.cli_id)
+    ? knownContacts.filter(cp => cp.cli_id === matchedCli.cli_id)
     : contactPersonList
   ).map(cp => ({ label: cp.name ?? '', sublabel: cp.email ?? undefined }))
 
