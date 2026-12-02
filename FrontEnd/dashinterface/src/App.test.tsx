@@ -14,6 +14,7 @@ function HistoryProbe() {
     <>
       <p data-testid="address">{location.pathname + location.search}</p>
       <button type="button" onClick={() => navigate(-1)}>History back</button>
+      <button type="button" onClick={() => navigate(1)}>History forward</button>
     </>
   )
 }
@@ -73,6 +74,7 @@ vi.mock('./components/pages/Workspace', async () => {
             <button onClick={() => onFlash('Save failed', { label: 'Go to notes', onClick: toastAction })}>Save</button>
           </Modal>
           <button onClick={() => onStartRateCheck({ id: '1' }, undefined, 'cs-sales')}>Check rates</button>
+          <button onClick={() => onStartRateCheck({ id: '2' }, undefined, 'cs-sales')}>Check rates of inquiry 2</button>
           <button onClick={() => onFlash('Note saved')}>Flash info</button>
           <button onClick={() => onFlash('Could not save the note')}>Flash error</button>
           <button onClick={() => report(onCreateBooking({ ...bookingPayload, lin_id: 2 }))}>Create booking</button>
@@ -153,7 +155,7 @@ describe('App page loading', () => {
 
     await user.click(screen.getByRole('button', { name: 'Check rates' }))
     await user.click(await screen.findByRole('button', { name: 'Proceed' }))
-    expect(screen.getByText('Step: sales-prep-quote')).toBeInTheDocument()
+    expect(screen.getByText('Step: adm-quotation')).toBeInTheDocument() // Admin's Prepare Quotation step
 
     await user.click(menuItem('Customers'))
     await user.click(menuItem('Workspace'))
@@ -637,7 +639,8 @@ describe('App routes', () => {
   it('shows a not-found state with a link back on an address that is no page', async () => {
     const user = userEvent.setup({ delay: null })
     renderApp('/no-such-page')
-    expect(await screen.findByText('Page not found')).toBeInTheDocument()
+    expect(await within(await screen.findByRole('main')).findByText('Page not found')).toBeInTheDocument()
+    expect(within(screen.getByRole('banner')).getByText('Page not found')).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: 'Main menu' }).querySelector('[aria-current]')).toBeNull()
     const back = screen.getByRole('link', { name: 'Go to Workspace' })
     expect(back).toHaveAttribute('href', '/workspace')
@@ -709,10 +712,48 @@ describe('App routes', () => {
     expect(address()).toHaveTextContent('/rate-check?inq=1&variant=cs-sales')
 
     await user.click(screen.getByRole('button', { name: 'Proceed' }))
-    expect(screen.getByText('Step: sales-prep-quote')).toBeInTheDocument()
-    expect(address()).toHaveTextContent('/workspace?step=sales-prep-quote')
+    expect(screen.getByText('Step: adm-quotation')).toBeInTheDocument()
+    expect(address()).toHaveTextContent('/workspace?step=adm-quotation')
     await user.click(screen.getByRole('button', { name: 'History back' }))
     expect(await screen.findByText('Step: first')).toBeInTheDocument()
     expect(address()).toHaveTextContent(/^\/workspace$/)
+  })
+  it.each([['7', 'CS', 'cs-prep-quote'], ['8', 'Sales', 'sales-prep-quote'], ['9', 'Admin', 'adm-quotation']])(
+    'Proceed opens the Prepare Quotation step of the role (employee %s, %s)', async (employee, _role, step) => {
+      sessionStorage.setItem('loggedInEmployeeId', employee)
+      const user = userEvent.setup({ delay: null })
+      renderApp('/workspace')
+      await user.click(await screen.findByRole('button', { name: 'Check rates' }))
+      await user.click(await screen.findByRole('button', { name: 'Proceed' }))
+      expect(address()).toHaveTextContent(`/workspace?step=${step}`)
+    })
+
+  it('drops a rate check left with Back, so Forward checks the stage again', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderApp('/workspace')
+    await user.click(await screen.findByRole('button', { name: 'Check rates of inquiry 2' }))
+    expect(await screen.findByRole('button', { name: 'Proceed' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'History back' }))
+    expect(await screen.findByText('Step: first')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'History forward' }))
+    expect(address()).toHaveTextContent('/rate-check?inq=2&variant=cs-sales')
+    expect(await screen.findByText('No rate check is open')).toBeInTheDocument() // inquiry 2 is at quotation prep
+    expect(screen.queryByRole('button', { name: 'Proceed' })).not.toBeInTheDocument()
+  })
+
+  it("does not give the next user the last user's open rate check", async () => {
+    const user = userEvent.setup({ delay: null })
+    renderApp('/workspace')
+    await user.click(await screen.findByRole('button', { name: 'Check rates of inquiry 2' }))
+    await screen.findByRole('button', { name: 'Proceed' })
+
+    await user.click(within(screen.getByRole('navigation', { name: 'Main menu' })).getByRole('button', { name: 'Sign Out' }))
+    await user.click(await screen.findByRole('button', { name: /^IT-AD/ }))
+    await user.type(screen.getByLabelText('Password'), 'it-ad-9x')
+    await user.click(screen.getByRole('button', { name: 'Sign In' }))
+    expect(address()).toHaveTextContent('/rate-check?inq=2&variant=cs-sales')
+    expect(await screen.findByText('No rate check is open')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Proceed' })).not.toBeInTheDocument()
   })
 })

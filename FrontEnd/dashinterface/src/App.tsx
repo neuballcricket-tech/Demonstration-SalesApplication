@@ -5,6 +5,7 @@ import TopBar from './components/layout/TopBar'
 import Sidebar from './components/layout/Sidebar'
 import { Button, ButtonLink, EmptyState, ErrorState, LoadingState, Toast, type ToastMessage } from './components/ui'
 import Login from './components/pages/Login'
+import { CS_STEPS, ROLE_STEP_MAP } from './components/pages/workspace/steps'
 import {
   PAGE_IDS, PAGE_LABELS, pagePath, nowStamp,
   EMPLOYEES, EMPLOYEE_ROLE_MAP, ROLE_ACTIONS, ROLE_LABELS,
@@ -451,6 +452,8 @@ export default function App() {
     setUnsentQuotations([])
     setSentQuotations([])
     setAcceptedQuotations([])
+    // The next user must not get this user's open rate check either
+    setRateCheckContext(null)
   }
 
   const location = useLocation()
@@ -1231,8 +1234,12 @@ export default function App() {
   }
 
   // Rate Check keeps its inquiry in memory, which a reload loses. The address names the inquiry, so it opens again while
-  // the inquiry still waits for that rate check; otherwise /rate-check shows that none is open.
-  if (currentPage === 'rate-check' && rateCheckContext?.inquiry.id !== searchParams.get('inq')) {
+  // the inquiry still waits for that rate check; otherwise /rate-check shows that none is open. A rate check left any
+  // other way (browser Back, a menu link) is dropped, so Forward checks the stage again.
+  // Relies on useTransitions={false} in main.tsx: setRateCheckContext and navigate in one handler commit together.
+  if (currentPage !== 'rate-check') {
+    if (rateCheckContext) setRateCheckContext(null)
+  } else if (rateCheckContext?.inquiry.id !== searchParams.get('inq')) {
     const inquiry = inquiries.find(i => i.id === searchParams.get('inq'))
     const variant: RateCheckContext['variant'] = searchParams.get('variant') === 'procurement' ? 'procurement' : 'cs-sales'
     const reopened = inquiry && inquiry.workflow_stage === RATE_CHECK_STAGE[variant]
@@ -1240,6 +1247,8 @@ export default function App() {
       : null
     if (reopened || rateCheckContext) setRateCheckContext(reopened)
   }
+
+  const quotationStep = (ROLE_STEP_MAP[activeRole] ?? CS_STEPS).find(step => step.actionKinds.includes('prepare-quotation'))?.key
 
   const renderPage = (page: PageId) => {
     switch (page) {
@@ -1415,6 +1424,7 @@ export default function App() {
       case 'rate-check':
         return rateCheckContext ? (
           <RateCheck
+            key={`${rateCheckContext.inquiry.id}-${rateCheckContext.variant}`}
             inquiry={rateCheckContext.inquiry}
             container={rateCheckContext.container}
             customers={customers}
@@ -1425,8 +1435,8 @@ export default function App() {
             onFlash={flash}
             onGoBack={() => leaveRateCheck()}
             // After rate-check, always go to Workspace.
-            // For Sales/CS doing their own check, jump straight to the Prepare Quotation step.
-            onGoToQuotations={() => leaveRateCheck(rateCheckContext.variant !== 'procurement' ? 'sales-prep-quote' : undefined)}
+            // For Sales/CS doing their own check, jump straight to the role's Prepare Quotation step.
+            onGoToQuotations={() => leaveRateCheck(rateCheckContext.variant !== 'procurement' ? quotationStep : undefined)}
           />
         ) : <NoRateCheck />
       case 'profile':
@@ -1469,7 +1479,7 @@ export default function App() {
     <RoleContext.Provider value={roleCtx}>
       <div className="flex h-screen flex-col overflow-hidden print:h-auto print:overflow-visible">
         <TopBar
-          currentPageLabel={currentPage ? PAGE_LABELS[currentPage] : ''}
+          currentPageLabel={currentPage ? PAGE_LABELS[currentPage] : location.pathname === '/' ? '' : 'Page not found'}
           activeEmployee={activeEmployee}
           activeRole={activeRole}
         />

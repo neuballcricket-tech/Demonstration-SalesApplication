@@ -50,6 +50,12 @@ describe('TopBar', () => {
     expect(address()).toHaveTextContent('/profile')
   })
 
+  it('a mouse click on the profile chip opens the profile', async () => {
+    const { user } = renderTopBar()
+    await user.click(profile())
+    expect(address()).toHaveTextContent('/profile')
+  })
+
   it('Notifications and Settings do nothing', async () => {
     const { user } = renderTopBar()
     await user.click(screen.getByRole('button', { name: 'Notifications' }))
