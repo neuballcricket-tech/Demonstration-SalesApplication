@@ -22,7 +22,6 @@ export type WorkspaceRenderContext =
     setSelectedItemId: Dispatch<SetStateAction<string | null>>
     leftPanelOpen: boolean
     setLeftPanelOpen: Dispatch<SetStateAction<boolean>>
-    empName: (id: number) => string
     roleSteps: StepDef[]
     stepCounts: Record<string, number>
     groupHasItems: Record<string, boolean>

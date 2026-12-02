@@ -388,7 +388,9 @@ export default function Workspace({
 
   const effectiveStep = useMemo(() => {
     if (activeStep && roleSteps.some(s => s.key === activeStep)) return activeStep
-    const firstWithItems = roleSteps.find(s => (stepCounts[s.key] ?? 0) > 0)
+    const firstWithItems = roleSteps.find(s =>
+      s.key !== 'cs-kyc' && s.key !== 'sales-kyc' && (stepCounts[s.key] ?? 0) > 0,
+    )
     return firstWithItems?.key ?? roleSteps[0]?.key ?? null
   }, [activeStep, roleSteps, stepCounts])
 
@@ -620,7 +622,7 @@ export default function Workspace({
     setHouseBlConsignee, siField, setSiField, siIsNvocc, siEmailShow, setSiEmailShow, siEmailDraft, setSiEmailDraft,
     siLinerEmail, setSiLinerEmail, mblField, setMblField, hblField, setHblField, hblContainers, setHblContainers,
     mblContainers, setMblContainers, hblCollapsed, toggleHblSection, mblSelectedHblIds, setMblSelectedHblIds,
-    mblHblSearch, setMblHblSearch, paField, setPaField, setActiveStep, empName, mkReleaseOrderDraft, roleSteps,
+    mblHblSearch, setMblHblSearch, paField, setPaField, setActiveStep, mkReleaseOrderDraft, roleSteps,
     stepCounts, groupHasItems, effectiveStep, filteredItems, itemGroups, setSelectedItemId, selectedItem,
     getItemKey, inlineActionModal, handleAction, modalSubmitting, handleModalSubmit, roleColor, leftPanelOpen,
     setLeftPanelOpen, stepRibbonOpen, setStepRibbonOpen,

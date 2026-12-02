@@ -1,0 +1,122 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { CompletedRateRequest, Inquiry } from '../../../types'
+import type { AcceptedQuotationRow, KycPendingClient, KycRequestRecord, SentQuotationRow } from '../../../api'
+import { buildPendingItems } from './pendingItems'
+
+vi.mock('html2pdf.js', () => ({ default: vi.fn() }))
+
+type Args = Parameters<typeof buildPendingItems>[0]
+
+function build(over: Partial<Args> = {}) {
+  return buildPendingItems({
+    inquiries: [], bookings: [], quotes: [], customers: [], activityLog: [], kycPendingClients: [], kycRequests: [],
+    activeRole: 'CS', completedRateRequests: [], sentQuotations: [], acceptedQuotations: [], findContext: () => null,
+    ...over,
+  }).pendingItems
+}
+
+const line = (containerType: string, quantity: number) => ({
+  containerType, quantity, weight: '', commodityType: 'Tea', commodityName: '', destination: 'NLRTM',
+  isFcl: true, zipCode: '', doorAgents: [], freeTime: '',
+})
+
+const inquiry = (over: Partial<Inquiry> = {}) => ({
+  id: 'INQ-1', inq_id: 1, customer_name: 'TEST-AUDIT-FIX Client (delete me)', origin: 'LKCMB', destination: 'NLRTM',
+  request: 'FCL', status: 'open', workflow_stage: 'rate-check', created_at: '2026-12-01',
+  containers: [line('20GP', 2), line('40HC', 1)],
+  ...over,
+}) as unknown as Inquiry
+
+const option = (option_id: number, container_type: string | null) =>
+  ({ option_id, rate_type: 'tariff', rate_id: option_id, rate: container_type === null ? null : { container_type } }) as unknown as CompletedRateRequest['options'][number]
+
+describe('buildPendingItems: inquiries', () => {
+  it('builds one work item per multi-container inquiry, with every container in the label', () => {
+    const items = build({ inquiries: [inquiry()] })
+    expect(items).toHaveLength(1)
+    expect(items[0].actionKind).toBe('check-rates')
+    expect(items[0].title).toBe('Rate check: LKCMB → NLRTM · 2x 20GP, 1x 40HC')
+    expect(items[0].subtitle).toContain('2x 20GP, 1x 40HC')
+    expect(items[0].sourceData.container).toMatchObject({ containerType: '20GP', quantity: 2 })
+    expect(items[0].sourceData.containerIdx).toBe(0)
+  })
+
+  it('falls back to the inquiry container fields when the inquiry has no container lines', () => {
+    const items = build({ inquiries: [inquiry({ containers: undefined, container_type: '40GP', container_qty: 3 })] })
+    expect(items).toHaveLength(1)
+    expect(items[0].title).toContain('3x 40GP')
+  })
+
+  it('keeps only rate options whose container type is on the inquiry, once per option', () => {
+    const rr = {
+      request_id: 7, inq_id: 1, remark: null, created_at: '2026-12-01',
+      options: [option(1, '20 gp'), option(2, '45HC'), option(1, '20GP'), option(3, '40HC'), option(4, null)],
+    } as CompletedRateRequest
+    const items = build({ inquiries: [inquiry({ workflow_stage: 'quotation-prep' })], completedRateRequests: [rr] })
+    expect(items).toHaveLength(1)
+    expect(items[0].actionKind).toBe('prepare-quotation')
+    expect(items[0].sourceData.rateRequest.options.map((o: { option_id: number }) => o.option_id)).toEqual([1, 3])
+    expect(rr.options).toHaveLength(5) // the fetched request is not mutated
+  })
+
+  it('skips a quotation-sent inquiry that already has a sent quotation', () => {
+    const sent = { quote_id: 5, inq_id: 1, option_id: null, client_name: 'X', origin: 'LKCMB', destination: 'NLRTM', qty: 1, container_type: '20GP', quote_date: '2026-12-01' } as unknown as SentQuotationRow
+    const quoteSent = inquiry({ workflow_stage: 'quotation-sent' })
+    expect(build({ inquiries: [quoteSent] }).map(i => i.actionKind)).toEqual(['send-to-customer'])
+    expect(build({ inquiries: [quoteSent], sentQuotations: [sent] }).map(i => i.actionKind)).toEqual(['customer-response'])
+  })
+})
+
+describe('buildPendingItems: quotations', () => {
+  const sentRow = (quote_id: number, option_id: number | null) => ({
+    quote_id, inq_id: 1, option_id, rate_id: 11, amt: 100, final_amt: 120, option_currency: 'USD', vessel: null, voyage: null,
+    remark: null, margin: 20, is_percentage: false, rate_type: 'tariff', schedule_id: 3, vessel_name: 'MSC A',
+    voyage_number: 'V1', vessel_etd: '2026-12-10', lin_id: 4, client_name: 'X', origin: 'LKCMB', destination: 'NLRTM',
+    qty: 1, container_type: '20GP', quote_date: '2026-12-01',
+  }) as unknown as SentQuotationRow
+
+  it('passes the schedule and rate fields of each sent option to the customer-response item', () => {
+    const [item] = build({ inquiries: [inquiry({ workflow_stage: 'customer-response' })], sentQuotations: [sentRow(5, 9)] })
+    expect(item.actionKind).toBe('customer-response')
+    expect(item.subtitle).toContain('2× 20GP, 1× 40HC')
+    expect(item.sourceData.sentOptions).toEqual([expect.objectContaining({
+      option_id: 9, rate_type: 'tariff', schedule_id: 3, vessel_name: 'MSC A', voyage_number: 'V1', vessel_etd: '2026-12-10', lin_id: 4,
+    })])
+    expect(item.sourceData.sentOptions[0]).not.toHaveProperty('client_name')
+  })
+
+  it('shows one customer-response item per inquiry when two sent quotations exist for it', () => {
+    const items = build({ inquiries: [inquiry({ workflow_stage: 'customer-response' })], sentQuotations: [sentRow(5, 9), sentRow(6, 10)] })
+    expect(items).toHaveLength(1)
+    expect(items[0].sourceData.quoteId).toBe(5)
+  })
+
+  it('shows one booking-request item per inquiry when the backend returns several accepted rows', () => {
+    const aq = (quote_id: number) => ({ quote_id, inq_id: 1, cli_id: 2, client_name: 'X', origin: 'LKCMB', destination: 'NLRTM', qty: 1, container_type: '20GP', delivery_type: 'port-to-port' }) as unknown as AcceptedQuotationRow
+    const items = build({ inquiries: [inquiry({ workflow_stage: 'booking-request' })], acceptedQuotations: [aq(5), aq(6)] })
+    expect(items).toHaveLength(1)
+    expect(items[0].actionKind).toBe('booking-request')
+    expect(items[0].sourceData.acceptedQuotation.quote_id).toBe(5)
+    expect(items[0].title).toBe('Create booking for X · 2× 20GP, 1× 40HC')
+  })
+
+  it('labels an accepted quotation from its own row when the inquiry is not loaded', () => {
+    const aq = { quote_id: 5, inq_id: 99, cli_id: 2, client_name: 'X', origin: 'LKCMB', destination: 'NLRTM', qty: 2, container_type: '40HC', delivery_type: null } as unknown as AcceptedQuotationRow
+    const [item] = build({ acceptedQuotations: [aq] })
+    expect(item.refId).toBe('INQ-99')
+    expect(item.title).toBe('Create booking for X · 2x 40HC')
+  })
+})
+
+describe('buildPendingItems: KYC queue', () => {
+  const client = (cli_id: number) => ({ cli_id, name: `Client ${cli_id}`, addr_city: 'Colombo', addr_country: 'LK' }) as unknown as KycPendingClient
+  const request = (cli_id: number, kyc_stage: string) => ({ kyc_id: cli_id * 10, cli_id, kyc_stage }) as unknown as KycRequestRecord
+
+  it('leaves out clients whose KYC request is past kyc_uninitiated, and lists each client once', () => {
+    const items = build({
+      kycPendingClients: [client(1), client(2), client(2), client(3), client(4)],
+      kycRequests: [request(1, 'kyc_pending'), request(3, 'kyc_completed'), request(4, 'kyc_uninitiated')],
+    })
+    expect(items.map(i => i.refId)).toEqual(['KYC-2', 'KYC-4'])
+  })
+})

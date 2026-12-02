@@ -13,6 +13,11 @@ vi.mock('../../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api')>()),
   apiGetLiners: api.apiGetLiners,
   apiUpdateKycStage: api.apiUpdateKycStage,
+  // CS/Sales/Admin renders load these on mount
+  apiFetchCompletedRateRequests: vi.fn().mockResolvedValue({ requests: [] }),
+  apiGetUnsentQuotations: vi.fn().mockResolvedValue([]),
+  apiGetSentQuotations: vi.fn().mockResolvedValue([]),
+  apiGetAcceptedQuotations: vi.fn().mockResolvedValue([]),
 }))
 
 const kycRequest: KycRequestRecord = {
@@ -31,14 +36,15 @@ const CALLBACKS = [
   'onGoTo', 'onAdvanceWorkflow', 'onConfirmBooking', 'onMarkRaAssigned', 'onRevertBookingRequest', 'onAttachReleaseOrder', 'onReleaseBooking', 'onAcknowledgeProcurement', 'onCreateBooking', 'onSetBookingSiCutoff', 'onSetBookingBlCutoff', 'onSetBookingVgmCutoff', 'onSetBookingFilingCutoff', 'onMarkSiRequested', 'onMarkSiSubmitted', 'onAddVesselSchedule', 'onMarkBlVesselConfirmed', 'onMarkBlBookingCreated', 'onMarkDraftBlSent', 'onMarkLinerBlGenerated', 'onMarkPreAdviceSent', 'onMarkPreAlertSent', 'onSetBlStatus', 'onRecordMasterBl', 'onCreateHouseBl', 'onSetQuoteStatus', 'onUpdateCustomerKyc', 'onAutoAdvanceForCustomer', 'onLogActivity', 'onFlash', 'onStartRateCheck', 'onSetKycPendingClients', 'onSetKycRequests', 'onRefreshKycRequests',
 ] as const
 
-function renderWorkspace() {
+function renderWorkspace(over: Record<string, unknown> = {}, roleValue: RoleContextValue = role) {
   const fns = Object.fromEntries(CALLBACKS.map(k => [k, vi.fn()])) as Record<(typeof CALLBACKS)[number], ReturnType<typeof vi.fn>>
   const props = {
     ...fns,
     inquiries: [], bookings: [], quotes: [], customers: [], clientList: [], activityLog: [], vesselSchedules: [],
     kycPendingClients: [], kycRequests: [kycRequest],
+    ...over,
   } as unknown as ComponentProps<typeof Workspace>
-  render(<RoleContext.Provider value={role}><Workspace {...props} /></RoleContext.Provider>)
+  render(<RoleContext.Provider value={roleValue}><Workspace {...props} /></RoleContext.Provider>)
   return { onFlash: fns.onFlash, user: userEvent.setup() }
 }
 
@@ -91,6 +97,18 @@ describe('Workspace', () => {
     req.resolve({})
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(onFlash).toHaveBeenCalledWith('KYC verified for TEST-AUDIT-FIX Client (delete me)', undefined)
+  })
+
+  it('opens on the first step with work other than KYC', () => {
+    const csRole = { ...role, activeEmployee: { id: 3, name: 'cs-test', role: 'CS' }, activeRole: 'CS' } as unknown as RoleContextValue
+    const inquiry = {
+      id: 'INQ-1', inq_id: 1, customer_name: 'TEST-AUDIT-FIX Client (delete me)', origin: 'LKCMB', destination: 'NLRTM',
+      request: 'FCL', status: 'open', workflow_stage: 'rate-check', created_at: '2026-12-01', container_type: '20GP', container_qty: 1,
+    }
+    const kycClient = { cli_id: 31, name: 'TEST-AUDIT-FIX KYC (delete me)', addr_city: null, addr_country: null }
+    renderWorkspace({ inquiries: [inquiry], kycPendingClients: [kycClient], kycRequests: [] }, csRole)
+    const steps = screen.getByRole('navigation', { name: 'Workflow steps' })
+    expect(steps.querySelector('[aria-current="step"]')).toHaveTextContent('Rates')
   })
 
   it('a failed submit keeps the modal open and dismissable again', async () => {

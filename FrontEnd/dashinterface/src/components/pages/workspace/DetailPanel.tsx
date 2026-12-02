@@ -1,11 +1,10 @@
-import { Inbox, User } from 'lucide-react'
-import { ROLE_LABELS } from '../../../types'
+import { Inbox } from 'lucide-react'
 import InlineStepForms from '../workspaceSteps/InlineStepForms'
 import { Badge, EmptyState } from '../../ui'
 import { TYPE_BADGE_TONE } from './types'
 import type { WorkspaceRenderContext } from './context'
 
-// Right panel: the selected item, where it came from, and its inline step form.
+// Right panel: the selected item and its inline step form.
 export function renderDetailPanel(ctx: WorkspaceRenderContext) {
   const {
     bookings, vesselSchedules, onAddVesselSchedule, onMarkBlVesselConfirmed, onMarkBlBookingCreated, onLogActivity,
@@ -45,7 +44,7 @@ export function renderDetailPanel(ctx: WorkspaceRenderContext) {
     bkgField, setBkgField, siField, setSiField, siIsNvocc, siEmailShow, setSiEmailShow, siEmailDraft,
     setSiEmailDraft, siLinerEmail, setSiLinerEmail, mblField, setMblField, hblField, setHblField, hblContainers,
     setHblContainers, mblContainers, setMblContainers, hblCollapsed, toggleHblSection, mblSelectedHblIds,
-    setMblSelectedHblIds, mblHblSearch, setMblHblSearch, paField, setPaField, setActiveStep, empName,
+    setMblSelectedHblIds, mblHblSearch, setMblHblSearch, paField, setPaField, setActiveStep,
     mkReleaseOrderDraft, filteredItems, selectedItem, inlineActionModal, handleAction, handleModalSubmit,
   } = ctx
   return (
@@ -63,24 +62,6 @@ export function renderDetailPanel(ctx: WorkspaceRenderContext) {
             {/* Customer / Title */}
             <h1 className="m-0 mb-1 text-title font-bold text-fg">{selectedItem.customerName}</h1>
             <p className="m-0 mb-6 text-body text-fg-label">{selectedItem.title}</p>
-
-            {/* Where it came from - context card */}
-            {selectedItem.previousContext && (
-              <div className="mb-6 rounded-card border border-l-[3px] border-line-soft border-l-primary bg-surface px-4 py-3.5">
-                <div className="mb-1.5 text-label font-bold tracking-label text-fg-muted uppercase">Where it came from</div>
-                <div className="mb-1 flex items-center gap-1.5">
-                  <User size={11} className="text-fg-muted" aria-hidden="true" />
-                  <span className="text-label font-semibold text-fg-label">
-                    {empName(selectedItem.previousContext.actor_id)} ({ROLE_LABELS[selectedItem.previousContext.actor_role]})
-                  </span>
-                  <span className="ml-auto text-label text-fg-muted">{selectedItem.previousContext.timestamp}</span>
-                </div>
-                <div className="text-body leading-normal text-fg-label">{selectedItem.previousContext.action}</div>
-                {selectedItem.previousContext.notes && (
-                  <div className="mt-1 text-control text-fg-muted italic">{selectedItem.previousContext.notes}</div>
-                )}
-              </div>
-            )}
 
             {/* Complete this step */}
             <h2 className="m-0 mb-3.5 text-label font-bold tracking-label text-fg-muted uppercase">Complete this step</h2>
