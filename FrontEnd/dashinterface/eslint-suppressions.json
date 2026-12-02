@@ -1,4 +1,12 @@
 {
+  "src/App.tsx": {
+    "react-hooks/purity": {
+      "count": 1
+    },
+    "react-hooks/refs": {
+      "count": 4
+    }
+  },
   "src/components/pages/RateCheck.tsx": {
     "react-hooks/refs": {
       "count": 4
