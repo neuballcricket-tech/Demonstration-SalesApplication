@@ -1230,6 +1230,9 @@ export default function Workspace({
   }, [selectedItemId, filteredItems, IMMEDIATE_FIRE_KINDS])
 
   const getItemKey = (item: WorkspaceItem) => `${item.type}-${item.refId}-${item.actionKind}-${(item.sourceData as any)?.containerIdx ?? 0}`
+  const inlineActionModal = selectedItem && actionModal && getItemKey(selectedItem) === getItemKey(actionModal)
+    ? actionModal
+    : null
 
   // Debounced backend validation for INTTRA form
   const validationSeqRef = useRef(0)
@@ -1264,7 +1267,7 @@ export default function Workspace({
 
   // ---------------------------------------------------------------------------
 
-  const { handleAction, handleModalSubmit } = useWorkspaceActions({
+  const { handleAction, handleModalSubmit, submitWorkspaceItem } = useWorkspaceActions({
     customers, inquiries, activityLog, clientList, linerList, vesselSchedules,
     activeRole, activeEmployee,
     roleSteps, actionModal, selectedItem, pendingVesselForBooking,
@@ -1465,7 +1468,7 @@ export default function Workspace({
 
             <InlineStepForms
               selectedItem={selectedItem}
-              actionModal={actionModal}
+              actionModal={inlineActionModal}
               kycBrNumber={kycBrNumber}
               setKycBrNumber={setKycBrNumber}
               kycParentOrg={kycParentOrg}
@@ -1585,7 +1588,9 @@ export default function Workspace({
               inttraError={inttraError}
               backendValidation={backendValidation}
               validationLoading={validationLoading}
-              onSubmitInttraBooking={handleModalSubmit}
+              onSubmitInttraBooking={() => {
+                if (inlineActionModal) void submitWorkspaceItem(inlineActionModal)
+              }}
               siContent={siContent}
               setSiContent={setSiContent}
               siFileName={siFileName}
@@ -1705,7 +1710,11 @@ export default function Workspace({
               lastQuotationId={lastQuotationId}
               activeEmployee={activeEmployee}
               activeRole={activeRole}
-              handleModalSubmit={handleModalSubmit}
+              handleModalSubmit={() => {
+                if (inlineActionModal || selectedItem.actionKind === 'attach-release-order') {
+                  void submitWorkspaceItem(inlineActionModal)
+                }
+              }}
               handleAction={handleAction}
               onAddVesselSchedule={onAddVesselSchedule}
               onMarkBlVesselConfirmed={onMarkBlVesselConfirmed}
