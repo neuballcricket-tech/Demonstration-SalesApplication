@@ -193,22 +193,23 @@ function mapBackendBooking(
   return {
     id:                   `BKG-${r.booking_id}`,
     quote_id:             '',
-    customer_name:        client?.name ?? `Client #${r.cli_id}`,
+    customer_name:        r.client_name ?? client?.name ?? `Client #${r.cli_id}`,
     origin:               r.origin,
     destination:          r.destination,
-    shipping_line:        liner?.name ?? `Liner #${r.lin_id}`,
+    shipping_line:        liner?.name ?? (r.lin_id != null ? `Liner #${r.lin_id}` : ''),
     vessel_name:          r.vessel ?? '',
     voyage_number:        r.voyage ?? '',
-    container_type:       '',   // not stored in booking-request; populated from inquiry
-    quantity:             1,    // not stored in booking-request; populated from inquiry
+    // The booking form and the INTTRA size codes use 20'GP; the backend sends 20GP
+    container_type:       (r.container_type ?? '').replace(/^(\d{2})([A-Z]{2})$/, "$1'$2"),
+    quantity:             r.qty ?? 1,
     status:               feStatus,
     is_urgent:            false,
-    booked_by:            0,
-    confirmed_by:         feStatus !== 'Pending Liner' ? 0 : null,
+    booked_by:            r.emp_id_cs,
+    confirmed_by:         feStatus !== 'Pending Liner' ? (r.emp_id_proc ?? 0) : null,
     released_by:          feStatus === 'Released' ? 0 : null,
     created_at:           r.created_at,
-    confirmed_at:         feStatus !== 'Pending Liner' ? r.created_at : null,
-    released_at:          feStatus === 'Released' ? r.created_at : null,
+    confirmed_at:         feStatus !== 'Pending Liner' ? (r.reviewed_at ?? r.created_at) : null,
+    released_at:          feStatus === 'Released' ? (r.updated_at ?? r.created_at) : null,
     procurement_notified: feStatus !== 'Pending Liner',
     notes:                r.notes ?? '',
     delivery_type:        r.delivery_type ? BE_DELIVERY_TYPE[r.delivery_type] : undefined,
@@ -220,7 +221,9 @@ function mapBackendBooking(
     // structured booking fields
     vessel_etd:           r.vessel_etd ?? undefined,
     agreed_rate:          r.agreed_rate ?? undefined,
+    rate_remark:          r.rate_remark ?? undefined,
     delivery_term:        r.delivery_term ?? undefined,
+    commodity:            r.commodity != null ? String(r.commodity) : undefined,
     hs_code:              r.hs_code != null ? String(r.hs_code) : undefined,
     bl_type:              r.bl_type ?? undefined,
     booking_type:         r.booking_type ?? undefined,
@@ -326,10 +329,11 @@ export default function App() {
     sessionStorage.setItem('loggedInEmployeeId', String(empId))
     setLoggedInEmployeeId(empId)
     setActiveEmployeeId(empId)
-    // Switch backend user context, then re-fetch all employee-scoped data
+    // Switch backend user context, then re-fetch all employee-scoped data. Load even when switch-user fails
+    // (the current backend has no /auth/switch-user), as startup does.
     apiSwitchUser(empId)
+      .catch(err => console.warn('Failed to switch user on backend:', err))
       .then(() => loadAppData())
-      .catch(err => console.error('Failed to switch user on backend:', err))
   }
 
   const handleLogout = () => {
@@ -704,6 +708,9 @@ export default function App() {
       const bkg = prev.find(b => b.id === bookingId)
       if (bkg?.booking_id) {
         apiReviewBookingRequest(bkg.booking_id, {
+          inq_id: bkg.inq_id,
+          cli_id: bkg.cli_id,
+          bl_type: bkg.bl_type || 'OBL',
           ra_number: raNumber || undefined,
           vessel: vessel || undefined,
         }).catch(err => console.error('[markRaAssigned] API failed:', err))
@@ -721,8 +728,12 @@ export default function App() {
       const bkg = prev.find(b => b.id === bookingId)
       if (bkg?.booking_id) {
         // No dedicated revert endpoint - clear fields via PATCH
-        apiPatchBookingRequest(bkg.booking_id, { ra_number: '', vessel: '' })
-          .catch(err => console.error('[revertBookingRequest] API failed:', err))
+        apiPatchBookingRequest(bkg.booking_id, {
+          inq_id: bkg.inq_id,
+          cli_id: bkg.cli_id,
+          bl_type: bkg.bl_type || 'OBL',
+          ra_number: '', vessel: '',
+        }).catch(err => console.error('[revertBookingRequest] API failed:', err))
       }
       return prev.map(b =>
         b.id === bookingId

@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import type { Inquiry } from './types'
+import type { Booking, Inquiry } from './types'
 
 const customersFile = vi.hoisted(() => {
   let arrive = () => {}
@@ -17,18 +17,20 @@ vi.mock('./components/pages/Workspace', async () => {
   const { Modal } = await import('./components/ui')
   interface Props {
     inquiries: Inquiry[]
+    bookings: Booking[]
     initialStep?: string
     onFlash: (msg: string, action?: { label: string; onClick: () => void }) => void
     onStartRateCheck: (inquiry: object, container: undefined, variant: string) => void
   }
   return {
-    default: function Workspace({ inquiries, initialStep, onFlash, onStartRateCheck }: Props) {
+    default: function Workspace({ inquiries, bookings, initialStep, onFlash, onStartRateCheck }: Props) {
       const [dialogOpen, setDialogOpen] = useState(false)
       const [step] = useState(initialStep ?? 'first') // read once, as the real page does
       return (
         <>
           <input aria-label="Workspace note" />
           <p>Step: {step}</p>
+          <pre data-testid="bookings">{JSON.stringify(bookings)}</pre>
           <ul>{inquiries.flatMap(i => i.containers ?? []).map((c, i) => <li key={i}>{c.commodityType}</li>)}</ul>
           <button onClick={() => setDialogOpen(true)}>Open dialog</button>
           <Modal isOpen={dialogOpen} onClose={() => setDialogOpen(false)} title="Note">
@@ -259,5 +261,75 @@ describe('App toast timing', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Could not save the note')
     await user.click(screen.getByRole('button', { name: 'Dismiss' }))
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+})
+
+describe('App booking mapping', () => {
+  const record = (booking_id: number, over: object = {}) => ({
+    booking_id, inq_id: 40, cli_id: 3, emp_id_cs: 7, emp_id_proc: 5, lin_id: 2, origin: 'LKCMB', destination: 'DEHAM',
+    vessel: null, vessel_etd: null, voyage: null, cargo_ready_date: '2026-12-20', delivery_type: 'PORT_TO_PORT', agreed_rate: 1500,
+    rate_remark: 'All in', delivery_term: 'FOB', commodity: 'Frozen fish', hs_code: '0303', contract_no: null, ra_number: null,
+    specific_routing: null, bl_type: 'OBL', booking_type: null, reefer_temp: '-18', delivery_agent: null, status: 'request_reviewed',
+    notes: null, created_at: '2026-12-01T08:00:00', reviewed_at: '2026-12-02T09:30:00', updated_at: null, updated_by: null,
+    client_name: 'TEST-AUDIT-FIX Client (delete me)', inq_origin: 'LKCMB', cont_destination: 'DEHAM', qty: 2, container_type: '40RF',
+    ...over,
+  })
+
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const body: Record<string, unknown> = {
+      '/booking-requests/made': [record(1), record(2, { lin_id: null, container_type: 'TANKER', qty: null, client_name: null, commodity: null })],
+      '/liners': [{ lin_id: 2, name: 'MSC' }],
+    }
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const path = new URL(url, 'http://localhost').pathname
+      const hit = Object.keys(body).find(k => path.endsWith(k))
+      return new Response(JSON.stringify(hit ? body[hit] : []), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    sessionStorage.setItem('loggedInEmployeeId', '9')
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    sessionStorage.clear()
+  })
+
+  it('fills the joined client, container, quantity, commodity, remark and actor fields', async () => {
+    render(<App />)
+    const output = await screen.findByTestId('bookings')
+    await waitFor(() => expect(JSON.parse(output.textContent ?? '[]')).toHaveLength(2))
+    const [full, sparse] = JSON.parse(output.textContent!) as Booking[]
+    expect(full).toMatchObject({
+      customer_name: 'TEST-AUDIT-FIX Client (delete me)', shipping_line: 'MSC', container_type: "40'RF", quantity: 2,
+      commodity: 'Frozen fish', rate_remark: 'All in', booked_by: 7, confirmed_by: 5, confirmed_at: '2026-12-02T09:30:00',
+    })
+    // No liner: blank, so screens show their own "No liner" text instead of "Liner #null"
+    expect(sparse).toMatchObject({ customer_name: 'Client #3', shipping_line: '', container_type: 'TANKER', quantity: 1 })
+    expect(sparse.commodity).toBeUndefined()
+  })
+})
+
+describe('App sign-in', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    sessionStorage.clear()
+  })
+
+  it('loads the data after sign-in even when the backend has no switch-user endpoint', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const rows = [{ inq_id: 1, cli_id: 1, name: 'Client 1', origin: 'LKCMB', destination: 'DEHAM', service_mode: 'PORT_TO_PORT', com_id: 10, cont_id: 100, commodity_type: 'General', container_type: '20GP', qty: 1, is_fully_loaded: true }]
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const path = new URL(url, 'http://localhost').pathname
+      if (path.includes('/auth/switch-user/')) return new Response('{"detail":"Not Found"}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+      const body = path.endsWith('/inquiries/inquiries') ? rows : []
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const user = userEvent.setup({ delay: null })
+    render(<App />)
+    await user.click(await screen.findByRole('button', { name: /^IT-AD/ }))
+    await user.type(screen.getByLabelText('Password'), 'it-ad-9x')
+    await user.click(screen.getByRole('button', { name: 'Sign In' }))
+    expect(await screen.findByRole('listitem')).toHaveTextContent('General')
   })
 })
