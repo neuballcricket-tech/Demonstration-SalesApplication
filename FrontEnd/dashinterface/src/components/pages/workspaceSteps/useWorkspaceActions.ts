@@ -1,10 +1,12 @@
 // ---------------------------------------------------------------------------
 // useWorkspaceActions -- extracted from Workspace.tsx
 // Contains handleAction (~870 lines) and handleModalSubmit (~787 lines).
-// This is a plain factory function (not a React hook) that returns callbacks.
+// Returns the workspace action and submit callbacks.
 // ---------------------------------------------------------------------------
 
 import type React from 'react'
+import { useRef } from 'react'
+
 import {
   WORKFLOW_STAGES, ROLE_LABELS, stageRoleLabel,
   type Inquiry, type Booking, type Customer,
@@ -26,6 +28,11 @@ import type { WorkspaceItem, StepDef, BlContainerRow, MblContainerRow, Quotation
 import { buildRateSection, buildQuotationHtml, generateQuotationPdfBlob, generateReleaseOrderDraft, openMailto, empName, quotationContainerLabel } from './utils'
 import { NVOCC_LINES } from './constants'
 import { EXPECTED_HAULAGE, expectedPaymentUnloc, routeFromForm, formatTemperature } from './inttraValidation'
+
+export const INTTRA_FORWARDER = {
+  name: import.meta.env.VITE_INTTRA_FORWARDER_NAME,
+  companyId: import.meta.env.VITE_INTTRA_FORWARDER_COMPANY_ID,
+}
 
 // ---------------------------------------------------------------------------
 // Module-scope cache: inq_id → quote_id
@@ -491,11 +498,11 @@ export interface UseWorkspaceActionsParams {
   setBlActiveTab: React.Dispatch<React.SetStateAction<'mbl' | 'hbl'>>
   setPaCopied: React.Dispatch<React.SetStateAction<boolean>>
   onAdvanceWorkflow: (inquiryId: string, nextStage: WorkflowStage, skipApi?: boolean) => void
-  onConfirmBooking: (bookingId: string, vesselName: string, voyageNumber: string) => void
-  onMarkRaAssigned: (bookingId: string, raNumber: string, vessel: string, carrier: string) => void
+  onConfirmBooking: (bookingId: string, vesselName: string, voyageNumber: string, skipApi?: boolean) => Promise<void>
+  onMarkRaAssigned: (bookingId: string, raNumber: string, vessel: string, carrier: string) => Promise<void>
   onRevertBookingRequest: (bookingId: string) => void
-  onAttachReleaseOrder: (bookingId: string, fields: ReleaseOrderFields) => void
-  onReleaseBooking: (bookingId: string, note: string) => void
+  onAttachReleaseOrder: (bookingId: string, fields: ReleaseOrderFields) => Promise<void>
+  onReleaseBooking: (bookingId: string, note: string) => Promise<void>
   onAcknowledgeProcurement: (bookingId: string) => void
   onCreateBooking: (payload: {
     customer_name: string; quote_id: string; shipping_line: string;
@@ -508,7 +515,7 @@ export interface UseWorkspaceActionsParams {
     booking_type?: string; reefer_temp?: string; delivery_agent?: string;
     vessel?: string; voyage?: string; rate_remark?: string;
     containers?: { type: string; qty: number }[];
-  }) => string
+  }) => Promise<string>
   onSetBookingSiCutoff: (bookingId: string, date: string) => void
   onSetBookingBlCutoff: (bookingId: string, date: string) => void
   onSetBookingVgmCutoff: (bookingId: string, date: string) => void
@@ -537,6 +544,7 @@ export interface UseWorkspaceActionsParams {
 // ---------------------------------------------------------------------------
 
 export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
+  const submitting = useRef(false)
   // Destructure everything from params so the function bodies can reference
   // variables by their original names (identical to Workspace.tsx).
   const {
@@ -1014,7 +1022,9 @@ CLSynergy (Pvt) Ltd`
         // Prefill INTTRA form from booking + inquiry data
         const cbBkg = item.sourceData.booking as Booking
         const cbInq = inquiries.find(i => i.inq_id === cbBkg.inq_id)
-        const cbLiner = linerList.find(l => l.name.toLowerCase() === cbBkg.shipping_line.toLowerCase())
+        const cbLiner = linerList.find(l => l.lin_id === cbBkg.lin_id)
+          ?? linerList.find(l => l.name.toLowerCase() === cbBkg.shipping_line.toLowerCase())
+        const carrierScac = cbLiner?.scac?.trim().toUpperCase() ?? ''
         const moveTypeMap: Record<string, string> = {
           'port-to-port': 'PortToPort', 'door-to-door': 'DoorToDoor',
           'port-to-door': 'PortToDoor', 'door-to-port': 'DoorToPort',
@@ -1056,7 +1066,7 @@ CLSynergy (Pvt) Ltd`
           // --- Dynamic Parties (indexed) ---
           partyCount: '5',
           // 0: Carrier
-          party_0_role: 'Carrier', party_0_name: cbBkg.shipping_line || '', party_0_inttraId: '', party_0_alias: '', party_0_address: '', party_0_city: '', party_0_country: '', party_0_chargeCount: '0',
+          party_0_role: 'Carrier', party_0_name: cbLiner?.name ?? cbBkg.shipping_line, party_0_inttraId: '', party_0_alias: carrierScac, party_0_address: '', party_0_city: '', party_0_country: '', party_0_chargeCount: '0',
           // 1: Booker
           party_1_role: 'Booker', party_1_name: 'CL SYNERGY LIMITED', party_1_inttraId: '', party_1_alias: '', party_1_address: '', party_1_city: '', party_1_country: '', party_1_chargeCount: '0',
           // 2: Shipper (with freight charge)
@@ -1065,7 +1075,7 @@ CLSynergy (Pvt) Ltd`
           // 3: Consignee
           party_3_role: 'Consignee', party_3_name: '', party_3_inttraId: '', party_3_alias: '', party_3_address: '', party_3_city: '', party_3_country: '', party_3_chargeCount: '0',
           // 4: Forwarder
-          party_4_role: 'Forwarder', party_4_name: 'CL SYNERGY LIMITED', party_4_inttraId: '', party_4_alias: '', party_4_address: '', party_4_city: '', party_4_country: '', party_4_chargeCount: '0',
+          party_4_role: 'Forwarder', party_4_name: INTTRA_FORWARDER.name, party_4_inttraId: INTTRA_FORWARDER.companyId, party_4_alias: '', party_4_address: '', party_4_city: '', party_4_country: '', party_4_chargeCount: '0',
           // --- Dynamic References (indexed) ---
           refCount: '1',
           ref_0_type: 'ContractNumber', ref_0_value: cbBkg.contract_no || cbBkg.ra_number || '',
@@ -1094,7 +1104,7 @@ CLSynergy (Pvt) Ltd`
           // --- Dynamic Transport Legs (indexed) ---
           legCount: '1',
           leg_0_stage: 'MainCarriage',
-          leg_0_scac: cbLiner?.scac || '',
+          leg_0_scac: carrierScac,
           leg_0_vessel: (cbBkg.vessel_name || '').slice(0, 35),
           leg_0_voyage: (cbBkg.voyage_number || '').slice(0, 17),
           leg_0_mode: 'MaritimeTransport',
@@ -1682,7 +1692,7 @@ CLSynergy (Pvt) Ltd`
 
   }
 
-  const handleModalSubmit = async () => {
+  const submitAction = async () => {
     // attach-release-order renders inline without requiring actionModal — allow it through
     const effectiveKind = actionModal?.actionKind ?? (selectedItem?.actionKind === 'attach-release-order' ? 'attach-release-order' : null)
     if (!effectiveKind) return
@@ -1999,7 +2009,7 @@ CLSynergy (Pvt) Ltd`
         const resolvedLinId = aqSubmit?.lin_id ?? linerList.find(l => l.name.toLowerCase() === bkShippingLine.toLowerCase())?.lin_id
         const resolvedCommodityId = aqSubmit?.commodity ?? inquiry.com_ids?.[0]
 
-        const bookingId = onCreateBooking({
+        const bookingId = await onCreateBooking({
           customer_name: aqSubmit?.client_name ?? inquiry.customer_name,
           quote_id: inquiry.id,
           shipping_line: bkShippingLine,
@@ -2051,7 +2061,7 @@ CLSynergy (Pvt) Ltd`
           containers: bkContainers,
         })
         // Workflow auto-advances via POST /booking-requests; skip manual API call if backend IDs present
-        onAdvanceWorkflow(inquiry.id, 'completed', !!(inquiry.inq_id && resolvedLinId))
+        onAdvanceWorkflow(inquiry.id, 'booking-request', true)
         const noteParts = [
           ctnSummary,
           bkShippingLine || 'Any carrier',
@@ -2087,7 +2097,7 @@ CLSynergy (Pvt) Ltd`
       case 'review-booking-request': {
         const { booking: rbBkg } = actionModal.sourceData
         // Assign the RA number — booking moves to proc-booking step for liner confirmation
-        onMarkRaAssigned(rbBkg.id, bkRaNumber, [bkVessel, bkVoyage].filter(Boolean).join(' / ') || '', bkShippingLine)
+        await onMarkRaAssigned(rbBkg.id, bkRaNumber, [bkVessel, bkVoyage].filter(Boolean).join(' / ') || '', bkShippingLine)
         const rbNoteParts = [
           bkContainers.map(c => `${c.qty}x${c.type}`).join(', '),
           bkShippingLine && `Carrier: ${bkShippingLine}`,
@@ -2124,7 +2134,12 @@ CLSynergy (Pvt) Ltd`
       case 'attach-release-order': {
         const roBkg = (actionModal?.sourceData?.booking ?? selectedItem?.sourceData?.booking) as Booking
         if (!roBkg) break
-        onAttachReleaseOrder(roBkg.id, roFields)
+        try {
+          await onAttachReleaseOrder(roBkg.id, roFields)
+        } catch (err) {
+          onFlash(`Could not save release order: ${err instanceof Error ? err.message : String(err)}`)
+          return
+        }
         onLogActivity({
           actor_role: activeRole,
           actor_id: activeEmployee.id,
@@ -2159,7 +2174,7 @@ CLSynergy (Pvt) Ltd`
             }
 
             await apiSubmitInttraBooking(cbBkg.inq_id, payload)
-            onConfirmBooking(cbBkg.id, cbBkg.vessel_name, cbBkg.voyage_number)
+            await onConfirmBooking(cbBkg.id, cbBkg.vessel_name, cbBkg.voyage_number, true)
             onLogActivity({
               actor_role: activeRole,
               actor_id: activeEmployee.id,
@@ -2182,7 +2197,7 @@ CLSynergy (Pvt) Ltd`
 
         // --- Manual booking confirmation ---
         if (linerBooked === 'yes') {
-          onConfirmBooking(cbBkg.id, cbBkg.vessel_name, cbBkg.voyage_number)
+          await onConfirmBooking(cbBkg.id, cbBkg.vessel_name, cbBkg.voyage_number)
           onLogActivity({
             actor_role: activeRole,
             actor_id: activeEmployee.id,
@@ -2212,7 +2227,7 @@ CLSynergy (Pvt) Ltd`
       }
       case 'confirm-booking': {
         const { booking } = actionModal.sourceData
-        onConfirmBooking(booking.id, formVessel, formVoyage)
+        await onConfirmBooking(booking.id, formVessel, formVoyage)
         const confirmNotes = [
           `Vessel: ${formVessel || 'TBD'}, Voyage: ${formVoyage || 'TBD'}`,
           formNote ?? '',
@@ -2231,7 +2246,12 @@ CLSynergy (Pvt) Ltd`
       }
       case 'release-booking': {
         const { booking } = actionModal.sourceData
-        onReleaseBooking(booking.id, formNote)
+        try {
+          await onReleaseBooking(booking.id, formNote)
+        } catch (err) {
+          onFlash(`Could not record customer handoff: ${err instanceof Error ? err.message : String(err)}`)
+          return
+        }
         const sendVia = sendMethod === 'email'
           ? `via Email to ${customerContactEmail}`
           : `via WhatsApp to ${customerContactPhone || 'customer'}`
@@ -2548,6 +2568,18 @@ CLSynergy (Pvt) Ltd`
     }
     setActionModal(null)
 
+  }
+
+  const handleModalSubmit = async () => {
+    if (submitting.current) return
+    submitting.current = true
+    try {
+      await submitAction()
+    } catch (err) {
+      onFlash(err instanceof Error ? err.message : 'Could not save workspace action')
+    } finally {
+      submitting.current = false
+    }
   }
 
   return { handleAction, handleModalSubmit }

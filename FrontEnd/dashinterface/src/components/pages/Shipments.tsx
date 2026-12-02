@@ -38,7 +38,9 @@ const LEG_STATUS_COLOR: Record<ShipmentLeg['status'], string> = {
 
 const BOOKING_STATUS_BADGE: Record<BookingStatus, string> = {
   'Pending Liner':  'db-badge warning',
-  'Liner Confirmed':'db-badge accent',
+  'Booking Request Successful':'db-badge accent',
+  'RA Assigned': 'db-badge accent',
+  'Release Order Received': 'db-badge accent',
   'Released':       'db-badge success',
   'Cancelled':      'db-badge danger',
 }
@@ -111,8 +113,9 @@ export default function Shipments({ shipments, bookings, onAdvanceLeg, onRecordP
             <div style={SECTION_LABEL}>Bookings Pipeline</div>
             <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                 {bookings.filter(b => b.status === 'Pending Liner').length} pending liner
-                {' · '}{bookings.filter(b => b.status === 'Liner Confirmed').length} confirmed
-                {' · '}{bookings.filter(b => b.status === 'Released').length} released
+                {' · '}{bookings.filter(b => b.status === 'Booking Request Successful').length} booking requests successful
+                {' · '}{bookings.filter(b => b.status === 'Release Order Received').length} release orders received
+                {' · '}{bookings.filter(b => b.status === 'Released').length} sent to customer
                 {bookings.some(b => b.is_urgent && !b.procurement_notified) && (
                   <span style={{ color: '#dc2626', fontWeight: 700 }}>
                     {' · '}{bookings.filter(b => b.is_urgent && !b.procurement_notified).length} urgent — procurement not notified
@@ -155,13 +158,12 @@ export default function Shipments({ shipments, bookings, onAdvanceLeg, onRecordP
                   </div>
                   {/* Workflow progress indicator */}
                   <div style={{ display: 'flex', alignItems: 'center', gap: 0, marginTop: 10 }}>
-                    {(['Pending Liner', 'Liner Confirmed', 'Released'] as BookingStatus[]).map((step, idx) => {
-                      const statuses: BookingStatus[] = ['Pending Liner', 'Liner Confirmed', 'Released']
+                    {(['Pending Liner', 'RA Assigned', 'Booking Request Successful', 'Release Order Received', 'Released'] as BookingStatus[]).map((step, idx, statuses) => {
                       const currentIdx = statuses.indexOf(b.status)
                       const stepIdx = idx
-                      const done = b.status === 'Cancelled' ? false : stepIdx <= currentIdx
+                      const done = b.status !== 'Cancelled' && stepIdx <= currentIdx
                       const active = stepIdx === currentIdx && b.status !== 'Cancelled'
-                      const labels = ['CS Created', 'Liner Confirmed', 'Released to Customer']
+                      const labels = ['CS Created', 'Reviewed', 'Booking Request Successful', 'Release Order Received', 'Sent to Customer']
                       return (
                         <div key={step} style={{ display: 'flex', alignItems: 'center', flex: 1, minWidth: 0 }}>
                           <div style={{
