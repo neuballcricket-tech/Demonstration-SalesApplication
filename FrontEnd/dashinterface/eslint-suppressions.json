@@ -5,8 +5,8 @@
     }
   },
   "src/components/pages/RateCheck.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 3
+    "react-hooks/refs": {
+      "count": 4
     }
   },
   "src/components/pages/RateList.tsx": {
@@ -20,6 +20,11 @@
     }
   },
   "src/components/pages/Workspace.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/components/pages/rateCheck/SelectablePivotRateTable.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
