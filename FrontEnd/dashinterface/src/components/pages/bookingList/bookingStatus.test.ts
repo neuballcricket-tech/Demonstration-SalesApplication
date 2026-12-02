@@ -8,6 +8,8 @@ describe('bookingStatusLabel', () => {
     expect(bookingStatusLabel('request_booking_success')).toBe('Liner Confirmed')
     expect(bookingStatusLabel('release_order_received')).toBe('Released')
     expect(STATUS_TONE[bookingStatusLabel('request_booking_success')]).toBe('success')
+    expect(bookingStatusLabel('request_booking_failure')).toBe('Booking Failed')
+    expect(STATUS_TONE[bookingStatusLabel('request_booking_failure')]).toBe('danger')
   })
 
   it('keeps app labels and unknown text as they are, and shows a dash for no status', () => {
