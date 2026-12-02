@@ -50,7 +50,7 @@ import {
   apiSwitchUser,
   apiCreateBookingRequest, apiPatchBookingRequest, apiReviewBookingRequest,
   apiConfirmBookingRequest, apiCreateReleaseOrder, apiPatchReleaseOrder,
-  apiGetBookingRequests, apiFetchPendingReleaseOrders, apiGetLiners,
+  apiGetBookingRequests, apiGetReviewedBookingRequests, apiFetchPendingReleaseOrders, apiGetLiners,
   apiFetchCompletedRateRequests, apiGetUnsentQuotations, apiGetSentQuotations, apiGetAcceptedQuotations,
   type BackendBookingRecord, type BackendReleaseOrderRecord,
   type UnsentQuotation, type SentQuotationRow, type AcceptedQuotationRow,
@@ -150,7 +150,7 @@ function mapInquiryRows(rows: InquiryRow[]): Inquiry[] {
       cargo_ready_date: h.cargo_ready_date ?? undefined,
       preferred_rate: h.preferred_rate ?? undefined,
       containers,
-      workflow_stage: (h.workflow_stage ? BE_STAGE_TO_FE[h.workflow_stage] ?? 'rate-check' : 'rate-check') as WorkflowStage,
+      workflow_stage: (h.workflow_stage ? BE_STAGE_TO_FE[h.workflow_stage] : 'rate-check') as WorkflowStage | undefined,
       kyc_completed: h.kyc_completed ?? undefined,
     })
   }
@@ -172,7 +172,6 @@ const BE_DELIVERY_TYPE: Record<string, Booking['delivery_type']> = {
  */
 function mapBackendBooking(
   r: BackendBookingRecord,
-  clients: ClientRecord[],
   liners: LinerRecord[],
 ): Booking {
   const feStatus = BE_TO_FE_BOOKING_STATUS[r.status as BackendBookingStatus] ?? 'Pending Liner'
@@ -194,7 +193,7 @@ function mapBackendBooking(
     confirmed_by:         feStatus !== 'Pending Liner' ? (r.emp_id_proc ?? 0) : null,
     released_by:          feStatus === 'Released' ? 0 : null,
     created_at:           r.created_at,
-    confirmed_at:         feStatus !== 'Pending Liner' ? (r.reviewed_at ?? r.created_at) : null,
+    confirmed_at:         feStatus === 'Booking Request Successful' ? (r.updated_at ?? r.created_at) : null,
     released_at:          feStatus === 'Released' ? (r.updated_at ?? r.created_at) : null,
     procurement_notified: feStatus !== 'Pending Liner',
     notes:                r.notes ?? '',
@@ -203,7 +202,7 @@ function mapBackendBooking(
     booking_id:           r.booking_id,
     inq_id:               r.inq_id,
     cli_id:               r.cli_id,
-    lin_id:               r.lin_id,
+    lin_id:               r.lin_id ?? undefined,
     // structured booking fields
     vessel_etd:           r.vessel_etd ?? undefined,
     agreed_rate:          r.agreed_rate ?? undefined,
@@ -227,27 +226,88 @@ function mapBackendBooking(
  * and merges it onto the matching Booking.
  */
 function applyReleaseOrder(
-  bookings: Booking[],
+  booking: Booking,
   ro: BackendReleaseOrderRecord,
-): Booking[] {
-  return bookings.map(b => {
-    if (b.booking_id !== ro.booking_id) return b
-    const fields: ReleaseOrderFields = {
-      reference_nbr:          ro.liner_ref         ?? '',
-      pickup_empty_date:      ro.empty_pickup       ?? '',
-      validity_expiration_date: ro.validity_exp     ?? '',
-      pickup_depot:           ro.depot_name         ?? '',
-      pickup_depot_address:   ro.depot_addr         ?? '',
-      cargo_description:      ro.cargo_desc         ?? '',
-      cargo_weight:           ro.cargo_weight != null ? String(ro.cargo_weight) : '',
-      cut_off_date:           ro.vessel_cutoff      ?? '',
-      etd:                    ro.etd               ?? '',
-      eta:                    ro.eta_destination   ?? '',
-      next_port_of_discharge: ro.next_port,
-    }
-    return { ...b, release_order_attached: true, release_order_fields: fields, ro_id: ro.ro_id }
-  })
+): Booking {
+  const fields: ReleaseOrderFields = {
+    reference_nbr:          ro.liner_ref         ?? '',
+    pickup_empty_date:      ro.empty_pickup       ?? '',
+    validity_expiration_date: ro.validity_exp     ?? '',
+    pickup_depot:           ro.depot_name         ?? '',
+    pickup_depot_address:   ro.depot_addr         ?? '',
+    cargo_description:      ro.cargo_desc         ?? '',
+    cargo_weight:           ro.cargo_weight != null ? String(ro.cargo_weight) : '',
+    cut_off_date:           ro.vessel_cutoff      ?? '',
+    etd:                    ro.etd               ?? '',
+    eta:                    ro.eta_destination   ?? '',
+    next_port_of_discharge: ro.next_port,
+  }
+  return { ...booking, status: booking.status === 'Released' ? 'Released' : 'Release Order Received', release_order_attached: true, release_order_fields: fields, ro_id: ro.ro_id }
 }
+
+async function fetchWorkspaceBookings(liners: LinerRecord[], previous: Booking[] = []): Promise<Booking[]> {
+  const [made, reviewed, orders] = await Promise.allSettled([
+    apiGetBookingRequests(), apiGetReviewedBookingRequests(), apiFetchPendingReleaseOrders(),
+  ])
+  if ([made, reviewed, orders].every(result => result.status === 'rejected')) {
+    throw new Error('Booking queues could not be loaded')
+  }
+
+  const previousById = new Map(previous.map(booking => [booking.booking_id, booking]))
+  const byId = new Map<number, Booking>()
+  const loadRows = (rows: BackendBookingRecord[]) => {
+    const seen = new Set<number>()
+    for (const row of rows) {
+      if (seen.has(row.booking_id)) continue
+      seen.add(row.booking_id)
+      const mapped = mapBackendBooking(row, liners)
+      byId.set(row.booking_id, { ...previousById.get(row.booking_id), ...mapped })
+    }
+  }
+  if (made.status === 'fulfilled') loadRows(made.value)
+  if (reviewed.status === 'fulfilled') loadRows(reviewed.value)
+  // Other booking statuses are available only after local writes or from the release-order queue.
+  for (const booking of previous) {
+    if (booking.booking_id && !byId.has(booking.booking_id) &&
+        (booking.status !== 'Pending Liner' || made.status === 'rejected')) {
+      byId.set(booking.booking_id, booking)
+    }
+  }
+
+  if (orders.status === 'fulfilled') {
+    for (const order of orders.value) {
+      const prior = byId.get(order.booking_id) ?? previousById.get(order.booking_id)
+      const booking: Booking = prior ?? {
+        id: `BKG-${order.booking_id}`,
+        booking_id: order.booking_id,
+        inq_id: order.inq_id,
+        cli_id: order.cli_id,
+        quote_id: '',
+        customer_name: order.client_name ?? `Client #${order.cli_id}`,
+        origin: order.origin ?? '',
+        destination: order.destination ?? '',
+        shipping_line: '',
+        vessel_name: '',
+        voyage_number: '',
+        container_type: order.container_type ?? '',
+        quantity: order.qty ?? 1,
+        status: 'Release Order Received',
+        booked_by: order.emp_id ?? 0,
+        confirmed_by: null,
+        released_by: null,
+        is_urgent: false,
+        procurement_notified: true,
+        created_at: order.created_at ?? '',
+        confirmed_at: null,
+        released_at: null,
+        notes: order.remark ?? '',
+      }
+      byId.set(order.booking_id, applyReleaseOrder(booking, order))
+    }
+  }
+  return [...byId.values()]
+}
+
 
 export default function App() {
   // Valid employee IDs the backend accepts — stale sessionStorage values must be rejected
@@ -285,17 +345,9 @@ export default function App() {
           kyc_status:    r.kyc_completed ? 'approved' as const : 'not_started' as const,
         })))
 
-        // Fetch bookings and release orders in parallel now that we have client + liner lists
-        Promise.all([
-          apiGetBookingRequests(),
-          apiFetchPendingReleaseOrders(),
-        ]).then(([bookingRecords, releaseOrders]) => {
-          let mapped = bookingRecords.map(r => mapBackendBooking(r, cl, liners))
-          for (const ro of releaseOrders) mapped = applyReleaseOrder(mapped, ro)
-          setBookings(mapped)
-        }).catch(err => {
-          console.warn('[loadAppData] Could not load bookings:', err)
-        })
+        fetchWorkspaceBookings(liners)
+          .then(setBookings)
+          .catch(err => console.warn('[loadAppData] Could not load bookings:', err))
       })
       .catch(() => console.warn('[loadAppData] Could not load client/liner list'))
 
@@ -408,7 +460,7 @@ export default function App() {
       advancePromise.then(() =>
         apiGetInquiry(inqId).then(rows => {
           if (rows.length === 0) return
-          const beStage = (BE_STAGE_TO_FE[rows[0].workflow_stage ?? ''] ?? 'rate-check') as WorkflowStage
+          const beStage = BE_STAGE_TO_FE[rows[0].workflow_stage ?? ''] as WorkflowStage | undefined
           setInquiries(prev => prev.map(i =>
             i.id === inquiryId ? { ...i, workflow_stage: beStage } : i
           ))
@@ -460,21 +512,18 @@ export default function App() {
       .then(() => loadAppData())
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const refreshBookings = () => {
+    void fetchWorkspaceBookings(linerList, bookings)
+      .then(setBookings)
+      .catch(err => console.warn('[refreshData] Failed to fetch bookings:', err))
+  }
+
   const refreshData = () => {
     apiFetchAllInquiries()
       .then(rows => setInquiries(mapInquiryRows(rows)))
       .catch(() => console.warn('[refreshData] Failed to fetch inquiries'))
 
-    // Also refresh bookings so stale optimistic items get replaced
-    if (clientList.length) {
-      Promise.all([apiGetBookingRequests(), apiFetchPendingReleaseOrders(), apiGetLiners()])
-        .then(([bookingRecords, releaseOrders, liners]) => {
-          let mapped = bookingRecords.map(r => mapBackendBooking(r, clientList, liners))
-          for (const ro of releaseOrders) mapped = applyReleaseOrder(mapped, ro)
-          setBookings(mapped)
-        })
-        .catch(() => console.warn('[refreshData] Failed to fetch bookings'))
-    }
+    refreshBookings()
 
     // Refresh workspace-independent data
     apiFetchCompletedRateRequests()
@@ -704,40 +753,33 @@ export default function App() {
     }).catch(err => console.error('Create activity failed:', err))
   }
 
-  const confirmBooking = (bookingId: string, vesselName: string, voyageNumber: string) => {
+  const confirmBooking = async (bookingId: string, vesselName: string, voyageNumber: string, skipApi = false) => {
+    const booking = bookings.find(b => b.id === bookingId)
+    if (!booking?.booking_id) throw new Error('Booking has not been saved')
+    if (!skipApi) await apiConfirmBookingRequest(booking.booking_id)
     setBookings(prev => {
-      const bkg = prev.find(b => b.id === bookingId)
-      if (bkg?.booking_id) {
-        apiConfirmBookingRequest(bkg.booking_id)
-          .catch(err => console.error('[confirmBooking] API failed:', err))
-      }
       return prev.map(b =>
         b.id === bookingId
-          ? { ...b, status: 'Liner Confirmed' as const, vessel_name: vesselName, voyage_number: voyageNumber, confirmed_by: 1, confirmed_at: nowStamp() }
+          ? { ...b, status: 'Booking Request Successful' as const, vessel_name: vesselName, voyage_number: voyageNumber, confirmed_by: 1, confirmed_at: nowStamp() }
           : b
       )
     })
-    flash(`${bookingId} → Liner Confirmed`)
+
   }
 
-  const markRaAssigned = (bookingId: string, raNumber: string, vessel: string, carrier: string) => {
-    setBookings(prev => {
-      const bkg = prev.find(b => b.id === bookingId)
-      if (bkg?.booking_id) {
-        apiReviewBookingRequest(bkg.booking_id, {
-          inq_id: bkg.inq_id,
-          cli_id: bkg.cli_id,
-          bl_type: bkg.bl_type || 'OBL',
-          ra_number: raNumber || undefined,
-          vessel: vessel || undefined,
-        } as any).catch(err => console.error('[markRaAssigned] API failed:', err))
-      }
-      return prev.map(b =>
-        b.id === bookingId
-          ? { ...b, status: 'RA Assigned' as const, voyage_number: raNumber, vessel_name: vessel, shipping_line: carrier || b.shipping_line, ra_number: raNumber }
-          : b
-      )
+  const markRaAssigned = async (bookingId: string, raNumber: string, vessel: string, carrier: string) => {
+    const booking = bookings.find(b => b.id === bookingId)
+    if (!booking?.booking_id) throw new Error('Booking has not been saved')
+    await apiReviewBookingRequest(booking.booking_id, {
+      inq_id: booking.inq_id,
+      cli_id: booking.cli_id,
+      bl_type: booking.bl_type || 'OBL',
+      ra_number: raNumber || undefined,
+      vessel: vessel || undefined,
     })
+    setBookings(prev => prev.map(b => b.id === bookingId
+      ? { ...b, status: 'RA Assigned', voyage_number: raNumber, vessel_name: vessel, shipping_line: carrier || b.shipping_line, ra_number: raNumber }
+      : b))
   }
 
   const revertBookingRequest = (bookingId: string) => {
@@ -760,55 +802,45 @@ export default function App() {
     })
   }
 
-  const attachReleaseOrder = (bookingId: string, fields: ReleaseOrderFields) => {
-    setBookings(prev => {
-      const bkg = prev.find(b => b.id === bookingId)
-      if (bkg?.booking_id && bkg?.inq_id && bkg?.cli_id) {
-        const roPayload: BackendReleaseOrderPayload = {
-          inq_id: bkg.inq_id,
-          booking_id: bkg.booking_id,
-          cli_id: bkg.cli_id,
-          liner_ref: fields.reference_nbr || undefined,
-          empty_pickup: fields.pickup_empty_date || undefined,
-          validity_exp: fields.validity_expiration_date || undefined,
-          depot_name: fields.pickup_depot || undefined,
-          depot_addr: fields.pickup_depot_address || undefined,
-          vessel_cutoff: fields.cut_off_date || undefined,
-          etd: fields.etd || undefined,
-          eta_destination: fields.eta || undefined,
-          next_port: fields.next_port_of_discharge || undefined,
-          remark: [fields.transport_mode, fields.transport_carrier].filter(Boolean).join(' / ') || undefined,
-          cargo_weight: fields.cargo_weight ? parseFloat(fields.cargo_weight) : undefined,
-          cargo_desc: fields.cargo_description || undefined,
-        }
-        apiCreateReleaseOrder(roPayload)
-          .then((result: any) => {
-            if (result.ro_id) {
-              setBookings(p => p.map(b => b.id === bookingId ? { ...b, ro_id: result.ro_id } : b))
-            }
-          })
-          .catch(err => console.error('[attachReleaseOrder] API failed:', err))
-      }
-      return prev.map(b =>
-        b.id === bookingId ? { ...b, release_order_attached: true, release_order_fields: fields } : b
-      )
-    })
+  const attachReleaseOrder = async (bookingId: string, fields: ReleaseOrderFields) => {
+    const bkg = bookings.find(b => b.id === bookingId)
+    if (!bkg?.booking_id || !bkg.inq_id || !bkg.cli_id) throw new Error('Booking has not been saved')
+    const roPayload: BackendReleaseOrderPayload = {
+      inq_id: bkg.inq_id,
+      booking_id: bkg.booking_id,
+      cli_id: bkg.cli_id,
+      liner_ref: fields.reference_nbr || undefined,
+      empty_pickup: fields.pickup_empty_date || undefined,
+      validity_exp: fields.validity_expiration_date || undefined,
+      depot_name: fields.pickup_depot || undefined,
+      depot_addr: fields.pickup_depot_address || undefined,
+      vessel_cutoff: fields.cut_off_date || undefined,
+      etd: fields.etd || undefined,
+      eta_destination: fields.eta || undefined,
+      next_port: fields.next_port_of_discharge || undefined,
+      remark: [fields.transport_mode, fields.transport_carrier].filter(Boolean).join(' / ') || undefined,
+      cargo_weight: fields.cargo_weight ? parseFloat(fields.cargo_weight) : undefined,
+      cargo_desc: fields.cargo_description || undefined,
+    }
+    const result = await apiCreateReleaseOrder(roPayload)
+    setBookings(prev => prev.map(b => b.id === bookingId
+      ? { ...b, status: 'Release Order Received', release_order_attached: true, release_order_fields: fields,
+          ro_id: typeof result.ro_id === 'number' ? result.ro_id : b.ro_id }
+      : b))
+    advanceWorkflow(`INQ-${bkg.inq_id}`, 'release-order-received', true)
   }
 
-  const releaseBooking = (bookingId: string, note: string) => {
-    setBookings(prev => {
-      const bkg = prev.find(b => b.id === bookingId)
-      if (bkg?.ro_id && note) {
-        apiPatchReleaseOrder(bkg.ro_id, { remark: note })
-          .catch(err => console.error('[releaseBooking] RO patch failed:', err))
-      }
-      return prev.map(b =>
-        b.id === bookingId
-          ? { ...b, status: 'Released' as const, released_by: 1, released_at: nowStamp(), notes: note || b.notes }
-          : b
-      )
-    })
-    flash(`${bookingId} → Released`)
+  const releaseBooking = async (bookingId: string, note: string) => {
+    const booking = bookings.find(b => b.id === bookingId)
+    if (!booking?.release_order_attached || booking.status !== 'Release Order Received') {
+      throw new Error('A received release order is required')
+    }
+    if (booking.ro_id && note) await apiPatchReleaseOrder(booking.ro_id, { remark: note })
+
+    // Record the existing UI handoff separately from the server-provided status.
+    setBookings(prev => prev.map(b => b.id === bookingId
+      ? { ...b, released_by: activeEmployee.id, released_at: nowStamp(), notes: note || b.notes }
+      : b))
   }
 
   const acknowledgeProcurement = (bookingId: string) => {
@@ -913,7 +945,7 @@ export default function App() {
     ))
   }
 
-  const createBooking = (payload: {
+  const createBooking = async (payload: {
     customer_name: string; quote_id: string; shipping_line: string;
     container_type: string; quantity: number; origin: string; destination: string;
     is_urgent: boolean; booked_by: number; notes: string; delivery_type?: 'port-to-port' | 'door-to-door';
@@ -926,10 +958,9 @@ export default function App() {
     vessel?: string; voyage?: string; rate_remark?: string;
     containers?: { type: string; qty: number }[];
   }) => {
-    const newId = `BKG-${uuid()}`
     const stamp = nowStamp()
     const newBooking: Booking = {
-      id: newId,
+      id: '',
       quote_id: payload.quote_id,
       customer_name: payload.customer_name,
       origin: payload.origin,
@@ -960,7 +991,7 @@ export default function App() {
       delivery_term: payload.delivery_term,
       contract_no: payload.contract_no,
       hs_code: payload.hs_code,
-      bl_type: payload.bl_type,
+      bl_type: payload.bl_type === 'Seaway Bill' ? 'SEAWAY_BILL' : 'OBL',
       cargo_ready_date: payload.cargo_ready_date,
       ra_number: payload.ra_number,
       specific_routing: payload.specific_routing,
@@ -968,60 +999,45 @@ export default function App() {
       reefer_temp: payload.reefer_temp,
       delivery_agent: payload.delivery_agent,
     }
-    setBookings(prev => [newBooking, ...prev])
-    flash(`Booking created for ${payload.customer_name}`)
-
-    // Background API call — requires inq_id, cli_id, lin_id from backend
     if (!payload.inq_id || !payload.cli_id || !payload.lin_id) {
-      console.error('[createBooking] POST skipped — missing required IDs:', {
-        inq_id: payload.inq_id, cli_id: payload.cli_id, lin_id: payload.lin_id,
-      })
-      flash('Warning: booking saved locally but not sent to backend — select a carrier from the list')
-    } else {
-      const deliveryTypeMap: Record<string, string> = {
-        'port-to-port': 'PORT_TO_PORT', 'door-to-door': 'DOOR_TO_DOOR',
-        'port-to-door': 'PORT_TO_DOOR', 'door-to-port': 'DOOR_TO_PORT',
-      }
-      // Strip apostrophes from container types: "20'GP" → "20GP"
-      const backendContainers = (payload.containers ?? [{ type: payload.container_type, qty: payload.quantity }])
-        .map(c => ({ container_type: c.type.replace(/'/g, ''), qty: c.qty }))
-      apiCreateBookingRequest({
-        inq_id: payload.inq_id,
-        cli_id: payload.cli_id,
-        lin_id: payload.lin_id,
-        origin: payload.origin,
-        destination: payload.destination,
-        vessel: payload.vessel || '',
-        vessel_etd: payload.vessel_etd || new Date().toISOString(),
-        voyage: payload.voyage || '',
-        cargo_ready_date: payload.cargo_ready_date || new Date().toISOString().slice(0, 10),
-        delivery_type: deliveryTypeMap[payload.delivery_type || 'port-to-port'] || 'PORT_TO_PORT',
-        agreed_rate: payload.agreed_rate || 0,
-        delivery_term: payload.delivery_term || 'FOB',
-        commodity: payload.commodity_id || 0,
-        hs_code: payload.hs_code || '',
-        bl_type: payload.bl_type === 'Seaway Bill' ? 'SEAWAY_BILL' : 'OBL',
-        notes: payload.notes,
-        containers: backendContainers,
-        rate_remark: payload.rate_remark,
-        contract_no: payload.contract_no,
-        ra_number: payload.ra_number,
-        specific_routing: payload.specific_routing,
-        booking_type: payload.booking_type,
-        reefer_temp: payload.reefer_temp,
-        delivery_agent: payload.delivery_agent,
-      }).then(result => {
-        setBookings(prev => prev.map(b =>
-          b.id === newId ? { ...b, booking_id: result.booking_id } : b
-        ))
-      }).catch(err => {
-        console.error('[createBooking] API failed:', err)
-        // Remove the optimistic temp item so it doesn't linger as a duplicate
-        setBookings(prev => prev.filter(b => b.id !== newId))
-        flash(`ERROR creating booking: ${(err as Error).message}`)
-      })
+      throw new Error('Select a carrier and a saved inquiry before creating the booking')
     }
-
+    const deliveryTypeMap: Record<string, string> = {
+      'port-to-port': 'PORT_TO_PORT', 'door-to-door': 'DOOR_TO_DOOR',
+      'port-to-door': 'PORT_TO_DOOR', 'door-to-port': 'DOOR_TO_PORT',
+    }
+    // Strip apostrophes from container types: "20'GP" → "20GP"
+    const backendContainers = (payload.containers ?? [{ type: payload.container_type, qty: payload.quantity }])
+      .map(c => ({ container_type: c.type.replace(/'/g, ''), qty: c.qty }))
+    const result = await apiCreateBookingRequest({
+      inq_id: payload.inq_id,
+      cli_id: payload.cli_id,
+      lin_id: payload.lin_id,
+      origin: payload.origin,
+      destination: payload.destination,
+      vessel: payload.vessel || '',
+      vessel_etd: payload.vessel_etd || new Date().toISOString(),
+      voyage: payload.voyage || '',
+      cargo_ready_date: payload.cargo_ready_date || new Date().toISOString().slice(0, 10),
+      delivery_type: deliveryTypeMap[payload.delivery_type || 'port-to-port'] || 'PORT_TO_PORT',
+      agreed_rate: payload.agreed_rate || 0,
+      delivery_term: payload.delivery_term || 'FOB',
+      commodity: payload.commodity_id || 0,
+      hs_code: payload.hs_code || '',
+      bl_type: payload.bl_type === 'Seaway Bill' ? 'SEAWAY_BILL' : 'OBL',
+      notes: payload.notes,
+      containers: backendContainers,
+      rate_remark: payload.rate_remark,
+      contract_no: payload.contract_no,
+      ra_number: payload.ra_number,
+      specific_routing: payload.specific_routing,
+      booking_type: payload.booking_type,
+      reefer_temp: payload.reefer_temp,
+      delivery_agent: payload.delivery_agent,
+    })
+    const newId = `BKG-${result.booking_id}`
+    setBookings(prev => [{ ...newBooking, id: newId, booking_id: result.booking_id }, ...prev.filter(b => b.booking_id !== result.booking_id)])
+    setAcceptedQuotations(prev => prev.filter(quote => quote.inq_id !== payload.inq_id))
     return newId
   }
 

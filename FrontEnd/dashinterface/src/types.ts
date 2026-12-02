@@ -161,6 +161,13 @@ export type WorkflowStage =
   | 'quotation-sent'
   | 'customer-response'
   | 'booking-request'
+  | 'booking-confirmed'
+  | 'release-order-received'
+  | 'shipping-instructions-generated'
+  | 'hbl-drafted'
+  | 'mbl-drafted'
+  | 'pre-advice-sent'
+  | 'pre-alert-sent'
   | 'completed'
 
 export const WORKFLOW_STAGES: { id: WorkflowStage; label: string; roles: UserRole[]; step: number; skippable?: boolean }[] = [
@@ -170,7 +177,14 @@ export const WORKFLOW_STAGES: { id: WorkflowStage; label: string; roles: UserRol
   { id: 'quotation-sent',      label: 'Quote Sent',            roles: ['CS', 'Sales'],  step: 4 },
   { id: 'customer-response',   label: 'Customer Response',     roles: ['CS', 'Sales'],  step: 5 },
   { id: 'booking-request',     label: 'Booking Request',       roles: ['CS', 'Sales'],  step: 6 },
-  { id: 'completed',           label: 'Completed',             roles: ['CS', 'Sales'],  step: 7 },
+  { id: 'booking-confirmed', label: 'Carrier Confirmed', roles: ['CS', 'Sales'], step: 7 },
+  { id: 'release-order-received', label: 'Release Order Received', roles: ['CS', 'Sales'], step: 8 },
+  { id: 'shipping-instructions-generated', label: 'Shipping Instructions Generated', roles: ['CS', 'Sales'], step: 9 },
+  { id: 'hbl-drafted', label: 'HBL Drafted', roles: ['CS', 'Sales'], step: 10 },
+  { id: 'mbl-drafted', label: 'MBL Drafted', roles: ['CS', 'Sales'], step: 11 },
+  { id: 'pre-advice-sent', label: 'Pre-Advice Sent', roles: ['CS', 'Sales'], step: 12 },
+  { id: 'pre-alert-sent', label: 'Pre-Alert Sent', roles: ['CS', 'Sales'], step: 13 },
+  { id: 'completed',           label: 'Completed',             roles: ['CS', 'Sales'],  step: 14 },
 ]
 
 /** Display helper — join role labels for a stage (e.g. "CS / Sales") */
@@ -634,6 +648,7 @@ export interface AggregateRate {
   max_weight: number | null
   note: string | null
   special_remark: string | null
+  remaining_volume?: number | null
 }
 
 /** Schedule + matched rates for a single schedule_id. */
@@ -658,6 +673,16 @@ export interface AggregateScheduleEntry {
     created_date?: string | null
     legs?: unknown[] | null
   }
+  tariff_rates: AggregateRate[]
+  fak_rates: AggregateRate[]
+  special_rate: AggregateRate[]
+  vessel_by_vessel_rate: AggregateRate[]
+  nac: AggregateRate[]
+  contracted_rates: AggregateRate[]
+}
+
+/** Route-level rates (not tied to a specific schedule). Returned under the "route_rates" key. */
+export interface RouteRatesEntry {
   tariff_rates: AggregateRate[]
   fak_rates: AggregateRate[]
   special_rate: AggregateRate[]
@@ -700,7 +725,7 @@ export interface UnifiedRate {
 }
 
 export interface PortRecord {
-  port_id: number
+  unlocode: string
   name: string
   country: string
 }
@@ -726,7 +751,7 @@ export function portOptions(ports: PortRecord[]): { value: string; label?: strin
   const opts: { value: string; label?: string }[] = []
   for (const p of ports) {
     const display = `${p.name}/${p.country}`
-    const code = PORT_UNLOCODES[p.name]
+    const code = p.unlocode || PORT_UNLOCODES[p.name]
     opts.push({ value: display, label: code })
     if (code) opts.push({ value: code, label: display })
   }
@@ -945,7 +970,7 @@ export interface Shipment {
 }
 
 // ==================== BOOKINGS ====================
-export type BookingStatus = 'Pending Liner' | 'RA Assigned' | 'Liner Confirmed' | 'Released' | 'Cancelled'
+export type BookingStatus = 'Pending Liner' | 'RA Assigned' | 'Booking Request Successful' | 'Release Order Received' | 'Released' | 'Cancelled'
 
 // Backend booking status enum — matches the API exactly
 export type BackendBookingStatus =
@@ -954,21 +979,28 @@ export type BackendBookingStatus =
   | 'request_booking_success'
   | 'request_booking_failure'
   | 'release_order_received'
+  | 'release_order_sent_to_customer'
 
 export const FE_TO_BE_BOOKING_STATUS: Record<BookingStatus, BackendBookingStatus> = {
   'Pending Liner':    'request_initiated',
   'RA Assigned':      'request_reviewed',
-  'Liner Confirmed':  'request_booking_success',
-  'Released':         'release_order_received',
+  'Booking Request Successful':  'request_booking_success',
+  'Release Order Received': 'release_order_received',
+  'Released':         'release_order_sent_to_customer',
   'Cancelled':        'request_initiated',
 }
 
 export const BE_TO_FE_BOOKING_STATUS: Record<BackendBookingStatus, BookingStatus> = {
   request_initiated:        'Pending Liner',
   request_reviewed:         'RA Assigned',
-  request_booking_success:  'Liner Confirmed',
+  request_booking_success:  'Booking Request Successful',
   request_booking_failure:  'Pending Liner',
-  release_order_received:   'Released',
+  release_order_received:          'Release Order Received',
+  release_order_sent_to_customer:  'Released',
+}
+
+export function hasReceivedReleaseOrder(status: BookingStatus): boolean {
+  return status === 'Release Order Received' || status === 'Released'
 }
 
 export interface Booking {

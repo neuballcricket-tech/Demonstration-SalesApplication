@@ -624,6 +624,13 @@ export const BE_STAGE_TO_FE: Record<string, string> = {
   quotation_sent:           'quotation-sent',
   customer_response:        'customer-response',
   booking_request:          'booking-request',
+  booking_confirmed: 'booking-confirmed',
+  release_order_received: 'release-order-received',
+  shipping_instructions_generated: 'shipping-instructions-generated',
+  hbl_drafted: 'hbl-drafted',
+  mbl_drafted: 'mbl-drafted',
+  pre_advice_sent: 'pre-advice-sent',
+  pre_alert_sent: 'pre-alert-sent',
   completed:                'completed',
 }
 
@@ -1086,7 +1093,7 @@ export function apiCreateSpecialRate(payload: Record<string, unknown>): Promise<
 }
 
 export function apiGetPorts(): Promise<PortRecord[]> {
-  return get<PortRecord[]>('/ports')
+  return requestPort<PortRecord[]>('/liners/ports')
 }
 
 export function apiGetLiners(): Promise<LinerRecord[]> {
@@ -1199,12 +1206,14 @@ export function apiGetIncomingRateRequests(): Promise<IncomingRateRequest[]> {
 /** Fetch aggregate schedule + rate data for the given schedule IDs and client. */
 export function apiGetAggregateScheduleRates(params: {
   cli_id: number
-  schedule_ids: number[]
+  schedule_ids?: number[]
   request_id: number
 }): Promise<AggregateScheduleRatesResponse> {
   const qs = new URLSearchParams()
   qs.set('cli_id', String(params.cli_id))
-  qs.set('schedule_ids', params.schedule_ids.join(','))
+  if (params.schedule_ids && params.schedule_ids.length > 0) {
+    qs.set('schedule_ids', params.schedule_ids.join(','))
+  }
   qs.set('request_id', String(params.request_id))
   return get<AggregateScheduleRatesResponse>(`/inquiries/schedules/aggregate-rates?${qs.toString()}`)
 }
@@ -1872,9 +1881,14 @@ export interface BackendBookingRecord {
   container_type: string
 }
 
-/** Fetch all booking requests for the current user. */
+/** Fetch initiated booking requests. */
 export function apiGetBookingRequests(): Promise<BackendBookingRecord[]> {
   return get<BackendBookingRecord[]>('/booking-requests/made')
+}
+
+/** Fetch reviewed requests assigned to the current procurement employee. */
+export function apiGetReviewedBookingRequests(): Promise<BackendBookingRecord[]> {
+  return get<BackendBookingRecord[]>('/booking-requests/reviewed')
 }
 
 /** Shape of a release order record returned by GET /booking-requests/release-orders */
@@ -1883,6 +1897,13 @@ export interface BackendReleaseOrderRecord {
   booking_id: number
   inq_id: number
   cli_id: number
+  emp_id?: number
+  client_name?: string
+  origin?: string
+  destination?: string
+  qty?: number
+  container_type?: string
+  created_at?: string
   liner_ref?: string
   empty_pickup?: string
   validity_exp?: string
@@ -1904,7 +1925,7 @@ export function apiCreateBookingRequest(
   return post<{ booking_id: number }>('/booking-requests', data)
 }
 
-/** Partial update of booking request fields (no status side-effect). */
+/** Partial update of booking request fields. */
 export function apiPatchBookingRequest(
   bookingId: number,
   data: Partial<BookingRequestPayload>
@@ -1920,7 +1941,7 @@ export function apiReviewBookingRequest(
   return patch<Record<string, unknown>>(`/booking-requests/${bookingId}/review`, data)
 }
 
-/** Confirm booking with liner (status → request_booking_success, workflow → completed). */
+/** Confirm booking with liner (status → request_booking_success; inquiry stage is unchanged). */
 export function apiConfirmBookingRequest(
   bookingId: number
 ): Promise<Record<string, unknown>> {
@@ -2016,7 +2037,7 @@ export function apiSearchInttraBooking(
 // Release Orders
 // ---------------------------------------------------------------------------
 
-/** Create a release order for a confirmed booking. Auto-sets workflow → booking_confirmed. */
+/** Create a release order for a confirmed booking. Sets booking status and inquiry stage to release_order_received. */
 export function apiCreateReleaseOrder(
   data: BackendReleaseOrderPayload
 ): Promise<Record<string, unknown>> {

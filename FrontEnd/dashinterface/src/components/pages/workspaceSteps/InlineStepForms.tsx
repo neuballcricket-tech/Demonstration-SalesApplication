@@ -7,7 +7,7 @@ import {
 } from "lucide-react"
 import { MOCK_OPEN_VOYAGES } from "../../../mockData"
 import {
-  ROLE_LABELS, daysUntil, linerDisplay, type UserRole,
+  ROLE_LABELS, daysUntil, linerDisplay, hasReceivedReleaseOrder, type UserRole,
   type Booking, type LinerRecord, type ReleaseOrderFields,
   type Inquiry, type ContainerLine,
 } from "../../../types"
@@ -4023,7 +4023,7 @@ export default function InlineStepForms({
   // Gather all bookings with HBLs that don't yet have an MBL
   const availableHblBookings = bookings.filter(b =>
     b.house_bl_created && !b.master_bl_recorded &&
-    (b.status === 'Liner Confirmed' || b.status === 'Released')
+    hasReceivedReleaseOrder(b.status)
   )
   const searchLower = mblHblSearch.toLowerCase()
   const filteredHblBookings = mblHblSearch

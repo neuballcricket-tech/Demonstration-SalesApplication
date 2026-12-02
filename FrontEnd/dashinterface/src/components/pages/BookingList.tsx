@@ -16,7 +16,8 @@ interface BookingListProps {
 const STATUS_BADGE: Record<string, { bg: string; color: string }> = {
   'Pending Liner': { bg: 'rgba(234,179,8,0.12)', color: '#a16207' },
   'RA Assigned':   { bg: 'rgba(8,145,178,0.12)', color: '#0891b2' },
-  'Liner Confirmed': { bg: 'rgba(22,163,74,0.12)', color: '#16a34a' },
+  'Booking Request Successful': { bg: 'rgba(22,163,74,0.12)', color: '#16a34a' },
+  'Release Order Received': { bg: 'rgba(124,58,237,0.12)', color: '#7c3aed' },
   'Released':      { bg: 'rgba(124,58,237,0.12)', color: '#7c3aed' },
   'Cancelled':     { bg: 'rgba(220,38,38,0.12)', color: '#dc2626' },
 }
@@ -124,8 +125,9 @@ export default function BookingList({ bookings, activityLog }: BookingListProps)
               <option value="">All</option>
               <option value="Pending Liner">Pending Liner</option>
               <option value="RA Assigned">RA Assigned</option>
-              <option value="Liner Confirmed">Liner Confirmed</option>
-              <option value="Released">Released</option>
+              <option value="Booking Request Successful">Booking Request Successful</option>
+              <option value="Release Order Received">Release Order Received</option>
+              <option value="Released">Release Order Sent to Customer</option>
               <option value="Cancelled">Cancelled</option>
             </select>
           </div>
@@ -216,7 +218,7 @@ export default function BookingList({ bookings, activityLog }: BookingListProps)
                   </td>
                   <td style={{ padding: '12px 8px' }}>
                     <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 10, fontSize: 10, fontWeight: 700, background: badge.bg, color: badge.color }}>
-                      {b.status}
+                      {b.status === 'Released' ? 'Release Order Sent to Customer' : b.status}
                     </span>
                   </td>
                   <td style={{ padding: '12px 8px', fontSize: 11 }}>
