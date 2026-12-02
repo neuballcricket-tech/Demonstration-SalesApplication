@@ -107,6 +107,23 @@ describe('RateList filters', () => {
     expect(ids()).toEqual(['902', '901', '4'])
   })
 
+  it('shows each rate in its own currency, with no dollar sign on other currencies', async () => {
+    api.apiFetchAllRates.mockResolvedValue([
+      rate({ id: 'fak:5', rate: 2100, currency: 'EUR' }),
+      rate({ id: 'fak:6', rate: 450000, currency: 'LKR' }),
+      rate({ id: 'fak:7', rate: 98000, currency: 'JPY' }),
+    ])
+    const { user } = renderList()
+    expect(await screen.findByText('EUR 2,100.00')).toBeInTheDocument()
+    expect(screen.getByText('LKR 450,000.00')).toBeInTheDocument()
+    expect(screen.getByText('JPY 98,000')).toBeInTheDocument()
+    expect(screen.queryByText(/\$/)).not.toBeInTheDocument()
+
+    await user.click(within(screen.getByRole('row', { name: /EUR 2,100\.00/ })).getByRole('button', { name: 'View Details' }))
+    const dialog = await screen.findByRole('dialog', { name: 'EUR 2,100.00' })
+    expect(within(dialog).getAllByText('EUR 2,100.00').length).toBeGreaterThan(0)
+  })
+
   it('limits CS and Sales to FAK, Tariff and Spot rates with no edit action', async () => {
     const { user } = renderList('CS')
     expect(await screen.findByText('Showing 2 of 3')).toBeInTheDocument()
@@ -124,7 +141,7 @@ describe('RateList dialogs', () => {
     const view = within(row).getByRole('button', { name: 'View Details' })
     act(() => view.focus())
     await user.keyboard('{Enter}')
-    const dialog = await screen.findByRole('dialog', { name: '$2,450' })
+    const dialog = await screen.findByRole('dialog', { name: 'USD 2,450.00' })
     expect(within(dialog).getByText('Existing vessel note', { selector: 'div' })).toBeInTheDocument()
     await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement))
     await user.keyboard('{Escape}')
@@ -162,11 +179,11 @@ describe('RateList dialogs', () => {
     await user.type(note, 'Call first')
     await user.click(screen.getByRole('button', { name: 'Save Note' }))
 
-    const dialog = screen.getByRole('dialog', { name: '$1,800' })
+    const dialog = screen.getByRole('dialog', { name: 'USD 1,800.00' })
     expect(within(dialog).queryByRole('button', { name: 'Close' })).not.toBeInTheDocument()
     await user.keyboard('{Escape}')
     await user.click(document.body)
-    expect(screen.getByRole('dialog', { name: '$1,800' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'USD 1,800.00' })).toBeInTheDocument()
 
     // After a failure it stays open with its text and can be dismissed again
     await act(async () => settle.reject(new Error('boom')))

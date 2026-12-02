@@ -6,6 +6,7 @@ import { generateQuotationPdf, quotationContainerLabel } from "../utils"
 import { Button, Checkbox, Input, NumberInput, Textarea, Tooltip } from "../../../ui"
 import { labelClass } from "../../../ui/controlStyles"
 import { cn } from "../../../../lib/cn"
+import { formatMoney, roundMoney } from "../../../../lib/money"
 import { StepHeader, SummaryRow } from "../shared/components"
 import { PQ_GRID } from "../shared/styles"
 import type { StepContext } from "./context"
@@ -77,6 +78,7 @@ export function renderPrepareQuotationStep(stepCtx: StepContext, actionModal: Wo
             const isBest = bestRateOptionId === opt.option_id
             const ovr = optionOverrides[opt.option_id] ?? { margin: 0, isPercentage: true, remark: '' }
             const baseRate = r.rate ?? 0
+            const currency = r.currency ?? 'USD'
             const finalAmt = computeFinal(opt.option_id, baseRate)
             const linerName = r.lin_id ? (linerList.find(l => l.lin_id === r.lin_id)?.name ?? `Liner #${r.lin_id}`) : opt.rate_type.replace(/_/g, ' ')
             const typeLabel = opt.rate_type.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
@@ -144,7 +146,7 @@ export function renderPrepareQuotationStep(stepCtx: StepContext, actionModal: Wo
 
                 {/* Base rate */}
                 <div className="flex items-center justify-end border-r border-line-soft px-2 py-1.5 text-control font-semibold text-fg">
-                  {baseRate.toLocaleString()} {r.currency ?? 'USD'}
+                  {formatMoney(baseRate, currency)}
                 </div>
 
                 {/* Margin input + toggle */}
@@ -166,13 +168,13 @@ export function renderPrepareQuotationStep(stepCtx: StepContext, actionModal: Wo
                 <div className="flex items-center border-r border-line-soft px-1 py-1">
                   <NumberInput step="0.01" aria-label={`Final amount: ${optionName}`}
                     className={cn('text-right font-bold', isBest ? 'text-success' : 'text-fg')}
-                    value={finalAmountDraft?.optionId === opt.option_id ? finalAmountDraft.value : Math.round(finalAmt * 100) / 100}
+                    value={finalAmountDraft?.optionId === opt.option_id ? finalAmountDraft.value : roundMoney(finalAmt, currency)}
                     onChange={e => {
                       const { value, valueAsNumber } = e.currentTarget
                       setFinalAmountDraft({ optionId: opt.option_id, value })
                       if (!Number.isFinite(valueAsNumber)) return
 
-                      const final = Math.round(valueAsNumber * 100) / 100
+                      const final = roundMoney(valueAsNumber, currency)
                       const isPercentage = ovr.isPercentage && baseRate !== 0
                       const difference = final - baseRate
                       const margin = isPercentage ? Number((difference / baseRate * 100).toPrecision(14)) : difference

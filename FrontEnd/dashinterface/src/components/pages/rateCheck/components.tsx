@@ -4,6 +4,7 @@ import type { Inquiry, Customer, ContainerLine } from '../../../types'
 import { Button, Tooltip } from '../../ui'
 import { labelClass } from '../../ui/controlStyles'
 import { cn } from '../../../lib/cn'
+import { formatMoney } from '../../../lib/money'
 import { DETAIL_LABEL, DETAIL_VALUE, DETAIL_META } from './constants'
 
 // A label / value line of the rate brief document.
@@ -104,7 +105,7 @@ export function InquiryDetailsPanel({ inquiry, container, custData, dest, allCon
       {inquiry.preferred_rate != null && (
         <div>
           <div className={DETAIL_LABEL}>Target Rate</div>
-          <div className="text-control font-bold text-success">USD {inquiry.preferred_rate.toLocaleString()}</div>
+          <div className="text-control font-bold text-success">{formatMoney(inquiry.preferred_rate, 'USD')}</div>
         </div>
       )}
 

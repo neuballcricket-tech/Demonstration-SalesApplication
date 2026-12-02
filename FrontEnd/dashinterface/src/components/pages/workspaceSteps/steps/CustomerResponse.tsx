@@ -5,6 +5,7 @@ import type { WorkspaceItem } from "../types"
 import { Badge, Button, Field, Input } from "../../../ui"
 import { labelClass } from "../../../ui/controlStyles"
 import { cn } from "../../../../lib/cn"
+import { formatMoney } from "../../../../lib/money"
 import { StepHeader, ContextCard } from "../shared/components"
 import { SELECTED_SUCCESS, SELECTED_DANGER } from "../shared/styles"
 import type { StepContext } from "./context"
@@ -82,7 +83,7 @@ export function renderCustomerResponseStep(stepCtx: StepContext, actionModal: Wo
                         {opt.rate_type && <Badge>{RATE_TYPE_LABEL[opt.rate_type] ?? opt.rate_type}</Badge>}
                       </span>
                       <span className="mt-0.5 block text-label text-fg-label">
-                        {opt.currency ?? opt.option_currency ?? 'USD'} {opt.final_amt != null ? Number(opt.final_amt).toLocaleString(undefined, { minimumFractionDigits: 2 }) : opt.amt != null ? Number(opt.amt).toLocaleString(undefined, { minimumFractionDigits: 2 }) : '-'}
+                        {(opt.final_amt ?? opt.amt) != null ? formatMoney(Number(opt.final_amt ?? opt.amt), opt.currency ?? opt.option_currency ?? 'USD') : '-'}
                         {etdDisplay && <span className="ml-2">ETD {etdDisplay}</span>}
                         {opt.rate_id != null && <span className="ml-2 text-fg-muted">Rate #{opt.rate_id}</span>}
                       </span>

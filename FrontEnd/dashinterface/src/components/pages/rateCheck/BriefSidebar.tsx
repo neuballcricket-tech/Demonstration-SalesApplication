@@ -4,14 +4,15 @@ import { COLOR } from '../../ui/tokens'
 import { Button, Field, Input, Tooltip } from '../../ui'
 import { SIDEBAR_HEAD, TYPE_PILL } from './constants'
 import { RemoveButton } from './components'
-import { MR_TAB_LABELS, type ManualRateTab } from './manualRate'
+import { MR_TAB_LABELS, allInLabel, type ManualRateTab } from './manualRate'
+import { formatMoney } from '../../../lib/money'
 import type { RateCheckRenderContext } from './context'
 
 // The rate brief sidebar of the manual entry screen, or its collapsed "BRIEF" tab.
 export function renderBriefSidebar(ctx: RateCheckRenderContext) {
   const {
     setMode, sidebarOpen, setSidebarOpen, selectedIds, manualEntries, formNote, setFormNote, hasDbSelections,
-    canReview, removeEntry, displayRates, totalSurcharge, surchargeTypeNames,
+    canReview, removeEntry, displayRates, surchargeTypeNames,
   } = ctx
   return sidebarOpen ? (
               <div className="w-[340px] shrink-0 border-l border-line-soft pl-5 max-[1360px]:mt-5 max-[1360px]:w-full max-[1360px]:border-t max-[1360px]:border-l-0 max-[1360px]:pt-4 max-[1360px]:pl-0">
@@ -40,7 +41,7 @@ export function renderBriefSidebar(ctx: RateCheckRenderContext) {
                                 </span>
                               </div>
                               <div className="mt-px text-label text-fg-muted">
-                                ${(rate.rate ?? 0).toLocaleString()} {rate.currency} · {rate.container_type || 'N/A'}
+                                {formatMoney(rate.rate ?? 0, rate.currency)} · {rate.container_type || 'N/A'}
                               </div>
                             </div>
                           )
@@ -56,7 +57,6 @@ export function renderBriefSidebar(ctx: RateCheckRenderContext) {
                       <div className="flex flex-col gap-1">
                         {manualEntries.map((entry, idx) => {
                           const accent = ({ 'vessel-spot': RATE_SOURCE_COLORS['Spot'], fak: RATE_SOURCE_COLORS['FAK'], special: RATE_SOURCE_COLORS['Special'] } as Record<ManualRateTab, string>)[entry.tab] || COLOR.warning
-                          const entrySurTotal = totalSurcharge(entry)
                           const entrySurNames = surchargeTypeNames(entry)
                           return (
                             <div key={entry.id} className="flex items-center gap-1.5 rounded-control border border-line-soft bg-surface px-2 py-1.5">
@@ -66,7 +66,7 @@ export function renderBriefSidebar(ctx: RateCheckRenderContext) {
                                   {entry.liner}
                                 </div>
                                 <div className="mt-px text-label text-fg-muted">
-                                  {entry.containers.map(c => `${c.containerType}: $${(Number(c.rate) + entrySurTotal).toLocaleString()} ${c.currency}`).join(', ')}
+                                  {entry.containers.map(c => `${c.containerType}: ${allInLabel(c, entry.surcharges)}`).join(', ')}
                                   {' · '}{entry.origin || '?'} → {entry.destination || '?'}
                                   {entry.isCancelled && <span className="ml-1 font-semibold text-danger">CANCELLED</span>}
                                 </div>

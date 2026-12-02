@@ -12,6 +12,7 @@ import {
   type BadgeProps, type Option,
 } from '../ui'
 import { cn } from '../../lib/cn'
+import { formatMoney } from '../../lib/money'
 
 // Rate types visible to CS and Sales (read-only, no record access)
 const CS_SALES_ALLOWED: RateSourceType[] = ['FAK', 'Tariff Rate', 'Spot']
@@ -112,7 +113,7 @@ const colContainer: ColDef = {
 }
 const colRate: ColDef = {
   key: 'rate', label: 'Rate',
-  render: r => <td className={cn(TD, 'font-bold text-fg')}>{r.rate != null ? `$${r.rate.toLocaleString()}` : '-'}</td>,
+  render: r => <td className={cn(TD, 'font-bold text-fg')}>{r.rate != null ? formatMoney(r.rate, r.currency) : '-'}</td>,
 }
 const colCurrency: ColDef = {
   key: 'currency', label: 'Currency',
@@ -214,7 +215,7 @@ function PreviewRow({ label, value }: { label: string; value: string }) {
 function detailFields(r: UnifiedRate): [string, string][] {
   const common: [string, string][] = [
     ['Service Lane', r.service_scope ?? '-'],
-    ['Rate', r.rate != null ? `$${r.rate.toLocaleString()}` : '-'],
+    ['Rate', r.rate != null ? formatMoney(r.rate, r.currency) : '-'],
     ['Currency', r.currency],
     ['Valid From', r.valid_from ?? '-'],
     ['Valid To', r.valid_to ?? '-'],
@@ -545,7 +546,7 @@ export default function RateList({ onFlash, linerList }: RateListProps) {
 
       {/* View modal */}
       {viewing && (
-        <Modal isOpen onClose={closeView} isDismissable={!remarkSaving} title={viewing.rate != null ? `$${viewing.rate.toLocaleString()}` : 'No rate'}>
+        <Modal isOpen onClose={closeView} isDismissable={!remarkSaving} title={viewing.rate != null ? formatMoney(viewing.rate, viewing.currency) : 'No rate'}>
           <div className="flex items-center gap-2">
             <span className="font-mono text-label text-fg-muted">{viewing.id}</span>
             <TypePill type={viewing.source_type} />

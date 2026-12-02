@@ -3,6 +3,7 @@ import { Plus, Ship, X, Filter } from 'lucide-react'
 import { COLOR } from '../../ui/tokens'
 import { Button, Checkbox, EmptyState, Tooltip } from '../../ui'
 import { cn } from '../../../lib/cn'
+import { formatMoney, lowestWithinCurrency } from '../../../lib/money'
 import {
   RATE_COLORS_RC, getGroupAggKeys, isGroupSelected, isGroupPartial,
   type SelectableRateCell, type SelectablePivotRow, type SelectablePivotResult,
@@ -89,7 +90,7 @@ export function SelectablePivotRateTable({ pivot, selectedIds, selectedScheduleI
 
   function cellTooltip(cell: SelectableRateCell): string {
     const lines: string[] = []
-    lines.push(`${cell.currency} ${cell.rate.toLocaleString()}`)
+    lines.push(formatMoney(cell.rate, cell.currency))
     if (cell.validFrom && cell.validTo) lines.push(`Valid: ${fmtDate(cell.validFrom)} \u2013 ${fmtDate(cell.validTo)}`)
     if (cell.transit) lines.push(`Transit: ${cell.transit} days`)
     if (cell.freeTime) lines.push(`Free time: ${cell.freeTime} days`)
@@ -275,8 +276,9 @@ export function SelectablePivotRateTable({ pivot, selectedIds, selectedScheduleI
                           {/* Container type cells */}
                           {containerTypes.map(ct => {
                             const cells = row.rates[rt]?.[ct]
+                            // Cheapest in the cell's most common currency: rates in other currencies are not compared
                             const display = cells?.length
-                              ? cells.reduce((best, c) => c.rate < best.rate ? c : best)
+                              ? lowestWithinCurrency(cells, c => ({ amount: c.rate, currency: c.currency }))!
                               : null
                             return (
                               <td
@@ -287,7 +289,7 @@ export function SelectablePivotRateTable({ pivot, selectedIds, selectedScheduleI
                                 {display ? (
                                   <>
                                     <div className="font-bold whitespace-nowrap">
-                                      {display.currency} {display.rate.toLocaleString()}
+                                      {formatMoney(display.rate, display.currency)}
                                     </div>
                                     {cells!.length > 1 && (
                                       <div className="text-label text-fg-muted">+{cells!.length - 1} more</div>

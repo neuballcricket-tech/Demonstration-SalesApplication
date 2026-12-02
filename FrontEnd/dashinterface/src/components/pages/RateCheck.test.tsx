@@ -119,6 +119,21 @@ describe('SelectablePivotRateTable', () => {
     expect(screen.getByText('No schedule rates available.')).toBeInTheDocument()
   })
 
+  it('shows the cheapest rate of a cell in its most common currency, never a cheaper-looking rate in another currency', () => {
+    const mixed: Pivot = {
+      rows: [pivotRow(9101, 'Maersk', 'Vessel A', 'Colombo', { Tariff: { '20GP': [
+        cell(501, 'tariff_rates', 1500), { ...cell(502, 'tariff_rates', 900), currency: 'EUR' }, cell(503, 'tariff_rates', 1400),
+      ] } })],
+      rateTypes: ['Tariff'],
+      containerTypes: ['20GP'],
+    }
+    renderTable({ pivot: mixed })
+    const shown = screen.getByText('USD 1,400.00')
+    expect(shown.closest('td')).toHaveTextContent('+2 more')
+    expect(shown.closest('td')).toHaveAttribute('title', expect.stringContaining('USD 1,400.00'))
+    expect(screen.queryByText('EUR 900.00')).not.toBeInTheDocument()
+  })
+
   it('marks a group checked, partial (indeterminate) or clear from the selected keys', () => {
     renderTable({ selectedIds: new Set(['9101:tariff_rates:501', '9102:tariff_rates:511']) })
     const maersk = screen.getByRole('checkbox', { name: 'Select Tariff rates for Maersk Vessel A / 610W' })
@@ -228,7 +243,7 @@ describe('RateCheck rate selection', () => {
     const brief = screen.getByText('RATE BRIEF').parentElement!
     expect(brief).toHaveTextContent('Schedules (1)')
     expect(brief).toHaveTextContent('MSC (Tariff)')
-    expect(brief).toHaveTextContent('$1,500 USD / 20GP')
+    expect(brief).toHaveTextContent('USD 1,500.00 / 20GP')
 
     await user.click(screen.getByRole('button', { name: /Go to Quotation \(1 rate\)/ }))
     await waitFor(() => expect(api.apiAddRateRequestOption).toHaveBeenCalledTimes(1))
@@ -550,7 +565,8 @@ describe('RateCheck manual rate entry', () => {
 
     // The entry lands in the sidebar and the rate fields reset
     expect(screen.getByText('Added Manual Rates (1)')).toBeInTheDocument()
-    expect(screen.getByText(/20GP: \$1,700 EUR/)).toBeInTheDocument()
+    // The USD surcharge is listed beside the EUR rate, never added into it
+    expect(screen.getByText(/20GP: EUR 1,650\.00 \+ USD 50\.00/)).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: 'Mark as cancelled' })).not.toBeChecked()
   })
 
@@ -655,6 +671,37 @@ describe('RateCheck manual rate entry', () => {
     expect(api.apiPatchRateRequestProc.mock.calls[0][0]).toBe(951)
     expect(api.apiPatchRateRequestProc.mock.calls[0][1].options).toEqual([{ rate_type: 'vessel_by_vessel_rate', rate_id: 7001 }])
     expect(api.apiAddRateRequestOption).not.toHaveBeenCalled()
+  })
+
+  it('adds a surcharge in the rate currency into the all-in amount and lists one in another currency beside it, in the sidebar, the brief and the remark', async () => {
+    const { user } = await openManualEntry()
+    await user.click(screen.getByRole('button', { name: 'Maersk' }))
+    await fillVesselMinimum(user)
+    const rateBox = screen.getByRole('spinbutton', { name: 'Rate, row 1' })
+    await user.clear(rateBox)
+    await user.type(rateBox, '1650')
+    await pick(user, /Currency, row 1/, 'EUR')
+    for (const [row, type, amount, currency] of [[1, 'BAF', '50', 'EUR'], [2, 'THC', '30', 'USD']] as const) {
+      await user.click(screen.getByRole('button', { name: 'Add' }))
+      await user.type(screen.getByRole('combobox', { name: `Surcharge type, row ${row}` }), type)
+      await user.click(screen.getByRole('option', { name: type }))
+      await user.type(screen.getByRole('spinbutton', { name: `Surcharge amount, row ${row}` }), amount)
+      if (currency !== 'USD') await pick(user, new RegExp(`Surcharge currency, row ${row}`), currency)
+    }
+    await user.click(screen.getByRole('button', { name: 'Add to brief' }))
+    await waitFor(() => expect(api.apiCreateVesselRate).toHaveBeenCalledTimes(1))
+    // The payload is unchanged: the rate and each surcharge keep their own currency
+    expect(api.apiCreateVesselRate.mock.calls[0][0]).toMatchObject({
+      rate: 1650, currency: 'EUR',
+      surcharges: [{ rate_id: 0, type: 'BAF', amt: 50, currency: 'EUR' }, { rate_id: 0, type: 'THC', amt: 30, currency: 'USD' }],
+    })
+    expect(screen.getByText(/20GP: EUR 1,700\.00 \+ USD 30\.00/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Review/ }))
+    expect(screen.getByText('RATE BRIEF').parentElement!).toHaveTextContent('EUR 1,700.00 + USD 30.00 / 20GP')
+    await user.click(screen.getByRole('button', { name: 'Push to Sales (1 rate)' }))
+    await waitFor(() => expect(api.apiPatchRateRequestProc).toHaveBeenCalledTimes(1))
+    expect(api.apiPatchRateRequestProc.mock.calls[0][1].remark).toContain('containers=[20GP: EUR 1,700.00 + USD 30.00]')
   })
 
   it('with no incoming request, the brief creates one, and a retry after a failed PATCH reuses it', async () => {

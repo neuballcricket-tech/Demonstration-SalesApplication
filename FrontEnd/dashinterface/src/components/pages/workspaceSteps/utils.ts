@@ -4,6 +4,7 @@ import { EMPLOYEES } from '../../../types'
 import type { ActivityEntry, Booking, LinerRecord, Inquiry, ContainerLine } from '../../../types'
 import type { CompletedRateOption, CompletedRateRequest } from '../../../types'
 import type { QuotationOptionOverride } from './types'
+import { formatMoney, roundMoney } from '../../../lib/money'
 
 // ---------------------------------------------------------------------------
 // Utility functions extracted from Workspace.tsx
@@ -40,7 +41,7 @@ function optionToRow(
   const vessel = vesselLabel ? `${vesselLabel}${opt.voyage_number ? ` / ${opt.voyage_number}` : ''}` : '-'
   const baseRate = r.rate ?? 0
   const currency = r.currency ?? 'USD'
-  const displayFinal = finalAmt != null ? Math.round(finalAmt * 100) / 100 : baseRate
+  const displayFinal = finalAmt != null ? roundMoney(finalAmt, currency) : baseRate
   const etd = fmtD(opt.etd_pol) || '-'
   const eta = fmtD(opt.eta_pod) || '-'
   const transit = (opt.etd_pol && opt.eta_pod)
@@ -57,7 +58,7 @@ function optionToRow(
   if (marginOverride && marginOverride.margin !== 0) {
     marginLabel = marginOverride.isPercentage
       ? `+ ${marginOverride.margin}% margin`
-      : `+ ${marginOverride.margin} ${currency} flat`
+      : `+ ${formatMoney(marginOverride.margin, currency)} flat`
   }
 
   return {
@@ -65,8 +66,8 @@ function optionToRow(
     liner: linerName,
     vessel,
     type: typeLabel,
-    rate: `${baseRate.toLocaleString()} ${currency}`,
-    final: `${displayFinal.toLocaleString()} ${currency}`,
+    rate: formatMoney(baseRate, currency),
+    final: formatMoney(displayFinal, currency),
     etd,
     eta,
     validity,
@@ -129,7 +130,7 @@ export function buildRateSection(
     lines.push(header)
 
     // Line 1: Liner - FinalAmt per ContainerType
-    const mainLine = [r.liner, `${r.displayFinal.toLocaleString()} ${r.currency}`]
+    const mainLine = [r.liner, r.final]
     if (r.containerType) mainLine.push(`per ${r.containerType}`)
     lines.push(`  ${mainLine.join(' - ')}`)
 
@@ -166,10 +167,10 @@ export function formatRateOptionLine(
   const r = opt.rate!
   const linerName = r.lin_id ? (liners.find(l => l.lin_id === r.lin_id)?.name ?? `Liner #${r.lin_id}`) : ''
   const typeLabel = opt.rate_type.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
-  const displayRate = finalAmt != null ? Math.round(finalAmt * 100) / 100 : (r.rate ?? '-')
+  const amount = finalAmt ?? r.rate
   const parts: string[] = []
   if (linerName) parts.push(linerName)
-  parts.push(`${displayRate} ${r.currency ?? 'USD'}`)
+  parts.push(amount != null ? formatMoney(amount, r.currency ?? 'USD') : `- ${r.currency ?? 'USD'}`)
   if (r.container_type) parts.push(r.container_type)
   const vesselLabel = opt.vessel_name || r.vessel_name
   if (vesselLabel) parts.push(`vessel: ${vesselLabel}${opt.voyage_number ? ` / ${opt.voyage_number}` : ''}`)
@@ -297,7 +298,7 @@ export function buildQuotationHtml(
     const r = opt.rate!
     const linerName = r.lin_id ? (liners.find(l => l.lin_id === r.lin_id)?.name ?? `Liner #${r.lin_id}`) : '-'
     const baseRate = r.rate ?? 0
-    const finalAmt = Math.round(computeFinal(opt.option_id, baseRate) * 100) / 100
+    const finalAmt = computeFinal(opt.option_id, baseRate)
     const currency = r.currency ?? 'USD'
     const vesselLabel = opt.vessel_name || r.vessel_name || ''
     const vessel = vesselLabel ? `${vesselLabel}${opt.voyage_number ? ` / ${opt.voyage_number}` : ''}` : '-'
@@ -312,7 +313,7 @@ export function buildQuotationHtml(
       <td style="padding:8px 10px;border:1px solid #e2e8f0;text-align:center;font-weight:600;">${isBest ? '<span style="color:#f59e0b;">★</span> ' : ''}${idx + 1}</td>
       <td style="padding:8px 10px;border:1px solid #e2e8f0;font-weight:600;">${escapeHtml(linerName)}</td>
       <td style="padding:8px 10px;border:1px solid #e2e8f0;">${escapeHtml(r.container_type || '-')}</td>
-      <td style="padding:10px 16px;border:1px solid #e2e8f0;text-align:right;font-weight:700;font-size:14px;white-space:nowrap;">${finalAmt.toLocaleString()} ${escapeHtml(currency)}</td>
+      <td style="padding:10px 16px;border:1px solid #e2e8f0;text-align:right;font-weight:700;font-size:14px;white-space:nowrap;">${escapeHtml(formatMoney(finalAmt, currency))}</td>
       <td style="padding:8px 10px;border:1px solid #e2e8f0;">${escapeHtml(vessel)}</td>
       <td style="padding:8px 10px;border:1px solid #e2e8f0;">${etd}</td>
       <td style="padding:8px 10px;border:1px solid #e2e8f0;">${eta}</td>

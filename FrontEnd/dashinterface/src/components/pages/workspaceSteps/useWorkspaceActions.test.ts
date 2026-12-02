@@ -250,4 +250,22 @@ describe('handleModalSubmit prepare-quotation', () => {
     expect(apiCreateQuotation).not.toHaveBeenCalled()
     expect(fns.setActionModal).not.toHaveBeenCalled()
   })
+
+  it('rounds each final amount to the minor unit of its own currency', async () => {
+    vi.mocked(apiCreateQuotation).mockResolvedValue({} as never)
+    const inquiry = { id: 'INQ-1', inq_id: 7, customer_name: 'TEST-AUDIT-FIX (delete me)', origin: 'LKCMB', destination: 'DEHAM' }
+    const rateRequest = { options: [
+      { option_id: 1, rate_id: 11, rate_type: 'fak_rates', rate: { rate: 1000, currency: 'USD' } },
+      { option_id: 2, rate_id: 12, rate_type: 'fak_rates', rate: { rate: 1234, currency: 'JPY' } },
+    ] }
+    const { handleModalSubmit } = setup({
+      actionModal: item('prepare-quotation', { inquiry, rateRequest }),
+      selectedRateOptionIds: new Set([1, 2]),
+      optionOverrides: { 1: { margin: 0.1 + 0.2, isPercentage: false, remark: '' }, 2: { margin: 7.5, isPercentage: true, remark: '' } },
+    })
+    await handleModalSubmit()
+    const options = vi.mocked(apiCreateQuotation).mock.calls[0][0].options!
+    // USD 1,000 + 0.30 flat; JPY 1,234 + 7.5% = 1,326.55, and the yen has no minor unit
+    expect(options.map(o => [o.currency, o.amt, o.final_amt])).toEqual([['USD', 1000, 1000.3], ['JPY', 1234, 1327]])
+  })
 })

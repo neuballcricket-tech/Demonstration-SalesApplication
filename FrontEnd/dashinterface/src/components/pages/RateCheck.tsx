@@ -9,7 +9,8 @@ import {
 import { useRole } from '../../RoleContext'
 import { apiFetchAllRates, apiGetTradeLanes, apiGetEmployeesDb, apiGetAuthEmployees, apiCreateVesselRate, apiCreateFakRate, apiCreateSpecialRate, apiCreateRateRequest, apiPatchRateRequestProc, apiAddRateRequestOption, apiGetIncomingRateRequests, apiGetAggregateScheduleRates, apiGetEnrichedScheduleRates, BACKEND_ACTOR_ID } from '../../api'
 import { Button, Tooltip, uniqueItems, type Option } from '../ui'
-import { MR_TAB_LABELS, findLiner, toRateOption, type ManualRateEntry, type ManualRateOption } from './rateCheck/manualRate'
+import { formatMoney, sortWithinCurrency } from '../../lib/money'
+import { MR_TAB_LABELS, allInLabel, findLiner, toRateOption, type ManualRateEntry, type ManualRateOption } from './rateCheck/manualRate'
 import { ROUTE_RATES_KEY, parseAggKey, pivotEnrichedData, toggleGroup, toggleRow, type SelectablePivotRow, type SelectablePivotResult } from './rateCheck/pivot'
 import { InquiryDetailsPanel } from './rateCheck/components'
 import { useRateCheckState } from './rateCheck/useRateCheckState'
@@ -178,10 +179,8 @@ export default function RateCheck({
           return true
         })
 
-        // Sort lowest rate to highest
-        filtered.sort((a, b) => (a.rate ?? 0) - (b.rate ?? 0))
-
-        setDbRates(filtered)
+        // Cheapest first within each currency, the most common currency first: no order across currencies
+        setDbRates(sortWithinCurrency(filtered, r => ({ amount: r.rate, currency: r.currency })))
         setDbSearched(true)
       })
       .catch(() => { setDbRates([]); setDbSearched(true) })
@@ -412,14 +411,13 @@ export default function RateCheck({
 
   // Summarise a single manual entry for activity log
   const summariseEntry = (e: ManualRateEntry) => {
-    const surTotal = totalSurcharge(e)
     const surNames = surchargeTypeNames(e)
     const p: string[] = [
       `type=${MR_TAB_LABELS[e.tab]}`,
       `liner=${e.liner || '?'}`,
       `route=${e.origin || '?'} → ${e.destination || '?'}`,
     ]
-    const cSummary = e.containers.map(c => `${c.containerType || '?'}: ${(Number(c.rate || 0) + surTotal).toLocaleString()} ${c.currency}`).join('; ')
+    const cSummary = e.containers.map(c => `${c.containerType || '?'}: ${allInLabel(c, e.surcharges)}`).join('; ')
     if (cSummary) p.push(`containers=[${cSummary}]`)
     if (surNames.length > 0) p.push(`inclusive of ${surNames.join(', ')}`)
     if (e.tradeLane) p.push(`tradeLane=${e.tradeLane}`)
@@ -576,7 +574,7 @@ export default function RateCheck({
 
     // Combined: DB selections + manual entries + aggregate selections (procurement) or DB only (cs-sales)
     const selected = hasDbSelections ? (isProcurement ? dbRates : visibleRates).filter(r => selectedIds.has(r.id)) : []
-    const dbSummary = selected.map(r => `${r.liner_name || 'N/A'} ${r.source_type} $${r.rate ?? 0} (${r.container_type || 'N/A'})`).join('; ')
+    const dbSummary = selected.map(r => `${r.liner_name || 'N/A'} ${r.source_type} ${formatMoney(r.rate ?? 0, r.currency)} (${r.container_type || 'N/A'})`).join('; ')
     const manualSummary = manualEntries.map(e => summariseEntry(e)).join(' || ')
 
     const totalCount = selected.length + manualEntries.length + selectedAggregateRateIds.size
@@ -756,10 +754,6 @@ export default function RateCheck({
   // Resolve which rates list to display
   const displayRates = isProcurement ? dbRates : visibleRates
 
-  // Helper: compute total surcharge amount for an entry (sum all surcharges)
-  const totalSurcharge = (e: ManualRateEntry) =>
-    e.surcharges.filter(s => s.type && s.amount).reduce((sum, s) => sum + Number(s.amount), 0)
-
   // Helper: list surcharge type names for "inclusive of ..." label
   const surchargeTypeNames = (e: ManualRateEntry) =>
     e.surcharges.filter(s => s.type && s.amount).map(s => s.type)
@@ -846,7 +840,7 @@ export default function RateCheck({
     canAddEntry, hasManualEntries, hasDbSelections, hasAggregateSelections, hasScheduleSelections, containerLabel,
     enrichedPivot, aggregatePivot, handleToggleGroup, handleToggleRow, handleToggleSchedule,
     handleAttachManualRate, canReview, addEntryToBrief, removeEntry, handleSubmit, handleEscalate, displayRates,
-    totalSurcharge, surchargeTypeNames, reviewAction, preferredLinerOptions, linerItems, tradeLaneOptions,
+    surchargeTypeNames, reviewAction, preferredLinerOptions, linerItems, tradeLaneOptions,
     tradeLanePlaceholder, serviceLaneItems, salesContactOptions, inquiryPanel,
   }
 

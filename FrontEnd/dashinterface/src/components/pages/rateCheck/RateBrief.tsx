@@ -4,16 +4,16 @@ import { COLOR } from '../../ui/tokens'
 import { cn } from '../../../lib/cn'
 import { BRIEF_DIVIDER, BRIEF_SECTION, BRIEF_ITEM, BRIEF_META } from './constants'
 import { BriefRow } from './components'
-import { MR_TAB_LABELS, type ManualRateEntry, type ManualRateTab } from './manualRate'
+import { MR_TAB_LABELS, allInLabel, type ManualRateEntry, type ManualRateTab } from './manualRate'
+import { formatMoney } from '../../../lib/money'
 import type { RateCheckRenderContext } from './context'
 import { ROUTE_RATES_KEY, routeRatesOf } from './pivot'
 
 // ── Render a single manual entry card in the rate brief ──
 export function renderManualEntryBrief(ctx: RateCheckRenderContext, e: ManualRateEntry) {
-  const { totalSurcharge, surchargeTypeNames } = ctx
+  const { surchargeTypeNames } = ctx
     const typeLabel = MR_TAB_LABELS[e.tab]
     const accent = ({ 'vessel-spot': RATE_SOURCE_COLORS['Spot'], fak: RATE_SOURCE_COLORS['FAK'], special: RATE_SOURCE_COLORS['Special'] } as Record<ManualRateTab, string>)[e.tab] || COLOR.warning
-    const surTotal = totalSurcharge(e)
     const surNames = surchargeTypeNames(e)
     return (
       <div key={e.id} className={BRIEF_ITEM}>
@@ -27,16 +27,13 @@ export function renderManualEntryBrief(ctx: RateCheckRenderContext, e: ManualRat
             <Ship size={12} aria-hidden="true" /> Linked to: {e.scheduleSummary}
           </div>
         )}
-        {e.containers.map((c, ci) => {
-          const allIn = Number(c.rate) + surTotal
-          return (
-            <div key={ci} className={cn('text-label text-fg-label', ci > 0 && 'mt-px')}>
-              ${allIn.toLocaleString()} {c.currency} / {c.containerType}
-              {c.tus ? ` · TUs: ${c.tus}` : ''}
-              {c.maxWeight ? ` · Wt: ${c.maxWeight}` : ''}
-            </div>
-          )
-        })}
+        {e.containers.map((c, ci) => (
+          <div key={ci} className={cn('text-label text-fg-label', ci > 0 && 'mt-px')}>
+            {allInLabel(c, e.surcharges)} / {c.containerType}
+            {c.tus ? ` · TUs: ${c.tus}` : ''}
+            {c.maxWeight ? ` · Wt: ${c.maxWeight}` : ''}
+          </div>
+        ))}
         {surNames.length > 0 && (
           <div className="mt-0.5 text-label text-fg-muted italic">
             Inclusive of {surNames.join(', ')}
@@ -163,7 +160,7 @@ export function renderRateBrief(ctx: RateCheckRenderContext) {
               <div key={r.id} className={BRIEF_ITEM}>
                 <div className="text-control font-bold text-fg">{r.liner_name || 'N/A'} <span className="font-normal text-fg-muted">({r.source_type})</span></div>
                 <div className="text-label text-fg-label">
-                  ${(r.rate ?? 0).toLocaleString()} {r.currency} / {r.container_type || 'N/A'}
+                  {formatMoney(r.rate ?? 0, r.currency)} / {r.container_type || 'N/A'}
                   {r.trade_lane && ` · ${r.trade_lane}`}
                 </div>
                 <div className="text-label text-fg-muted">
@@ -191,7 +188,7 @@ export function renderRateBrief(ctx: RateCheckRenderContext) {
                   {item.scheduleName} <span className="font-normal text-fg-muted">({item.rateType})</span>
                 </div>
                 <div className="text-label text-fg-label">
-                  ${item.rate.rate.toLocaleString()} {item.rate.currency} / {item.rate.container_type}
+                  {formatMoney(item.rate.rate, item.rate.currency)} / {item.rate.container_type}
                 </div>
                 <div className="text-label text-fg-muted">
                   Valid: {item.rate.valid_from || '?'} → {item.rate.valid_to || '?'}

@@ -87,7 +87,7 @@ describe('generateQuotationPdfBlob', () => {
   it('moves a row that would cross the page end to the next page', async () => {
     // Across the end of page 1 (1122.5): starts again 24px below it
     const spacers = await generateWithBoxes({ 'tbody tr:nth-child(2)': [1080, 1130] })
-    expect(spacers).toEqual([['TR', '66.5px', expect.stringContaining('200 USD')]])
+    expect(spacers).toEqual([['TR', '66.5px', expect.stringContaining('USD 200.00')]])
   })
 
   it('leaves a row alone that is too tall for any page', async () => {
@@ -162,6 +162,23 @@ describe('buildQuotationHtml escaping (SEC-04)', () => {
       '<script>x()</script>Maersk', '<tt>40HC</tt>', '<q>USD</q>', '<em>MSC</em> / <s>V1</s>', '<b>Agent</b>']) {
       expect(text).toContain(raw)
     }
+  })
+})
+
+describe('buildQuotationHtml amounts', () => {
+  it('formats each final amount in its own currency and minor unit, with the margin applied', () => {
+    const priced = [
+      { option_id: 1, rate: { lin_id: 1, rate: 1500, currency: 'EUR' } },
+      { option_id: 2, rate: { lin_id: 1, rate: 98000.4, currency: 'JPY' } },
+      { option_id: 3, rate: { lin_id: 1, rate: 0.1, currency: 'USD' } },
+      { option_id: 4, rate: { lin_id: 1, rate: 10, currency: 'XYZ' } },
+    ] as unknown as CompletedRateOption[]
+    // Option 1 has a 10% margin and option 3 a flat 0.2; the others go out at the base rate
+    const final = (id: number, rate: number) => id === 1 ? rate * 1.1 : id === 3 ? rate + 0.2 : rate
+    const html = buildQuotationHtml(inquiry, undefined, priced, new Set([1, 2, 3, 4]), 1, {}, [], 'Agent', final)
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    const amounts = [...doc.querySelectorAll('tbody tr')].map(tr => tr.querySelectorAll('td')[3].textContent)
+    expect(amounts).toEqual(['EUR 1,650.00', 'JPY 98,000', 'USD 0.30', '10.00 XYZ'])
   })
 })
 

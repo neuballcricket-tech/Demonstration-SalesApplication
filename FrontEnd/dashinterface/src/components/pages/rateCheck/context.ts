@@ -115,7 +115,6 @@ export type RateCheckRenderContext = {
   handleSubmit: () => Promise<void>
   handleEscalate: () => Promise<void>
   displayRates: UnifiedRate[]
-  totalSurcharge: (e: ManualRateEntry) => number
   surchargeTypeNames: (e: ManualRateEntry) => string[]
   reviewAction: { label: string; icon: JSX.Element }
   preferredLinerOptions: Option[]

@@ -15,6 +15,7 @@ import {
 } from '../../../api'
 import type { WorkspaceItem } from './types'
 import { buildQuotationHtml, generateQuotationPdfBlob } from './utils'
+import { roundMoney } from '../../../lib/money'
 import { buildInttraPayload } from './inttraForm'
 import type { UseWorkspaceActionsParams } from './actions/params'
 import { errorText, saveQuotationId, lookupQuotationId } from './actions/shared'
@@ -384,7 +385,7 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
                 remark: ovr.remark || undefined,
                 margin: ovr.margin,
                 is_percentage: ovr.isPercentage,
-                final_amt: Math.round(finalAmt * 100) / 100,
+                final_amt: roundMoney(finalAmt, opt.rate.currency ?? 'USD'),
               })
             }
           }

@@ -13,6 +13,7 @@ import {
   type BadgeProps, type Option,
 } from '../ui'
 import { cn } from '../../lib/cn'
+import { formatMoney } from '../../lib/money'
 
 interface InquiryListProps {
   inquiries: Inquiry[]
@@ -623,7 +624,7 @@ export default function InquiryList({ inquiries, followups, customers, quotes, l
               ['Delivery Type', viewing.delivery_type === 'door-to-door' ? 'Door to Door' : viewing.delivery_type === 'port-to-door' ? 'Port to Door' : viewing.delivery_type === 'door-to-port' ? 'Door to Port' : 'Port to Port'],
               ['Incoterm', viewing.incoterm ?? 'Not set'],
               ['Cargo Ready Date', viewing.cargo_ready_date ?? viewing.created_at ?? 'Not set'],
-              ['Preferred Rate', viewing.preferred_rate != null ? `USD ${viewing.preferred_rate.toLocaleString()}` : 'Not set'],
+              ['Preferred Rate', viewing.preferred_rate != null ? formatMoney(viewing.preferred_rate, 'USD') : 'Not set'],
               ['Preferred Liners', viewing.preferred_liners && viewing.preferred_liners.length > 0 ? viewing.preferred_liners.join(', ') : 'None'],
               ['Salesperson', empName(viewing.employee_id)],
             ] as [string, string][]).map(([k, v]) => <PreviewRow key={k} label={k} value={v} />)}

@@ -128,7 +128,7 @@ describe('Schedules tab', () => {
 
     expect(await screen.findByText('3 schedules')).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'FAK' })).toBeInTheDocument()
-    expect(screen.getByText('USD 825')).toBeInTheDocument()
+    expect(screen.getByText('USD 825.00')).toBeInTheDocument()
 
     // Carrier chip (keyboard): Space opens, Space toggles
     const carrier = screen.getByRole('button', { name: 'Carrier' })
@@ -160,6 +160,20 @@ describe('Schedules tab', () => {
     expect(api.apiGetEnrichedScheduleRates).toHaveBeenLastCalledWith(expect.objectContaining({ scac: 'MSCU' }))
     await waitFor(() => expect(count()).toBe('2 schedules'))
   }, 20000)
+
+  it('shows the cheapest rate of a cell in its most common currency, never a cheaper-looking rate in another currency', async () => {
+    api.apiGetEnrichedScheduleRates.mockResolvedValue({
+      1: entry(1, 'CMA CGM', 'SGSIN', null, [rate('20GP', 900), { ...rate('20GP', 500), currency: 'EUR' }, rate('20GP', 800)]),
+    } as unknown as AggregateScheduleRatesResponse)
+    const { user } = renderPage()
+    await typePort(user, 'Origin', 'LKCMB')
+    await typePort(user, 'Destination', 'SGSIN')
+    await user.click(screen.getByRole('button', { name: 'Search Rates' }))
+    const shown = await screen.findByText('USD 800.00')
+    expect(shown.closest('td')).toHaveAttribute('title', expect.stringContaining('USD 800.00'))
+    expect(screen.queryByText('EUR 500.00')).not.toBeInTheDocument()
+    expect(screen.queryByText('USD 900.00')).not.toBeInTheDocument()
+  })
 
   it('sends the cargo ready date, weeks out and direct only filters', async () => {
     const { user } = renderPage()
@@ -384,7 +398,7 @@ describe('Search Schedules results', () => {
     expect(fields).toStrictEqual({ rate: 1200, valid_from: '2026-12-20', valid_to: '2026-12-31', teus: 10, remark: 'Peak season' })
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(onFlash).toHaveBeenCalledWith('Adhoc rate saved')
-    expect(within(row(CMA)).getByText('$1,200')).toBeInTheDocument()
+    expect(within(row(CMA)).getByText('USD 1,200.00')).toBeInTheDocument()
     expect(within(row(MSC)).queryByText(/^\$/)).not.toBeInTheDocument()
 
     // Edit: the form is pre-filled and saves with PATCH
@@ -400,7 +414,7 @@ describe('Search Schedules results', () => {
     expect(api.apiPatchAdhocRate).toHaveBeenCalledWith(77, { rate: 1150.5, valid_from: '2026-12-20', valid_to: '2026-12-31', remark: 'Peak season' })
     expect(api.apiCreateAdhocRate).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(onFlash).toHaveBeenCalledWith('Adhoc rate updated'))
-    expect(within(row(CMA)).getByText('$1,150.5')).toBeInTheDocument()
+    expect(within(row(CMA)).getByText('USD 1,150.50')).toBeInTheDocument()
 
     // A failed delete keeps the rate; a successful one clears it
     api.apiDeleteAdhocRate.mockRejectedValueOnce(new Error('down'))
@@ -409,7 +423,7 @@ describe('Search Schedules results', () => {
     expect(api.apiDeleteAdhocRate).not.toHaveBeenCalled()
     await user.click(within(row(CMA)).getByRole('button', { name: 'Confirm delete' }))
     await waitFor(() => expect(onFlash).toHaveBeenCalledWith('Failed to delete adhoc rate'))
-    expect(within(row(CMA)).getByText('$1,150.5')).toBeInTheDocument()
+    expect(within(row(CMA)).getByText('USD 1,150.50')).toBeInTheDocument()
     await waitFor(() => expect(del()).toHaveFocus())
     await user.click(del())
     await user.click(within(row(CMA)).getByRole('button', { name: 'Confirm delete' }))

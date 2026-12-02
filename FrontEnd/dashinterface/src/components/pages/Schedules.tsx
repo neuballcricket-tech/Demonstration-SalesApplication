@@ -9,6 +9,7 @@ import { COLOR } from '../ui/tokens'
 import { Button, Checkbox, DatePicker, EmptyState, Field, LoadingState, NumberInput, Select, Tooltip, todayISO } from '../ui'
 import { labelClass } from '../ui/controlStyles'
 import { cn } from '../../lib/cn'
+import { formatMoney, lowestWithinCurrency } from '../../lib/money'
 import ScheduleSearchTable from './schedules/ScheduleSearchTable'
 
 // ---------------------------------------------------------------------------
@@ -63,22 +64,25 @@ function pivotScheduleData(data: AggregateScheduleRatesResponse): PivotResult {
     const rates: Record<string, Record<string, RateCell>> = {}
 
     const add = (arr: AggregateRate[], rt: string) => {
+      const byContainer = new Map<string, AggregateRate[]>()
       for (const r of arr) {
         allCntr.add(r.container_type)
         allRT.add(rt)
+        byContainer.set(r.container_type, [...(byContainer.get(r.container_type) ?? []), r])
+      }
+      for (const [containerType, list] of byContainer) {
+        // Cheapest in the most common currency: rates in other currencies are not compared
+        const r = lowestWithinCurrency(list, x => ({ amount: x.rate, currency: x.currency }))!
         if (!rates[rt]) rates[rt] = {}
-        const prev = rates[rt][r.container_type]
-        if (!prev || r.rate < prev.rate) {
-          rates[rt][r.container_type] = {
-            rate: r.rate,
-            currency: r.currency,
-            note: r.note ?? r.special_remark ?? null,
-            validFrom: r.valid_from,
-            validTo: r.valid_to,
-            freeTime: r.free_time,
-            maxWeight: r.max_weight,
-            transit: r.transit,
-          }
+        rates[rt][containerType] = {
+          rate: r.rate,
+          currency: r.currency,
+          note: r.note ?? r.special_remark ?? null,
+          validFrom: r.valid_from,
+          validTo: r.valid_to,
+          freeTime: r.free_time,
+          maxWeight: r.max_weight,
+          transit: r.transit,
         }
       }
     }
@@ -204,7 +208,7 @@ function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage }: {
 
   function cellTooltip(cell: RateCell): string {
     const lines: string[] = []
-    lines.push(`${cell.currency} ${cell.rate.toLocaleString()}`)
+    lines.push(formatMoney(cell.rate, cell.currency))
     if (cell.validFrom && cell.validTo) lines.push(`Valid: ${fmtDate(cell.validFrom)} – ${fmtDate(cell.validTo)}`)
     if (cell.transit) lines.push(`Transit: ${cell.transit} days`)
     if (cell.freeTime) lines.push(`Free time: ${cell.freeTime} days`)
@@ -338,7 +342,7 @@ function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage }: {
                           {cell ? (
                             <>
                               <div className="font-bold whitespace-nowrap">
-                                {cell.currency} {cell.rate.toLocaleString()}
+                                {formatMoney(cell.rate, cell.currency)}
                               </div>
                               {cell.note && (
                                 <div className="mx-auto mt-px max-w-[72px] truncate leading-tight text-fg-muted">

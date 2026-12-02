@@ -5,6 +5,7 @@ import type { AdhocRateFields } from '../../../api'
 import type { LinerRecord, OceanSchedule } from '../../../types'
 import { Badge, Button, Checkbox, EmptyState, Tooltip } from '../../ui'
 import { cn } from '../../../lib/cn'
+import { formatMoney } from '../../../lib/money'
 import AdhocRateModal from './AdhocRateModal'
 
 const SEARCH_TH = 'border-l border-white/20 px-1.5 py-1.5 text-left text-label font-bold tracking-label whitespace-nowrap text-white'
@@ -226,7 +227,7 @@ export default function ScheduleSearchTable({ data, linerList, onFlash }: {
                   {/* Special rate status */}
                   <td className={cn(SEARCH_TD, 'text-center')}>
                     {savedAdhocIds.has(i)
-                      ? <span className="font-semibold text-success">${savedAdhocData.get(i)?.rate.toLocaleString()}</span>
+                      ? <span className="font-semibold text-success">{formatMoney(savedAdhocData.get(i)!.rate, 'USD')}</span>
                       : <span className="text-fg-muted">-</span>}
                   </td>
                   {/* Actions */}

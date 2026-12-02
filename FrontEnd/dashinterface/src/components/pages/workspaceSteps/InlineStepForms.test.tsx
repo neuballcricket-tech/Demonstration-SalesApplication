@@ -1171,6 +1171,9 @@ describe('InlineStepForms prepare-quotation (ported changes)', () => {
     expect(screen.getByText('2× 20GP, 1× 40HC')).toBeInTheDocument()
     expect(screen.getByText('CONTAINER TYPE')).toBeInTheDocument()
     expect(screen.getByText('40HC')).toBeInTheDocument()
+    // Each base rate shows with its own currency
+    expect(screen.getByText('USD 100.00')).toBeInTheDocument()
+    expect(screen.getByText('USD 200.00')).toBeInTheDocument()
   })
 
   it('typing a final amount sets the margin that gives it (percentage or flat)', () => {

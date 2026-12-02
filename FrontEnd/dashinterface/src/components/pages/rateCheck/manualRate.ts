@@ -1,4 +1,5 @@
 import type { LinerRecord } from '../../../types'
+import { formatMoney, sumByCurrency } from '../../../lib/money'
 
 export type ManualRateTab = 'vessel-spot' | 'fak' | 'special'
 export const MR_TAB_LABELS: Record<ManualRateTab, string> = { 'vessel-spot': 'Spot Rate', fak: 'FAK', special: 'Special Rate' }
@@ -51,6 +52,17 @@ export interface ManualRateEntry {
   commodityType: string
   commodityName: string
   surcharges: { type: string; amount: string; currency: string }[]
+}
+
+/**
+ * All-in price of one container row: the rate plus surcharges in its currency as one amount, then
+ * surcharges in any other currency listed after it, never converted ("EUR 1,650.00 + USD 50.00").
+ */
+export function allInLabel(container: Pick<MrContainerRate, 'rate' | 'currency'>, surcharges: ManualRateEntry['surcharges']): string {
+  return sumByCurrency([
+    { amount: Number(container.rate || 0), currency: container.currency },
+    ...surcharges.filter(s => s.type && s.amount).map(s => ({ amount: Number(s.amount), currency: s.currency })),
+  ]).map(total => formatMoney(total.amount, total.currency)).join(' + ')
 }
 
 /** A saved manual rate, as sent in the procurement PATCH options. */
