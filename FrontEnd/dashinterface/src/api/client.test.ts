@@ -47,7 +47,7 @@ describe('request helpers', () => {
   ])('%s throws the readable backend message and logs the body', async (method, call) => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     respond(404, { detail: 'Not found' })
-    await expect(call()).rejects.toThrow('Not found')
+    await expect(call()).rejects.toMatchObject({ message: 'Not found', status: 404 })
     expect(consoleError).toHaveBeenCalledWith(`${method} /x failed 404:`, { detail: 'Not found' })
   })
 

@@ -462,7 +462,7 @@ export async function apiAdvanceWorkflow(_feId: string, stage: string, inqId?: n
   try {
     return await patch<{ success: boolean }>(`/inquiries/workflow/${inqId}`, { stage: backendStage })
   } catch (err: unknown) {
-    if (err instanceof Error && err.message.includes('404')) {
+    if ((err as { status?: number } | null)?.status === 404) {
       await post<Record<string, unknown>>('/inquiries/workflow', { inq_id: inqId, flow_id: 1, stage: 'rate_check_in_progress' })
       return patch<{ success: boolean }>(`/inquiries/workflow/${inqId}`, { stage: backendStage })
     }

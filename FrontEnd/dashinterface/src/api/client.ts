@@ -46,11 +46,11 @@ export function formatBackendError(status: number, body: unknown): string {
   return `Server error (${status})`
 }
 
-/** Shared error handler for all HTTP helpers. */
+/** Shared error handler for all HTTP helpers. The error keeps the HTTP status for callers that branch on it. */
 export async function throwApiError(method: string, path: string, res: Response): Promise<never> {
   const body = await res.json().catch(() => null)
   console.error(`${method} ${path} failed ${res.status}:`, body)
-  throw new Error(formatBackendError(res.status, body))
+  throw Object.assign(new Error(formatBackendError(res.status, body)), { status: res.status })
 }
 
 /**
