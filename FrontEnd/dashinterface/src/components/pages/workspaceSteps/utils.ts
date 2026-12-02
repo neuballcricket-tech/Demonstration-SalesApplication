@@ -495,7 +495,7 @@ export async function generateQuotationPdfBlob(
   // The quotation gets a document of its own: its CSS would restyle the app, and the app's CSS the quotation
   const frame = document.createElement('iframe')
   frame.inert = true
-  // The template does not escape customer data: no script may run from it, here or in html2canvas's copy of the frame
+  // The template escapes customer data; the CSP is a second layer so that no script runs here or in html2canvas's copy of the frame
   frame.srcdoc = `<!DOCTYPE html><meta http-equiv="Content-Security-Policy" content="script-src 'none'">`
   frame.style.cssText = `position: fixed; left: -9999px; top: 0; width: ${PDF_PAGE_WIDTH}px; border: 0`
   // html2canvas finds text baselines with an inline image it puts in the app's body; Preflight makes images block
@@ -534,6 +534,17 @@ export async function generateQuotationPdfBlob(
   }
 }
 
+/** A header value on one line: a CR or LF would end the header and let the rest become a new header or MIME part */
+function singleLine(value: string): string {
+  return value.replace(/[\r\n]+/g, ' ')
+}
+
+/** A Subject header value: one line, and RFC 2047-encoded (UTF-8, base64) when it holds non-ASCII characters */
+function encodeSubject(subject: string): string {
+  const line = singleLine(subject)
+  return /^[\x20-\x7e]*$/.test(line) ? line : `=?UTF-8?B?${btoa(unescape(encodeURIComponent(line)))}?=`
+}
+
 /**
  * Open Outlook via a downloadable .eml file with the quotation HTML attached.
  * The user double-clicks the .eml → Outlook opens a pre-composed email with the attachment.
@@ -561,8 +572,8 @@ export function openOutlookWithQuotation(
   // Build RFC 2822 .eml with MIME multipart/mixed
   const boundary = '----=_CLSynergy_' + Date.now()
   const eml = [
-    `To: ${toEmail}`,
-    `Subject: ${subject}`,
+    `To: ${singleLine(toEmail)}`,
+    `Subject: ${encodeSubject(subject)}`,
     'X-Unsent: 1',
     'MIME-Version: 1.0',
     `Content-Type: multipart/mixed; boundary="${boundary}"`,
@@ -608,8 +619,8 @@ export function openOutlookWithHtmlBody(
 ): void {
   const boundary = '----=_CLSynergy_' + Date.now()
   const eml = [
-    `To: ${toEmail}`,
-    `Subject: ${subject}`,
+    `To: ${singleLine(toEmail)}`,
+    `Subject: ${encodeSubject(subject)}`,
     'X-Unsent: 1',
     'MIME-Version: 1.0',
     `Content-Type: multipart/alternative; boundary="${boundary}"`,

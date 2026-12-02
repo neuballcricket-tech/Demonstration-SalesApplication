@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import html2canvas from 'html2canvas'
 import html2pdf from 'html2pdf.js'
 import type { CompletedRateOption, Inquiry } from '../../../types'
-import { buildQuotationHtml, generateQuotationPdfBlob, htmlToText } from './utils'
+import { buildQuotationHtml, generateQuotationPdfBlob, htmlToText, openOutlookWithHtmlBody, openOutlookWithQuotation } from './utils'
 
 vi.mock('html2canvas', () => ({ default: vi.fn() }))
 vi.mock('html2pdf.js', () => ({ default: vi.fn() }))
@@ -49,7 +49,7 @@ describe('generateQuotationPdfBlob', () => {
     const standalone = new DOMParser().parseFromString(buildQuotationHtml(...args), 'text/html')
     expect(seen.text).toBe(standalone.querySelector('.page')!.textContent)
     expect(seen).toMatchObject({ ownDocument: true, printButton: false })
-    // Customer data is not escaped in the template, so nothing in it may run
+    // The template escapes customer data; the CSP is a second layer, so nothing in it may run
     expect(seen.srcdoc).toContain("script-src 'none'")
     // The template's CSS stays out of the app: only the rule html2canvas needs to measure text
     expect(seen.appStyle).toBe('body > div > img { display: inline !important }')
@@ -142,8 +142,16 @@ describe('buildQuotationHtml escaping (SEC-04)', () => {
   it('creates no elements from customer, rate or employee text', () => {
     const doc = new DOMParser().parseFromString(build(), 'text/html')
     for (const tag of ['img', 'svg', 'script', 'b', 'i', 'u', 'em', 's', 'q', 'tt']) {
-      expect(doc.querySelectorAll(`.page ${tag}, title ${tag}`)).toHaveLength(0)
+      expect(doc.querySelectorAll(`.page ${tag}`)).toHaveLength(0)
     }
+  })
+
+  it('keeps a customer name from breaking out of the title', () => {
+    const breakout = '</title><img src=x onerror=alert(1)>'
+    const html = buildQuotationHtml({ ...evilInquiry, customer_name: breakout }, undefined, evilOptions, new Set([1]), 1, {}, liners, 'Agent', (_id, rate) => rate)
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    expect(doc.querySelectorAll('img')).toHaveLength(0)
+    expect(doc.title).toContain(breakout)
   })
 
   it('still shows the text exactly as typed', () => {
@@ -171,4 +179,46 @@ describe('htmlToText (SEC-04)', () => {
     expect(text).toContain('Test Co')
     expect(text).not.toContain('@media print')
   })
+})
+
+describe('the .eml headers (SEC-04)', () => {
+  const sent: Blob[] = []
+  beforeEach(() => {
+    sent.length = 0
+    URL.createObjectURL = vi.fn((blob: Blob) => (sent.push(blob), 'blob:test'))
+    URL.revokeObjectURL = vi.fn()
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  })
+  afterEach(() => {
+    delete (URL as Partial<typeof URL>).createObjectURL
+    delete (URL as Partial<typeof URL>).revokeObjectURL
+  })
+
+  const quotation = (to: string, subject: string) => openOutlookWithQuotation(to, subject, 'Body', ...args)
+  const htmlBody = (to: string, subject: string) => openOutlookWithHtmlBody(to, subject, '<p>Hi</p>', 'INQ/1')
+  const headers = async () => (await sent[0].text()).split('\r\n\r\n')[0].split('\r\n')
+
+  for (const [name, send] of [['openOutlookWithQuotation', quotation], ['openOutlookWithHtmlBody', htmlBody]] as const) {
+    describe(name, () => {
+      it('keeps a line break in the subject or recipient from starting a header', async () => {
+        send('a@b.com\r\nCc: c@d.com', 'Quotation - Evil\r\nBcc: x@y')
+        const lines = await headers()
+        expect(lines.filter(l => l.startsWith('Subject:'))).toEqual(['Subject: Quotation - Evil Bcc: x@y'])
+        expect(lines.filter(l => l.startsWith('To:'))).toEqual(['To: a@b.com Cc: c@d.com'])
+        expect(lines.some(l => /^(Bcc|Cc):/.test(l))).toBe(false)
+      })
+
+      it('encodes a subject with non-ASCII characters so mail clients show it correctly', async () => {
+        send('a@b.com', 'Quotation - Müller → Hamburg')
+        const subject = (await headers()).find(l => l.startsWith('Subject:'))!
+        const encoded = /^Subject: =\?UTF-8\?B\?(.+)\?=$/.exec(subject)![1]
+        expect(decodeURIComponent(escape(atob(encoded)))).toBe('Quotation - Müller → Hamburg')
+      })
+
+      it('leaves an ASCII subject as it is', async () => {
+        send('a@b.com', 'Quotation - INQ/1 - Test Co')
+        expect(await headers()).toContain('Subject: Quotation - INQ/1 - Test Co')
+      })
+    })
+  }
 })
