@@ -1,7 +1,7 @@
-import { lazy, Suspense, useState, useEffect, type ComponentType } from 'react'
+import { lazy, Suspense, useState, useEffect, useRef, type ComponentType } from 'react'
 import TopBar from './components/layout/TopBar'
 import Sidebar from './components/layout/Sidebar'
-import { Button, ErrorState, LoadingState } from './components/ui'
+import { Button, ErrorState, LoadingState, Toast, type ToastMessage } from './components/ui'
 import Login from './components/pages/Login'
 import {
   PAGE_LABELS, nowStamp,
@@ -435,7 +435,8 @@ export default function App() {
   // Lets the chat tell the Quotations page to open its builder pre-filled with a customer.
   const [quotePrefillCustomer, setQuotePrefillCustomer] = useState<string | null>(null)
   const [rateCheckContext, setRateCheckContext] = useState<{ inquiry: Inquiry; container?: ContainerLine; variant: 'procurement' | 'cs-sales' } | null>(null)
-  const [toast, setToast] = useState<{ message: string; action?: { label: string; onClick: () => void } } | null>(null)
+  const [toast, setToast] = useState<ToastMessage | null>(null)
+  const toastIdRef = useRef(0)
 
   // ---- Initialise app state ----
   useEffect(() => {
@@ -493,9 +494,14 @@ export default function App() {
       .catch(e => flash(`Failed to delete inquiry: ${(e as Error).message}`))
   }
 
+  // Errors stay until dismissed; other toasts close after 3.5s (8s with an action) unless a newer one replaced them
   const flash = (msg: string, action?: { label: string; onClick: () => void }) => {
-    setToast({ message: msg, action })
-    setTimeout(() => setToast(null), action ? 8000 : 3500)
+    const isError = /error|failed|could not|cannot|unavailable|violation|duplicate|denied/i.test(msg)
+    const id = ++toastIdRef.current
+    setToast({ message: msg, action, isError })
+    if (!isError) {
+      setTimeout(() => { if (toastIdRef.current === id) setToast(null) }, action ? 8000 : 3500)
+    }
   }
 
   const addFollowup = (
@@ -1373,31 +1379,7 @@ export default function App() {
           </main>
         </div>
 
-        {/* Top layer: React Aria makes the page inert while a dialog is open; this keeps toasts announced and clickable */}
-        <div
-          data-react-aria-top-layer="true"
-          role="status"
-          aria-live="polite"
-          aria-atomic="true"
-          className="pointer-events-none fixed bottom-6 left-1/2 z-(--z-toast) -translate-x-1/2 print:hidden"
-        >
-          {toast && (
-            <div className="pointer-events-auto flex items-center gap-2.5 rounded-card bg-primary-strong px-4 py-2.5 text-control font-semibold text-white shadow-popover">
-              {toast.message}
-              {toast.action && (
-                <button
-                  type="button"
-                  className="border-none bg-transparent p-0 font-bold whitespace-nowrap text-accent-on-dark underline"
-                  // The button goes away when clicked, so a click must not take focus from an open dialog (Escape would then do nothing)
-                  onMouseDown={e => e.preventDefault()}
-                  onClick={() => { toast.action!.onClick(); setToast(null) }}
-                >
-                  {toast.action.label} &rarr;
-                </button>
-              )}
-            </div>
-          )}
-        </div>
+        <Toast toast={toast} onDismiss={() => setToast(null)} />
       </div>
     </RoleContext.Provider>
   )

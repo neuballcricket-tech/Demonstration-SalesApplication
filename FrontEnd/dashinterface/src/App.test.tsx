@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -36,6 +36,8 @@ vi.mock('./components/pages/Workspace', async () => {
             <button onClick={() => onFlash('Save failed', { label: 'Go to notes', onClick: toastAction })}>Save</button>
           </Modal>
           <button onClick={() => onStartRateCheck({ id: '1' }, undefined, 'cs-sales')}>Check rates</button>
+          <button onClick={() => onFlash('Note saved')}>Flash info</button>
+          <button onClick={() => onFlash('Could not save the note')}>Flash error</button>
         </>
       )
     },
@@ -135,7 +137,7 @@ describe('App toast over a dialog', () => {
   it('is announced: the region is not hidden with the rest of the page', async () => {
     await openDialogWithToast()
     const dialog = screen.getByRole('dialog', { name: 'Note' })
-    const region = screen.getByRole('status') // a hidden region has no role
+    const region = screen.getByRole('alert') // an error; a hidden region has no role
     expect(region).toHaveTextContent('Save failed')
     expect(dialog).not.toContainElement(region)
     expect(region.closest('[inert]')).toBeNull()
@@ -220,5 +222,42 @@ describe('App inquiry mapping', () => {
     expect(writes.filter(w => w.path.endsWith('/inquiries/inquiries/1/commodities/10'))).toEqual([
       expect.objectContaining({ method: 'PATCH', body: { com_type: MISC } }),
     ])
+  })
+})
+
+describe('App toast timing', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    sessionStorage.setItem('loggedInEmployeeId', '9')
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    sessionStorage.clear()
+  })
+
+  it('closes an info toast after 3.5s, and a replaced toast does not close the newer one early', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    render(<App />)
+    await user.click(await screen.findByRole('button', { name: 'Flash info' }))
+    expect(screen.getByRole('status')).toHaveTextContent('Note saved')
+    expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
+    act(() => { vi.advanceTimersByTime(2000) })
+    await user.click(screen.getByRole('button', { name: 'Flash info' }))
+    act(() => { vi.advanceTimersByTime(2000) }) // the first toast's timer has run out
+    expect(screen.getByRole('status')).toHaveTextContent('Note saved')
+    act(() => { vi.advanceTimersByTime(1600) })
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  })
+
+  it('keeps an error toast until it is dismissed', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    render(<App />)
+    await user.click(await screen.findByRole('button', { name: 'Flash error' }))
+    act(() => { vi.advanceTimersByTime(10000) })
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not save the note')
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })
