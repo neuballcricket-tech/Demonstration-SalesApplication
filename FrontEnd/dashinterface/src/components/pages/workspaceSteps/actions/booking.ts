@@ -3,6 +3,7 @@
 import type { Booking } from '../../../../types'
 import { BACKEND_ACTOR_ID } from '../../../../api'
 import type { WorkspaceItem } from '../types'
+import { buildInttraPrefill } from '../inttraForm'
 import type { UseWorkspaceActionsParams, NextStepAction } from './params'
 
 export function acknowledgeProcurementAction(p: UseWorkspaceActionsParams, item: WorkspaceItem) {
@@ -116,53 +117,43 @@ export function reviewBookingRequestAction(p: UseWorkspaceActionsParams, item: W
     setBkContractNo, setBkAgreedRate, setBkRateRemark, setBkDeliveryTerm, setBkHsCode, setBkBlType,
     setBkBookingType, setBkReeferTemp, setBkDeliveryAgent, setBkSpecificRouting, setBkRaNumber,
   } = p
-  // Pre-fill all form fields by parsing the booking's stored notes
-  const { booking: rbBkg } = item.sourceData
-  const noteParts = (rbBkg.notes ?? '').split(' | ')
-  const getNote = (prefix: string) =>
-    noteParts.find((p: string) => p.startsWith(prefix + ':'))?.slice(prefix.length + 1).trim() ?? ''
+  // Pre-fill form fields from the backend booking record
+  const rbBkg = item.sourceData.booking as Booking
   setBkShippingLine(rbBkg.shipping_line ?? '')
   setBkContainerType(rbBkg.container_type ?? "20'GP")
   setBkQuantity(rbBkg.quantity ?? 1)
-  // Parse containers from notes: "Containers: 2x20'GP, 1x40'HC"
-  const ctnNote = getNote('Containers')
-  if (ctnNote) {
-    const parsed = ctnNote.split(',').map((s: string) => s.trim()).map((s: string) => {
-      const m = s.match(/(\d+)\s*x\s*(.+)/)
-      return m ? { type: m[2].trim(), qty: parseInt(m[1], 10) || 1 } : null
-    }).filter(Boolean) as { type: string; qty: number }[]
-    setBkContainers(parsed.length > 0 ? parsed : [{ type: rbBkg.container_type ?? "20'GP", qty: rbBkg.quantity ?? 1 }])
-  } else {
-    setBkContainers([{ type: rbBkg.container_type ?? "20'GP", qty: rbBkg.quantity ?? 1 }])
-  }
-  setBkCommodity(getNote('Commodity'))
-  setBkCargoReadyDate(getNote('Cargo Ready'))
-  setBkVessel(getNote('Vessel'))
+  setBkContainers([{ type: rbBkg.container_type ?? "20'GP", qty: rbBkg.quantity ?? 1 }])
+  setBkCommodity(rbBkg.commodity ?? '')
+  setBkCargoReadyDate(rbBkg.cargo_ready_date ?? '')
+  setBkVessel(rbBkg.vessel_name ?? '')
   setBkVesselEtd(rbBkg.vessel_etd ?? '')
-  setBkVoyage(getNote('Voyage'))
+  setBkVoyage(rbBkg.voyage_number ?? '')
   setBkPod(rbBkg.destination ?? '')
-  setBkContractNo(getNote('Contract'))
-  setBkAgreedRate(getNote('Rate'))
-  setBkRateRemark(getNote('Rate Remark'))
-  setBkDeliveryTerm(getNote('Term'))
-  setBkHsCode(getNote('HS'))
-  setBkBlType((getNote('BL') as 'OBL' | 'Seaway Bill' | '') || '')
-  setBkBookingType(
-    noteParts.includes('Spot Booking') ? 'Spot' :
-    noteParts.includes('FAK Booking')  ? 'FAK' : ''
-  )
-  setBkReeferTemp(getNote('Reefer/PTI'))
-  setBkDeliveryAgent(getNote('Agent'))
-  setBkSpecificRouting(getNote('Routing'))
-  setBkRaNumber('')
+  setBkContractNo(rbBkg.contract_no ?? '')
+  setBkAgreedRate(rbBkg.agreed_rate != null ? String(rbBkg.agreed_rate) : '')
+  setBkRateRemark(rbBkg.rate_remark ?? '')
+  setBkDeliveryTerm(rbBkg.delivery_term ?? '')
+  setBkHsCode(rbBkg.hs_code ?? '')
+  setBkBlType((rbBkg.bl_type as 'OBL' | 'Seaway Bill' | undefined) ?? '')
+  setBkBookingType((rbBkg.booking_type as 'Spot' | 'FAK' | undefined) ?? '')
+  setBkReeferTemp(rbBkg.reefer_temp ?? '')
+  setBkDeliveryAgent(rbBkg.delivery_agent ?? '')
+  setBkSpecificRouting(rbBkg.specific_routing ?? '')
+  setBkRaNumber(rbBkg.ra_number ?? '')
   setFormNote('')
   setActionModal(item)
 }
 
 export function confirmLinerBookingAction(p: UseWorkspaceActionsParams, item: WorkspaceItem) {
-  const { setActionModal, setFormNote, setLinerBooked } = p
+  const { inquiries, linerList, activeEmployee, setActionModal, setFormNote, setLinerBooked, setInttraForm, setInttraError } = p
   setLinerBooked('')
   setFormNote('')
+  // Prefill INTTRA form from booking + inquiry data
+  const cbBkg = item.sourceData.booking as Booking
+  const cbInq = inquiries.find(i => i.inq_id === cbBkg.inq_id)
+  const cbLiner = linerList.find(l => l.name.toLowerCase() === cbBkg.shipping_line.toLowerCase())
+  setInttraForm(buildInttraPrefill(cbBkg, cbInq, cbLiner, activeEmployee.name))
+  setInttraError(null)
   setActionModal(item)
 }
 

@@ -268,6 +268,12 @@ export function htmlToText(html: string): string {
   return (doc.body.textContent || '').replace(/\n{3,}/g, '\n\n').trim()
 }
 
+/** Quantity and type of every container line on the inquiry ("2× 20GP, 1× 40HC"); the single `fallback` line when the inquiry lists none. */
+export function quotationContainerLabel(inquiry: Inquiry, fallback?: ContainerLine): string {
+  const containers = inquiry.containers?.length ? inquiry.containers : fallback ? [fallback] : []
+  return containers.map(container => `${container.quantity}× ${container.containerType}`).join(', ')
+}
+
 /** Build the branded quotation HTML document (shared by preview, .eml attachment, and backend upload). */
 export function buildQuotationHtml(
   inquiry: Inquiry,
@@ -282,7 +288,7 @@ export function buildQuotationHtml(
 ): string {
   const today = new Date().toISOString().slice(0, 10)
   const dest = container?.destination || inquiry.destination
-  const containerLabel = container ? `${container.quantity}× ${container.containerType}` : '-'
+  const containerLabel = quotationContainerLabel(inquiry, container) || '-'
   const commodity = container?.commodityType || inquiry.commodity_type || ''
   const fmtShort = (d: string | null | undefined) => d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '-'
 

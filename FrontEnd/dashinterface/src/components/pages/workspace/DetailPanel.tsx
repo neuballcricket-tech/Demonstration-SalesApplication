@@ -22,7 +22,8 @@ export function renderDetailPanel(ctx: WorkspaceRenderContext) {
     paCopied, setPaCopied, sendMethod, setSendMethod, waConfirmed, setWaConfirmed, emailConfirmed,
     setEmailConfirmed, draftCollapsed, setDraftCollapsed, customerContactEmail, setCustomerContactEmail,
     customerContactPhone, setCustomerContactPhone, optionOverrides, setOptionOverrides, customerDecision,
-    setCustomerDecision, linerBooked, setLinerBooked, lastQuotationId, quotationOptions, selectedOptionRateId,
+    setCustomerDecision, linerBooked, setLinerBooked, procBookingTab, setProcBookingTab, inttraField, setInttraField,
+    inttraLoading, inttraError, backendValidation, validationLoading, lastQuotationId, quotationOptions, selectedOptionRateId,
     setSelectedOptionRateId, quotationOptionsLoading, bkShippingLine, setBkShippingLine, bkContainerType,
     setBkContainerType, bkQuantity, setBkQuantity, bkContainers, setBkContainers, bkCommodity, setBkCommodity,
     bkCargoReadyDate, setBkCargoReadyDate, bkVessel, setBkVessel, bkVesselEtd, setBkVesselEtd, bkVoyage,
@@ -199,6 +200,14 @@ export function renderDetailPanel(ctx: WorkspaceRenderContext) {
               setRoFields={setRoFields}
               linerBooked={linerBooked}
               setLinerBooked={setLinerBooked}
+              procBookingTab={procBookingTab}
+              setProcBookingTab={setProcBookingTab}
+              inttraField={inttraField}
+              setInttraField={setInttraField}
+              inttraLoading={inttraLoading}
+              inttraError={inttraError}
+              backendValidation={backendValidation}
+              validationLoading={validationLoading}
               siContent={siContent}
               setSiContent={setSiContent}
               siFileName={siFileName}

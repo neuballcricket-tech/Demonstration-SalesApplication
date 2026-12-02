@@ -1,7 +1,8 @@
 // ---------------------------------------------------------------------------
 // useWorkspaceActions -- extracted from Workspace.tsx
 // Case bodies live in ./actions/ (one file per step group). The modal cases that await an API
-// call stay inline in handleModalSubmit so setActionModal(null) runs in the same tick as before.
+// call (the five quotation/KYC submits and the INTTRA path of confirm-liner-booking) stay inline
+// in handleModalSubmit so setActionModal(null) runs in the same tick as before.
 // This is a plain factory function (not a React hook) that returns callbacks.
 // ---------------------------------------------------------------------------
 
@@ -9,10 +10,12 @@ import type { Inquiry, WorkflowStage, ContainerLine, CompletedRateRequest } from
 import {
   apiCreateKycRequest, apiCreateQuotation, apiPatchQuotation, apiMarkQuotationSent,
   apiRecordQuotationResponse, apiUpdateKycStage, apiUploadQuotationDocument, BACKEND_ACTOR_ID,
+  apiSubmitInttraBooking, apiValidateInttraBooking,
   type QuotationOptionPayload,
 } from '../../../api'
 import type { WorkspaceItem } from './types'
 import { buildQuotationHtml, generateQuotationPdfBlob } from './utils'
+import { buildInttraPayload } from './inttraForm'
 import type { UseWorkspaceActionsParams } from './actions/params'
 import { errorText, saveQuotationId, lookupQuotationId } from './actions/shared'
 import {
@@ -43,6 +46,7 @@ import {
 
 export type { UseWorkspaceActionsParams } from './actions/params'
 export { lookupQuotationId } from './actions/shared'
+export { buildInttraPayload } from './inttraForm'
 
 // ---------------------------------------------------------------------------
 // Factory function
@@ -60,6 +64,7 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
     setFormVessel, setFormVoyage, setFormNote, setFormDecision, setKycSending, setLastQuotationId,
     onAdvanceWorkflow, onUpdateCustomerKyc, onLogActivity, onFlash, onStartRateCheck,
     onSetKycPendingClients, onSetKycRequests, onRefreshKycRequests,
+    procBookingTab, inttraField, setInttraLoading, setInttraError, onConfirmBooking,
   } = p
 
   const handleAction = async (item: WorkspaceItem) => {
@@ -337,6 +342,10 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
         const { inquiry, rateRequest: saveRr, container: pqContainer } = modal.sourceData as {
           inquiry: Inquiry; rateRequest?: CompletedRateRequest; container?: ContainerLine
         }
+        if (!saveRr?.options.some(opt => opt.rate && selectedRateOptionIds.has(opt.option_id))) {
+          onFlash('Select a matching rate before saving the quotation')
+          return
+        }
         // Create quotation record in backend (status = in_prep).
         // Do NOT mark as sent here - that happens in the send-to-customer step.
         if (inquiry.inq_id) {
@@ -520,9 +529,55 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
       case 'attach-release-order':
         attachReleaseOrderSubmit(p, nextStepAction)
         break
-      case 'confirm-liner-booking':
+      case 'confirm-liner-booking': {
+        // Inline (not in actions/booking.ts) because the INTTRA path awaits the backend.
+        const { booking: cbBkg } = modal.sourceData
+
+        // --- INTTRA booking submission ---
+        if (procBookingTab === 'inttra') {
+          setInttraLoading(true)
+          setInttraError(null)
+          try {
+            const payload = buildInttraPayload(inttraField)
+
+            // Pre-submit validation gate
+            const validation = await apiValidateInttraBooking(cbBkg.inq_id, payload)
+            if (validation && !validation.can_submit) {
+              const allIssues = [...validation.errors, ...validation.warnings]
+              const errorDetail = { detail: { issues: allIssues } }
+              // parseBackendErrors reads the JSON after the " - " separator
+              setInttraError(`POST validate failed: 422 - ${JSON.stringify(errorDetail)}`)
+              setInttraLoading(false)
+              return  // keep the form open so the issues show
+            }
+
+            await apiSubmitInttraBooking(cbBkg.inq_id, payload)
+            onConfirmBooking(cbBkg.id, cbBkg.vessel_name, cbBkg.voyage_number)
+            onLogActivity({
+              actor_role: activeRole,
+              actor_id: activeEmployee.id,
+              action: `INTTRA booking submitted for ${cbBkg.customer_name}. Carrier: ${inttraField('party_0_name')}.`,
+              ref_type: 'booking',
+              ref_id: cbBkg.id,
+              customer_name: cbBkg.customer_name,
+              pushed_to: 'CS',
+              notes: `INTTRA booking via ${inttraField('leg_0_scac')}. ${inttraField('placeOfReceipt')} → ${inttraField('placeOfDelivery')}`,
+            })
+            onFlash(`INTTRA booking submitted - ${cbBkg.customer_name}`, nextStepAction)
+          } catch (err: unknown) {
+            const raw = err instanceof Error ? err.message : 'INTTRA booking submission failed'
+            setInttraError(raw)
+            return  // keep the form open so the error shows
+          } finally {
+            setInttraLoading(false)
+          }
+          break
+        }
+
+        // --- Manual booking confirmation ---
         confirmLinerBookingSubmit(p, modal, nextStepAction)
         break
+      }
       case 'confirm-booking':
         confirmBookingSubmit(p, modal)
         break

@@ -41,6 +41,8 @@ export interface UseWorkspaceActionsParams {
   customerContactPhone: string
   customerDecision: 'accepted' | 'rejected'
   linerBooked: 'yes' | 'no' | ''
+  procBookingTab: 'manual' | 'inttra'
+  inttraField: (key: string) => string
   selectedOptionRateId: number | null
   bkShippingLine: string
   bkContainerType: string
@@ -156,6 +158,9 @@ export interface UseWorkspaceActionsParams {
   setQuotationSending: React.Dispatch<React.SetStateAction<boolean>>
   setCustomerDecision: React.Dispatch<React.SetStateAction<'accepted' | 'rejected'>>
   setLinerBooked: React.Dispatch<React.SetStateAction<'yes' | 'no' | ''>>
+  setInttraForm: React.Dispatch<React.SetStateAction<Record<string, string>>>
+  setInttraLoading: React.Dispatch<React.SetStateAction<boolean>>
+  setInttraError: React.Dispatch<React.SetStateAction<string | null>>
   setLastQuotationId: React.Dispatch<React.SetStateAction<number | null>>
   setQuotationOptions: React.Dispatch<React.SetStateAction<QuotationOptionRow[]>>
   setSelectedOptionRateId: React.Dispatch<React.SetStateAction<number | null>>

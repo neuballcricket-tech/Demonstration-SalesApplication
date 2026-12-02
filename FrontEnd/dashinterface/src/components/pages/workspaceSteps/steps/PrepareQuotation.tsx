@@ -2,7 +2,7 @@ import type { ReactNode } from "react"
 import { AlertTriangle, FileText, Copy, ClipboardCheck, Send } from "lucide-react"
 import type { CompletedRateRequest } from "../../../../types"
 import type { WorkspaceItem } from "../types"
-import { generateQuotationPdf } from "../utils"
+import { generateQuotationPdf, quotationContainerLabel } from "../utils"
 import { Button, Checkbox, Input, NumberInput, Textarea, Tooltip } from "../../../ui"
 import { labelClass } from "../../../ui/controlStyles"
 import { cn } from "../../../../lib/cn"
@@ -14,14 +14,15 @@ export function renderPrepareQuotationStep(stepCtx: StepContext, actionModal: Wo
   const {
     selectedRateOptionIds, setSelectedRateOptionIds, bestRateOptionId, setBestRateOptionId, optionOverrides,
     setOptionOverrides, quotationContent, setQuotationContent, quoteCopied, setQuoteCopied, formNote, setFormNote,
-    linerList, activeEmployee, handleModalSubmit,
+    linerList, activeEmployee, handleModalSubmit, finalAmountDraft, setFinalAmountDraft,
   } = stepCtx
   const { inquiry: pqInq, container: pqCont, rateRequest: pqRr } = actionModal.sourceData as {
     inquiry: import('../../../../types').Inquiry; container: import('../../../../types').ContainerLine; rateRequest?: CompletedRateRequest
   }
+  // Options without a rate cannot be priced (and Workspace drops options of other container types)
   const pqOptions = pqRr?.options.filter(o => o.rate) ?? []
   const pqDest = pqCont?.destination || pqInq.destination
-  const pqContainerLabel = pqCont ? `${pqCont.quantity}× ${pqCont.containerType}` : ''
+  const pqContainerLabel = quotationContainerLabel(pqInq, pqCont)
   const pqCommodity = pqCont?.commodityType || pqInq.commodity_type || ''
 
   const computeFinal = (optId: number, baseRate: number) => {
@@ -61,6 +62,7 @@ export function renderPrepareQuotationStep(stepCtx: StepContext, actionModal: Wo
               <div className="px-1 py-1.5"></div>
               <div className="border-r border-line-soft px-2 py-1.5">LINER / VESSEL</div>
               <div className="border-r border-line-soft px-2 py-1.5 text-center">SCHEDULE</div>
+              <div className="border-r border-line-soft px-2 py-1.5 text-center">CONTAINER TYPE</div>
               <div className="border-r border-line-soft px-2 py-1.5 text-right">RATE</div>
               <div className="border-r border-line-soft px-2 py-1.5 text-center">MARGIN</div>
               <div className="border-r border-line-soft px-2 py-1.5 text-right">FINAL</div>
@@ -135,6 +137,11 @@ export function renderPrepareQuotationStep(stepCtx: StepContext, actionModal: Wo
                   )}
                 </div>
 
+                {/* Container type */}
+                <div className="flex items-center justify-center border-r border-line-soft px-2 py-1.5 text-control text-fg">
+                  {r.container_type || '-'}
+                </div>
+
                 {/* Base rate */}
                 <div className="flex items-center justify-end border-r border-line-soft px-2 py-1.5 text-control font-semibold text-fg">
                   {baseRate.toLocaleString()} {r.currency ?? 'USD'}
@@ -155,9 +162,25 @@ export function renderPrepareQuotationStep(stepCtx: StepContext, actionModal: Wo
                   {isSelected ? <Tooltip content={markupLabel}>{markupButton}</Tooltip> : markupButton}
                 </div>
 
-                {/* Final amount */}
-                <div className={cn('flex items-center justify-end border-r border-line-soft px-2 py-1.5 text-control font-bold', isBest ? 'text-success' : 'text-fg')}>
-                  {(Math.round(finalAmt * 100) / 100).toLocaleString()}
+                {/* Final amount - typing it sets the margin that gives this amount */}
+                <div className="flex items-center border-r border-line-soft px-1 py-1">
+                  <NumberInput step="0.01" aria-label={`Final amount: ${optionName}`}
+                    className={cn('text-right font-bold', isBest ? 'text-success' : 'text-fg')}
+                    value={finalAmountDraft?.optionId === opt.option_id ? finalAmountDraft.value : Math.round(finalAmt * 100) / 100}
+                    onChange={e => {
+                      const { value, valueAsNumber } = e.currentTarget
+                      setFinalAmountDraft({ optionId: opt.option_id, value })
+                      if (!Number.isFinite(valueAsNumber)) return
+
+                      const final = Math.round(valueAsNumber * 100) / 100
+                      const isPercentage = ovr.isPercentage && baseRate !== 0
+                      const difference = final - baseRate
+                      const margin = isPercentage ? Number((difference / baseRate * 100).toPrecision(14)) : difference
+                      setOptionOverrides(prev => ({ ...prev, [opt.option_id]: { ...ovr, margin, isPercentage } }))
+                    }}
+                    onBlur={() => setFinalAmountDraft(null)}
+                    disabled={!isSelected}
+                  />
                 </div>
 
                 {/* Remark input */}
@@ -176,7 +199,7 @@ export function renderPrepareQuotationStep(stepCtx: StepContext, actionModal: Wo
 
         {pqOptions.length === 0 && (
           <div className="px-3 py-4 text-center text-control text-fg-muted">
-            No rate options available. Rate check may not have been completed.
+            No rate options match the container types in this inquiry.
           </div>
         )}
 
@@ -235,7 +258,7 @@ export function renderPrepareQuotationStep(stepCtx: StepContext, actionModal: Wo
       {/* Submit */}
       <div className="mt-5 flex justify-end gap-2.5">
         <Button variant="primary" icon={<Send size={14} aria-hidden="true" />}
-          disabled={(selectedRateOptionIds.size === 0 && pqOptions.length > 0) || hasInvalidMargin}
+          disabled={!pqOptions.some(opt => selectedRateOptionIds.has(opt.option_id)) || hasInvalidMargin}
           onClick={handleModalSubmit}>
           Save Quotation
         </Button>

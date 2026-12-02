@@ -1,12 +1,18 @@
 import type { ReactNode } from "react"
 import { Check, X, Loader2, MessageSquare } from "lucide-react"
+import type { QuotationOptionRow } from "../../../../api"
 import type { WorkspaceItem } from "../types"
-import { Button, Field, Input } from "../../../ui"
+import { Badge, Button, Field, Input } from "../../../ui"
 import { labelClass } from "../../../ui/controlStyles"
 import { cn } from "../../../../lib/cn"
 import { StepHeader, ContextCard } from "../shared/components"
 import { SELECTED_SUCCESS, SELECTED_DANGER } from "../shared/styles"
 import type { StepContext } from "./context"
+
+/** Options built from the sent quotation (customerResponseAction) also carry these fields. */
+type SentOption = QuotationOptionRow & { currency?: string | null; rate_type?: string | null; vessel_etd?: string | null }
+
+const RATE_TYPE_LABEL: Record<string, string> = { fak_rates: 'FAK', nac: 'NAC', contracted_rates: 'Contracted', tariff_rates: 'Tariff', special_rate: 'Special', vessel_by_vessel_rate: 'Spot' }
 
 export function renderCustomerResponseStep(stepCtx: StepContext, actionModal: WorkspaceItem): ReactNode {
   const {
@@ -53,8 +59,11 @@ export function renderCustomerResponseStep(stepCtx: StepContext, actionModal: Wo
             </div>
           ) : (
             <div role="group" aria-labelledby="ws-cr-option-label" className="flex flex-col gap-1.5">
-              {quotationOptions.map(opt => {
+              {(quotationOptions as SentOption[]).map(opt => {
                 const isSelected = selectedOptionRateId === opt.rate_id
+                const vesselDisplay = opt.vessel || `Option ${opt.option_id}`
+                const voyageDisplay = opt.voyage ? ` / ${opt.voyage}` : ''
+                const etdDisplay = opt.vessel_etd ? new Date(opt.vessel_etd).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : null
                 return (
                   <button
                     key={opt.option_id}
@@ -68,11 +77,13 @@ export function renderCustomerResponseStep(stepCtx: StepContext, actionModal: Wo
                   >
                     <span aria-hidden="true" className={cn('size-4 shrink-0 rounded-full bg-surface', isSelected ? 'border-4 border-primary' : 'border-2 border-line')} />
                     <span className="min-w-0 flex-1">
-                      <span className="block font-semibold text-fg">
-                        {opt.vessel ? `${opt.vessel}${opt.voyage ? ` / ${opt.voyage}` : ''}` : `Option ${opt.option_id}`}
+                      <span className="flex items-center gap-1.5 font-semibold text-fg">
+                        {vesselDisplay}{voyageDisplay}
+                        {opt.rate_type && <Badge>{RATE_TYPE_LABEL[opt.rate_type] ?? opt.rate_type}</Badge>}
                       </span>
                       <span className="mt-0.5 block text-label text-fg-label">
-                        {opt.option_currency ?? 'USD'} {opt.final_amt != null ? Number(opt.final_amt).toLocaleString(undefined, { minimumFractionDigits: 2 }) : opt.amt != null ? Number(opt.amt).toLocaleString(undefined, { minimumFractionDigits: 2 }) : '-'}
+                        {opt.currency ?? opt.option_currency ?? 'USD'} {opt.final_amt != null ? Number(opt.final_amt).toLocaleString(undefined, { minimumFractionDigits: 2 }) : opt.amt != null ? Number(opt.amt).toLocaleString(undefined, { minimumFractionDigits: 2 }) : '-'}
+                        {etdDisplay && <span className="ml-2">ETD {etdDisplay}</span>}
                         {opt.rate_id != null && <span className="ml-2 text-fg-muted">Rate #{opt.rate_id}</span>}
                       </span>
                     </span>

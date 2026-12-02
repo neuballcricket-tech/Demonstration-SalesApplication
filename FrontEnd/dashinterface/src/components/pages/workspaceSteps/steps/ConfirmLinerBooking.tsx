@@ -5,14 +5,36 @@ import { Button, Field, Textarea } from "../../../ui"
 import { labelClass } from "../../../ui/controlStyles"
 import { cn } from "../../../../lib/cn"
 import { StepHeader, SummaryRow } from "../shared/components"
-import { SELECTED_SUCCESS, SELECTED_DANGER } from "../shared/styles"
+import { SELECTED_SUCCESS, SELECTED_DANGER, SELECTED_TOGGLE } from "../shared/styles"
 import type { StepContext } from "./context"
+import { renderInttraBookingForm } from "./InttraBookingForm"
+
+const BOOKING_METHODS = [['manual', 'Manual Booking'], ['inttra', 'INTTRA Booking']] as const
 
 export function renderConfirmLinerBookingStep(stepCtx: StepContext, actionModal: WorkspaceItem): ReactNode {
-  const { linerBooked, setLinerBooked, formNote, setFormNote, handleModalSubmit } = stepCtx
+  const { procBookingTab, setProcBookingTab } = stepCtx
   const { booking: cbBkg } = actionModal.sourceData
   return (
     <div className="flex flex-col gap-4">
+      {/* Manual confirmation or an INTTRA booking request */}
+      <div role="group" aria-label="Booking method" className="flex gap-2">
+        {BOOKING_METHODS.map(([key, label]) => (
+          <Button key={key} aria-pressed={procBookingTab === key} className={cn(procBookingTab === key && SELECTED_TOGGLE)}
+            onClick={() => setProcBookingTab(key)}>
+            {label}
+          </Button>
+        ))}
+      </div>
+      {procBookingTab === 'inttra' ? renderInttraBookingForm(stepCtx, cbBkg) : renderManualConfirmation(stepCtx, actionModal)}
+    </div>
+  )
+}
+
+function renderManualConfirmation(stepCtx: StepContext, actionModal: WorkspaceItem): ReactNode {
+  const { linerBooked, setLinerBooked, formNote, setFormNote, handleModalSubmit } = stepCtx
+  const { booking: cbBkg } = actionModal.sourceData
+  return (
+    <>
       <div>
         <StepHeader className="mb-px rounded-b-none" title="LINER BOOKING CONFIRMATION" subtitle={`RA# ${cbBkg.voyage_number || '-'}`} />
         {/* Booking summary - read-only */}
@@ -59,6 +81,6 @@ export function renderConfirmLinerBookingStep(stepCtx: StepContext, actionModal:
           {linerBooked === 'no' ? 'Revert to Pending Liner' : 'Confirm Liner Booking'}
         </Button>
       </div>
-    </div>
+    </>
   )
 }

@@ -3,7 +3,7 @@ import React from "react"
 import { ChevronRight } from "lucide-react"
 import type { Booking, LinerRecord, ReleaseOrderFields } from "../../../types"
 import type { QuotationOptionRow, UnsentQuotation } from "../../../api"
-import type { CompletedRateRequest } from "../../../types"
+import type { CompletedRateRequest, BackendValidationResult } from "../../../types"
 import type { WorkspaceItem, BlContainerRow, MblContainerRow, QuotationOptionOverride } from "./types"
 import { buildRateSection } from "./utils"
 import { Button } from "../../ui"
@@ -89,6 +89,12 @@ export interface InlineStepFormsProps {
   mkReleaseOrderDraft: (bkg: Booking, method: "email" | "whatsapp") => string
   roFields: ReleaseOrderFields; setRoFields: (v: ReleaseOrderFields | ((prev: ReleaseOrderFields) => ReleaseOrderFields)) => void
   linerBooked: "yes" | "no" | ""; setLinerBooked: (v: "yes" | "no" | "") => void
+  procBookingTab: "manual" | "inttra"; setProcBookingTab: (v: "manual" | "inttra") => void
+  inttraField: (key: string) => string; setInttraField: (key: string, value: string) => void
+  inttraLoading: boolean
+  inttraError: string | null
+  backendValidation: BackendValidationResult | null
+  validationLoading: boolean
   siContent: string; setSiContent: (v: string) => void
   siFileName: string; setSiFileName: (v: string) => void
   siMode: "paste" | "upload"; setSiMode: (v: "paste" | "upload") => void
@@ -174,6 +180,8 @@ export default function InlineStepForms(props: InlineStepFormsProps) {
   // PDF download state for send-to-customer step
   const [pdfDownloading, setPdfDownloading] = React.useState(false)
   const [pdfDownloaded, setPdfDownloaded] = React.useState(false)
+  // Prepare Quotation: the Final amount being typed (shown as typed until the field loses focus)
+  const [finalAmountDraft, setFinalAmountDraft] = React.useState<{ optionId: number; value: string } | null>(null)
 
   // Auto-initialise state when send-to-customer is auto-selected (no card click yet)
   React.useEffect(() => {
@@ -209,7 +217,7 @@ export default function InlineStepForms(props: InlineStepFormsProps) {
     setQuoteCopied(false)
   }, [selectedRateOptionIds, bestRateOptionId, optionOverrides]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const stepCtx: StepContext = { ...props, pdfDownloading, setPdfDownloading, pdfDownloaded, setPdfDownloaded }
+  const stepCtx: StepContext = { ...props, pdfDownloading, setPdfDownloading, pdfDownloaded, setPdfDownloaded, finalAmountDraft, setFinalAmountDraft }
 
   return (
     <>

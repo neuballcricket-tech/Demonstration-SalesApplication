@@ -3,7 +3,7 @@
 import type { Inquiry, ContainerLine, CompletedRateRequest } from '../../../../types'
 import type { QuotationOptionRow } from '../../../../api'
 import type { WorkspaceItem, QuotationOptionOverride } from '../types'
-import { buildRateSection } from '../utils'
+import { buildRateSection, quotationContainerLabel } from '../utils'
 import type { UseWorkspaceActionsParams } from './params'
 
 export function sendToCustomerAction(p: UseWorkspaceActionsParams, item: WorkspaceItem) {
@@ -52,7 +52,7 @@ export function sendToCustomerAction(p: UseWorkspaceActionsParams, item: Workspa
     const allOptIds = stcRr.options.filter(o => o.rate).map(o => o.option_id)
     const rateSection = buildRateSection(stcRr, allOptIds, allOptIds[0] ?? null, linerList, item.previousContext)
     const dest = qCont?.destination || qInq.destination
-    const containerLabel = qCont ? `${qCont.quantity}× ${qCont.containerType}` : ''
+    const containerLabel = quotationContainerLabel(qInq, qCont)
     const commodityLabel = qCont?.commodityType ? ` · ${qCont.commodityType}` : qInq.commodity_type ? ` · ${qInq.commodity_type}` : ''
     const today = new Date().toISOString().slice(0, 10)
     setQuotationContent(
@@ -106,7 +106,16 @@ export function customerResponseAction(p: UseWorkspaceActionsParams, item: Works
   setSelectedOptionRateId(null)
   setQuotationOptionsLoading(false)
   // Use pre-loaded options from sentQuotations (passed via sourceData)
-  const sentOpts = item.sourceData?.sentOptions as Array<{ option_id: number | null; rate_id: number | null; vessel: string | null; voyage: string | null; amt: number | null; remark: string | null; margin: number | null; is_percentage: boolean | null; final_amt: number | null; option_currency: string | null }> | undefined
+  const sentOpts = item.sourceData?.sentOptions as Array<{
+    option_id: number | null; rate_id: number | null
+    vessel: string | null; voyage: string | null
+    amt: number | null; remark: string | null
+    margin: number | null; is_percentage: boolean | null
+    final_amt: number | null; option_currency: string | null
+    rate_type: string | null; schedule_id: number | null
+    vessel_name: string | null; voyage_number: string | null
+    vessel_etd: string | null; lin_id: number | null
+  }> | undefined
   if (sentOpts && sentOpts.length > 0) {
     // Map sentQuotation rows into the shape expected by quotationOptions
     const opts = sentOpts
@@ -114,16 +123,20 @@ export function customerResponseAction(p: UseWorkspaceActionsParams, item: Works
       .map(o => ({
         option_id: o.option_id!,
         rate_id: o.rate_id,
-        vessel: o.vessel,
-        voyage: o.voyage,
+        vessel: o.vessel ?? o.vessel_name,
+        voyage: o.voyage ?? o.voyage_number,
         amt: o.amt,
         remark: o.remark,
         margin: o.margin,
         is_percentage: o.is_percentage,
         final_amt: o.final_amt,
         currency: o.option_currency,
+        rate_type: o.rate_type,
+        schedule_id: o.schedule_id,
+        vessel_etd: o.vessel_etd,
+        lin_id: o.lin_id,
       }))
-    // Only the option_* fields are read downstream; quote-level fields are not available here
+    // Only the option fields are read downstream (Customer Response reads currency, rate_type and vessel_etd too); quote-level fields are not available here
     setQuotationOptions(opts as unknown as QuotationOptionRow[])
     if (opts.length === 1) setSelectedOptionRateId(opts[0].rate_id)
   }

@@ -1001,3 +1001,187 @@ describe('InlineStepForms booking-request', () => {
     expect(screen.getByText('A customer cannot have both Contract No and RA No. Please clear one.')).toBeInTheDocument()
   })
 })
+
+// ── Ported from master: INTTRA booking tab, Prepare Quotation and Customer Response changes ──
+
+describe('InlineStepForms confirm-liner-booking booking method', () => {
+  const cbBooking = booking({ status: 'RA Assigned', inq_id: 42 })
+  const form = (values: Record<string, string>) => (k: string) => values[k] ?? ''
+  const complete: Record<string, string> = {
+    contactName: 'Tester', contactType: 'InformationContact', contactPhone: '+94', moveType: 'PortToPort', serviceType: 'FCL',
+    placeOfReceipt: 'LKCMB', receiptIdentifierType: 'UNLOC', placeOfDelivery: 'NLRTM', deliveryIdentifierType: 'UNLOC',
+    partyCount: '3', party_0_role: 'Carrier', party_0_name: 'Maersk', party_1_role: 'Booker', party_1_name: 'CL',
+    party_2_role: 'Shipper', party_2_name: 'Shipper Co', party_2_inttraId: '123', party_2_chargeCount: '3',
+    party_2_charge_0_type: 'OceanFreight', party_2_charge_0_term: 'Prepaid',
+    party_2_charge_1_type: 'OriginTerminalHandling', party_2_charge_1_term: 'Prepaid',
+    party_2_charge_2_type: 'DestinationTerminalHandling', party_2_charge_2_term: 'Collect',
+    refCount: '1', ref_0_type: 'ContractNumber', ref_0_value: 'C-1',
+    pkgCount: '1', pkg_0_goodsDesc: 'Tea', pkg_0_hsCode: '0902', pkg_0_weight: '100',
+    eqCount: '1', eq_0_count: '1', eq_0_sizeCode: '22G1', eq_0_haulage: 'MerchantMerchant',
+    legCount: '1', leg_0_stage: 'MainCarriage', leg_0_scac: 'MAEU',
+  }
+  const inttraProps = (over: Partial<InlineStepFormsProps> = {}): Partial<InlineStepFormsProps> => ({
+    procBookingTab: 'inttra', setProcBookingTab: () => {},
+    inttraField: form(complete), setInttraField: () => {},
+    inttraLoading: false, inttraError: null, backendValidation: null, validationLoading: false,
+    ...over,
+  })
+
+  it('the method toggle is a pressed group; manual shows the confirmation, clicking INTTRA switches tabs', async () => {
+    const user = userEvent.setup()
+    const setProcBookingTab = vi.fn()
+    renderStep('confirm-liner-booking', cbBooking, { procBookingTab: 'manual', setProcBookingTab, linerBooked: '', setLinerBooked: () => {} })
+    const group = screen.getByRole('group', { name: 'Booking method' })
+    expect(within(group).getByRole('button', { name: 'Manual Booking' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(group).getByRole('button', { name: 'Manual Booking' })).toHaveClass('bg-primary', 'text-white')
+    expect(screen.getByRole('button', { name: 'Confirm Liner Booking' })).toBeInTheDocument()
+    await user.click(within(group).getByRole('button', { name: 'INTTRA Booking' }))
+    expect(setProcBookingTab).toHaveBeenCalledWith('inttra')
+  })
+
+  it('a complete form enables Submit, which runs the shared submit', async () => {
+    const user = userEvent.setup()
+    const handleModalSubmit = vi.fn()
+    renderStep('confirm-liner-booking', cbBooking, { ...inttraProps(), handleModalSubmit })
+    expect(screen.queryByText(/Missing required fields/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Confirm Liner Booking' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Submit INTTRA Booking' }))
+    expect(handleModalSubmit).toHaveBeenCalled()
+  })
+
+  it('missing fields and local rule errors are listed and disable Submit', () => {
+    renderStep('confirm-liner-booking', cbBooking, inttraProps({ inttraField: form({ ...complete, leg_0_scac: '', eq_0_haulage: 'CarrierCarrier' }) }))
+    expect(screen.getByText(/Missing required fields:/).parentElement).toHaveTextContent('Transport Leg (carrier SCAC)')
+    expect(screen.getByText('Validation Errors').parentElement).toHaveTextContent('PortToPort expects MerchantMerchant; received CarrierCarrier')
+    expect(screen.getByRole('button', { name: 'Submit INTTRA Booking' })).toBeDisabled()
+  })
+
+  it('a backend result that cannot be submitted disables Submit; its issues show with their source', () => {
+    renderStep('confirm-liner-booking', cbBooking, inttraProps({
+      backendValidation: { can_submit: false, errors: [{ severity: 'error', code: 'B', field: 'references', message: 'Contract unknown', source: 'INTTRA_GUIDE' }], warnings: [] },
+      validationLoading: true,
+    }))
+    expect(screen.getByText('Validation Errors').parentElement).toHaveTextContent('refCountContract unknown[Backend]')
+    expect(screen.getByRole('status')).toHaveTextContent('Validating with backend...')
+    expect(screen.getByRole('button', { name: 'Submit INTTRA Booking' })).toBeDisabled()
+  })
+
+  it('while submitting the button stays enabled and busy', () => {
+    renderStep('confirm-liner-booking', cbBooking, inttraProps({ inttraLoading: true }))
+    const submit = screen.getByRole('button', { name: 'Submitting...' })
+    expect(submit).toBeEnabled()
+    expect(submit).toHaveAttribute('aria-busy', 'true')
+  })
+
+  it('the submit error banner lists parsed issues, or shows plain text', () => {
+    const issues = { detail: { issues: [
+      { severity: 'error', code: 'X', field: 'equipments[0].haulage.arrangement', message: 'Haulage wrong', source: 'INTTRA_GUIDE' },
+      { severity: 'warning', code: 'Y', field: '', message: 'Check charges', source: 'INTTRA_GUIDE' },
+    ] } }
+    const { unmount } = renderStep('confirm-liner-booking', cbBooking, inttraProps({ inttraError: `POST validate failed: 422 - ${JSON.stringify(issues)}` }))
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent('Booking validation failed (1 error)')
+    expect(alert).toHaveTextContent('eq_0_haulageHaulage wrong')
+    expect(screen.getByText('1 warning').parentElement).toHaveTextContent('Check charges')
+    unmount()
+    renderStep('confirm-liner-booking', cbBooking, inttraProps({ inttraError: 'Server error (500)' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Server error (500)')
+  })
+
+  it('changing the move type sets every equipment haulage; Add Leg appends a leg', async () => {
+    const user = userEvent.setup()
+    const setInttraField = vi.fn()
+    renderStep('confirm-liner-booking', cbBooking, inttraProps({ setInttraField }))
+    await user.click(screen.getByRole('button', { name: /Move Type/ }))
+    await user.click(screen.getByRole('option', { name: 'Door to Door' }))
+    expect(setInttraField).toHaveBeenCalledWith('moveType', 'DoorToDoor')
+    expect(setInttraField).toHaveBeenCalledWith('eq_0_haulage', 'CarrierCarrier')
+    setInttraField.mockClear()
+    await user.click(screen.getByRole('button', { name: 'Add Leg' }))
+    expect(setInttraField).toHaveBeenCalledWith('legCount', '2')
+    expect(setInttraField).toHaveBeenCalledWith('leg_1_stage', 'MainCarriage')
+  })
+
+  it('every control in a party card is labelled; Remove removes that party', async () => {
+    const user = userEvent.setup()
+    const setInttraField = vi.fn()
+    renderStep('confirm-liner-booking', cbBooking, inttraProps({ setInttraField }))
+    const shipper = screen.getByRole('region', { name: 'Party 3' })
+    expect(within(shipper).getByRole('textbox', { name: /INTTRA Company ID/ })).toHaveValue('123')
+    expect(within(shipper).getByRole('button', { name: /Charge 3 payment term/ })).toHaveTextContent('Collect')
+    await user.click(within(shipper).getByRole('button', { name: 'Remove party 3' }))
+    expect(setInttraField).toHaveBeenCalledWith('partyCount', '2')
+  })
+})
+
+describe('InlineStepForms prepare-quotation (ported changes)', () => {
+  const inquiry = { id: 'INQ-1', inq_id: 7, customer_name: 'TEST-AUDIT-FIX (delete me)', origin: 'LKCMB', destination: 'DEHAM',
+    containers: [{ quantity: 2, containerType: '20GP' }, { quantity: 1, containerType: '40HC' }] }
+  const rateRequest = { options: [
+    { option_id: 1, rate_type: 'fak_rates', rate: { rate: 100, currency: 'USD', container_type: '20GP' } },
+    { option_id: 2, rate_type: 'fak_rates', rate: { rate: 200, currency: 'USD', container_type: '40HC' } },
+  ] }
+  const renderPq = (props: Partial<InlineStepFormsProps>) => {
+    const pqItem: WorkspaceItem = { ...item, actionKind: 'prepare-quotation', sourceData: { inquiry, container: inquiry.containers[0], rateRequest } }
+    return render(
+      <InlineStepForms
+        {...({
+          selectedItem: pqItem, actionModal: pqItem, handleAction: () => {}, handleModalSubmit: () => {},
+          selectedRateOptionIds: new Set([1, 2]), setSelectedRateOptionIds: () => {}, bestRateOptionId: 1, setBestRateOptionId: () => {},
+          optionOverrides: { 1: { margin: 10, isPercentage: true, remark: '' }, 2: { margin: 5, isPercentage: false, remark: '' } },
+          setOptionOverrides: () => {}, quotationContent: '', setQuotationContent: () => {}, quoteCopied: false, setQuoteCopied: () => {},
+          formNote: '', setFormNote: () => {}, linerList: [], activeEmployee: { id: 1, name: 'Tester' },
+          ...props,
+        } as unknown as InlineStepFormsProps)}
+      />,
+    )
+  }
+
+  it('the cargo row lists every container line and each option shows its container type', () => {
+    renderPq({})
+    expect(screen.getByText('2× 20GP, 1× 40HC')).toBeInTheDocument()
+    expect(screen.getByText('CONTAINER TYPE')).toBeInTheDocument()
+    expect(screen.getByText('40HC')).toBeInTheDocument()
+  })
+
+  it('typing a final amount sets the margin that gives it (percentage or flat)', () => {
+    const setOptionOverrides = vi.fn()
+    renderPq({ setOptionOverrides })
+    const pct = screen.getAllByRole('spinbutton', { name: /^Final amount/ })[0]
+    expect(pct).toHaveValue(110)
+    fireEvent.change(pct, { target: { value: '150' } })
+    expect(pct).toHaveValue(150)
+    expect(setOptionOverrides.mock.calls.at(-1)![0]({})).toEqual({ 1: { margin: 50, isPercentage: true, remark: '' } })
+    const flat = screen.getAllByRole('spinbutton', { name: /^Final amount/ })[1]
+    fireEvent.change(flat, { target: { value: '230' } })
+    expect(setOptionOverrides.mock.calls.at(-1)![0]({})).toEqual({ 2: { margin: 30, isPercentage: false, remark: '' } })
+  })
+
+  it('Save Quotation needs a selected option that is listed', () => {
+    const { unmount } = renderPq({ selectedRateOptionIds: new Set([99]) })
+    expect(screen.getByRole('button', { name: 'Save Quotation' })).toBeDisabled()
+    unmount()
+    renderPq({ selectedRateOptionIds: new Set([2]) })
+    expect(screen.getByRole('button', { name: 'Save Quotation' })).toBeEnabled()
+  })
+})
+
+describe('InlineStepForms customer-response option details (ported)', () => {
+  it('shows the rate type, the sent currency and the ETD of each option', () => {
+    render(
+      <InlineStepForms
+        {...({
+          selectedItem: item, actionModal: item, customerDecision: 'accepted', setCustomerDecision: () => {},
+          quotationOptions: [{ option_id: 1, rate_id: 5, vessel: 'MSC ANNA', voyage: '12E', final_amt: 1500, amt: 1400,
+            currency: 'EUR', option_currency: null, rate_type: 'fak_rates', vessel_etd: '2026-12-10' }],
+          quotationOptionsLoading: false, selectedOptionRateId: null, setSelectedOptionRateId: () => {},
+          formNote: '', setFormNote: () => {}, handleModalSubmit: () => {}, handleAction: () => {},
+        } as unknown as InlineStepFormsProps)}
+      />,
+    )
+    const option = screen.getByRole('button', { name: /MSC ANNA \/ 12E/ })
+    expect(within(option).getByText('FAK')).toHaveClass('ui-badge')
+    expect(option).toHaveTextContent('EUR 1,500.00')
+    expect(option).toHaveTextContent('ETD 10 Dec')
+  })
+})

@@ -5,7 +5,7 @@ import {
   type CompletedRateRequest,
 } from '../../../../types'
 import type { WorkspaceItem, QuotationOptionOverride } from '../types'
-import { buildRateSection } from '../utils'
+import { buildRateSection, quotationContainerLabel } from '../utils'
 import type { UseWorkspaceActionsParams } from './params'
 
 export function advanceWorkflowAction(p: UseWorkspaceActionsParams, item: WorkspaceItem) {
@@ -92,7 +92,7 @@ export function prepareQuotationAction(p: UseWorkspaceActionsParams, item: Works
 
   // Container / route details
   const dest = qCont?.destination || qInq.destination
-  const containerLabel = qCont ? `${qCont.quantity}× ${qCont.containerType}` : ''
+  const containerLabel = quotationContainerLabel(qInq, qCont)
   const commodityLabel = qCont?.commodityType ? ` · ${qCont.commodityType}` : qInq.commodity_type ? ` · ${qInq.commodity_type}` : ''
   const today = new Date().toISOString().slice(0, 10)
 

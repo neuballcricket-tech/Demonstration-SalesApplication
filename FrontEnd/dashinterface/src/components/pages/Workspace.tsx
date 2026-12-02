@@ -5,12 +5,12 @@ import {
   type ActivityEntry, type WorkflowStage,
   type QuoteStatus, type KycStatus,
   type ContainerLine, type LinerRecord, type ClientRecord,
-  type ReleaseOrderFields,
+  type ReleaseOrderFields, type BackendValidationResult,
 } from '../../types'
 import { useRole } from '../../RoleContext'
-import { apiGetLiners, apiFetchCompletedRateRequests, apiGetUnsentQuotations, apiGetSentQuotations, apiGetAcceptedQuotations, type KycPendingClient, type KycRequestRecord, type QuotationOptionRow, type UnsentQuotation, type SentQuotationRow, type AcceptedQuotationRow } from '../../api'
+import { apiValidateInttraBooking, apiGetLiners, apiFetchCompletedRateRequests, apiGetUnsentQuotations, apiGetSentQuotations, apiGetAcceptedQuotations, type KycPendingClient, type KycRequestRecord, type QuotationOptionRow, type UnsentQuotation, type SentQuotationRow, type AcceptedQuotationRow } from '../../api'
 import type { CompletedRateRequest } from '../../types'
-import { useWorkspaceActions } from './workspaceSteps/useWorkspaceActions'
+import { useWorkspaceActions, buildInttraPayload } from './workspaceSteps/useWorkspaceActions'
 import { generateReleaseOrderDraft } from './workspaceSteps/utils'
 import type { WorkspaceItem } from './workspace/types'
 import { CS_STEPS, ROLE_STEP_MAP } from './workspace/steps'
@@ -158,6 +158,15 @@ export default function Workspace({
   const [customerDecision, setCustomerDecision] = useState<'accepted' | 'rejected'>('accepted')
   // Liner booking confirmation state (Procurement Booking step)
   const [linerBooked, setLinerBooked] = useState<'yes' | 'no' | ''>('')
+  // INTTRA booking request (Procurement Booking step, "INTTRA Booking" tab)
+  const [procBookingTab, setProcBookingTab] = useState<'manual' | 'inttra'>('manual')
+  const [inttraForm, setInttraForm] = useState<Record<string, string>>({})
+  const inttraField = (key: string) => inttraForm[key] ?? ''
+  const setInttraField = (key: string, value: string) => setInttraForm(prev => ({ ...prev, [key]: value }))
+  const [inttraLoading, setInttraLoading] = useState(false)
+  const [inttraError, setInttraError] = useState<string | null>(null)
+  const [backendValidation, setBackendValidation] = useState<BackendValidationResult | null>(null)
+  const [validationLoading, setValidationLoading] = useState(false)
   // Backend quotation ID - set in prepare-quotation, used in customer-response
   const [lastQuotationId, setLastQuotationId] = useState<number | null>(null)
   // Quotation options loaded from backend for the customer-response modal
@@ -438,6 +447,37 @@ export default function Workspace({
   // read the previous item's data (and crash when that item has a different shape).
   const inlineActionModal =
     actionModal && selectedItem && getItemKey(actionModal) === getItemKey(selectedItem) ? actionModal : null
+
+  // Debounced backend validation for INTTRA form
+  const validationSeqRef = useRef(0)
+  useEffect(() => {
+    if (procBookingTab !== 'inttra') return
+    const booking = (selectedItem?.sourceData as { booking?: Booking } | undefined)?.booking
+    const inqId = booking?.inq_id
+    if (!inqId) return
+
+    validationSeqRef.current += 1
+    const seq = validationSeqRef.current
+    const ctrl = new AbortController()
+
+    const timer = setTimeout(() => {
+      setValidationLoading(true)
+      const payload = buildInttraPayload(inttraField)
+      apiValidateInttraBooking(inqId, payload, ctrl.signal)
+        .then(result => {
+          if (seq === validationSeqRef.current) {
+            setBackendValidation(result)
+            setValidationLoading(false)
+          }
+        })
+        .catch(() => {
+          if (seq === validationSeqRef.current) setValidationLoading(false)
+        })
+    }, 1500)
+
+    return () => { clearTimeout(timer); ctrl.abort() }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inttraForm, procBookingTab, selectedItem])
   // ---------------------------------------------------------------------------
 
   const { handleAction, handleModalSubmit: runModalSubmit } = useWorkspaceActions({
@@ -448,7 +488,7 @@ export default function Workspace({
     lastQuotationId, quotationContent, selectedRateOptionIds, bestRateOptionId,
     optionOverrides,
     sendMethod, customerContactEmail, customerContactPhone,
-    customerDecision, linerBooked, selectedOptionRateId,
+    customerDecision, linerBooked, procBookingTab, inttraField, selectedOptionRateId,
     bkShippingLine, bkContainerType, bkQuantity, bkContainers,
     bkCommodity, bkCargoReadyDate, bkVessel, bkVesselEtd, bkVoyage, bkPod,
     bkContractNo, bkAgreedRate, bkRateRemark, bkDeliveryTerm,
@@ -477,7 +517,7 @@ export default function Workspace({
     setOptionOverrides,
     setSendMethod, setWaConfirmed, setEmailConfirmed, setDraftCollapsed,
     setCustomerContactEmail, setCustomerContactPhone, setQuotationSending,
-    setCustomerDecision, setLinerBooked,
+    setCustomerDecision, setLinerBooked, setInttraForm, setInttraLoading, setInttraError,
     setLastQuotationId, setQuotationOptions, setSelectedOptionRateId, setQuotationOptionsLoading,
     setBkShippingLine, setBkContainerType, setBkQuantity, setBkContainers,
     setBkCommodity, setBkCargoReadyDate, setBkVessel, setBkVesselEtd, setBkVoyage, setBkPod,
@@ -553,7 +593,9 @@ export default function Workspace({
     paCopied, setPaCopied, sendMethod, setSendMethod, waConfirmed, setWaConfirmed, emailConfirmed,
     setEmailConfirmed, draftCollapsed, setDraftCollapsed, customerContactEmail, setCustomerContactEmail,
     customerContactPhone, setCustomerContactPhone, quotationSending, optionOverrides, setOptionOverrides,
-    customerDecision, setCustomerDecision, linerBooked, setLinerBooked, lastQuotationId, quotationOptions,
+    customerDecision, setCustomerDecision, linerBooked, setLinerBooked, procBookingTab, setProcBookingTab,
+    inttraField, setInttraField, inttraLoading, inttraError, backendValidation, validationLoading,
+    lastQuotationId, quotationOptions,
     selectedOptionRateId, setSelectedOptionRateId, quotationOptionsLoading, bkShippingLine, setBkShippingLine,
     bkContainerType, setBkContainerType, bkQuantity, setBkQuantity, bkContainers, setBkContainers, bkCommodity,
     setBkCommodity, bkCargoReadyDate, setBkCargoReadyDate, bkVessel, setBkVessel, bkVesselEtd, setBkVesselEtd,
