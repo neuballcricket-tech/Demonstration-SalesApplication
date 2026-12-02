@@ -6,7 +6,7 @@ import { ROLE_ACTIONS, ROLE_PAGE_ACCESS, ROLE_QUICK_COMMANDS, type PageId, type 
 import Sidebar from './Sidebar'
 
 /** Keeps the page and the collapsed flag like App does. */
-function Shell({ role, startCollapsed, onNav }: { role: UserRole; startCollapsed: boolean; onNav: (page: PageId) => void }) {
+function Shell({ role, startCollapsed, onNav, onSignOut }: { role: UserRole; startCollapsed: boolean; onNav: (page: PageId) => void; onSignOut: () => void }) {
   const [page, setPage] = useState<PageId>('workspace')
   const [collapsed, setCollapsed] = useState(startCollapsed)
   return (
@@ -16,14 +16,16 @@ function Shell({ role, startCollapsed, onNav }: { role: UserRole; startCollapsed
       activeRole={role}
       collapsed={collapsed}
       onToggleCollapse={() => setCollapsed(c => !c)}
+      onSignOut={onSignOut}
     />
   )
 }
 
 function renderSidebar(role: UserRole = 'Admin', startCollapsed = false) {
   const onNav = vi.fn()
-  render(<Shell role={role} startCollapsed={startCollapsed} onNav={onNav} />)
-  return { user: userEvent.setup(), onNav }
+  const onSignOut = vi.fn()
+  render(<Shell role={role} startCollapsed={startCollapsed} onNav={onNav} onSignOut={onSignOut} />)
+  return { user: userEvent.setup(), onNav, onSignOut }
 }
 
 const nav = () => screen.getByRole('navigation', { name: 'Main menu' })
@@ -185,5 +187,19 @@ describe('Help & Guide', () => {
       const tags = [...ROLE_PAGE_ACCESS[role], ...ROLE_QUICK_COMMANDS[role].map(c => `/${c.replace(/-/g, ' ')}`), ...ROLE_ACTIONS[role]]
       expect([...card!.querySelectorAll('.flex-wrap > span')].map(t => t.textContent)).toEqual(tags)
     }
+  })
+})
+
+describe('Sign Out', () => {
+  it('signs out from the expanded sidebar', async () => {
+    const { user, onSignOut } = renderSidebar('Admin')
+    await user.click(item('Sign Out'))
+    expect(onSignOut).toHaveBeenCalledTimes(1)
+  })
+
+  it('signs out from the collapsed sidebar', async () => {
+    const { user, onSignOut } = renderSidebar('Admin', true)
+    await user.click(item('Sign Out'))
+    expect(onSignOut).toHaveBeenCalledTimes(1)
   })
 })

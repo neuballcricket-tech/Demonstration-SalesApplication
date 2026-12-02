@@ -1429,7 +1429,7 @@ export default function App() {
         />
 
         <div className="flex flex-1 overflow-hidden print:block">
-          <Sidebar current={currentPage} onNav={navigateTo} activeRole={activeRole} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(c => !c)} />
+          <Sidebar current={currentPage} onNav={navigateTo} activeRole={activeRole} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(c => !c)} onSignOut={handleLogout} />
           <main className={`min-w-0 flex-1 bg-canvas print:overflow-visible print:p-0 ${currentPage === 'workspace' ? 'overflow-hidden' : 'overflow-y-auto px-8.5 py-7'}`}>
             {/* Keyed so that leaving a page unmounts it at once, also while the next one is loading */}
             <Suspense key={currentPage} fallback={<LoadingState />}>{renderPage()}</Suspense>

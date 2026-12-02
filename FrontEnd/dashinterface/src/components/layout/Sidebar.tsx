@@ -21,6 +21,7 @@ interface SidebarProps {
   activeRole: UserRole
   collapsed: boolean
   onToggleCollapse: () => void
+  onSignOut: () => void
 }
 
 const NAV_ITEMS: { id: PageId; label: string; icon: typeof MessageSquare }[] = [
@@ -47,7 +48,7 @@ const ROLE_NAV_VISIBLE: Partial<Record<UserRole, PageId[]>> = {
   Finance: ['workspace', 'schedules', 'tracking'],
 }
 
-export default function Sidebar({ current, onNav, activeRole, collapsed, onToggleCollapse }: SidebarProps) {
+export default function Sidebar({ current, onNav, activeRole, collapsed, onToggleCollapse, onSignOut }: SidebarProps) {
   const [helpOpen, setHelpOpen] = useState(false)
   const accessiblePages = ROLE_PAGE_ACCESS[activeRole]
   const visibleNavItems = ROLE_NAV_VISIBLE[activeRole]
@@ -91,7 +92,7 @@ export default function Sidebar({ current, onNav, activeRole, collapsed, onToggl
 
         <div className="mt-4 border-0 border-t border-line-soft pt-3">
           {!collapsed && <NavButton icon={HelpCircle} label="Help & Guide" collapsed={false} onClick={() => setHelpOpen(true)} />}
-          <NavButton icon={LogOut} label="Sign Out" collapsed={collapsed} />
+          <NavButton icon={LogOut} label="Sign Out" collapsed={collapsed} onClick={onSignOut} />
         </div>
       </nav>
 
