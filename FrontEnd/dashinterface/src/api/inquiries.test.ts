@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { apiAdvanceWorkflow } from './inquiries'
+import { BE_STAGE_TO_FE, apiAdvanceWorkflow } from './inquiries'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -36,5 +36,18 @@ describe('apiAdvanceWorkflow', () => {
 
     await expect(apiAdvanceWorkflow('INQ-1', 'completed', 12)).rejects.toMatchObject({ status: 422, message: 'Stage 404 is not allowed' })
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('KYC workflow stages (DAT-06)', () => {
+  it('shows an inquiry whose workflow is still kyc_pending at Rate Check', () => {
+    expect(BE_STAGE_TO_FE.kyc_pending).toBe('rate-check')
+  })
+
+  it('never sends kyc_approved, which is not a backend stage', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await apiAdvanceWorkflow('INQ-1', 'kyc-verification', 12)).toEqual({ success: false })
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

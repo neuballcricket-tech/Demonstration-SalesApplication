@@ -397,7 +397,6 @@ export function apiPatchContainer(inq_id: number, cont_id: number, data: {
 // 'rate_check_in_progress' (existing client). These two stages are frontend-only UI states.
 type BackendWorkflowStage =
   | 'kyc_pending'
-  | 'kyc_approved'
   | 'kyc_rejected'
   | 'rate_check_in_progress'
   | 'escalated_to_procurement'
@@ -413,7 +412,7 @@ type BackendWorkflowStage =
 // return { success: false } for them, which is the desired behaviour.
 const STAGE_MAP: Partial<Record<string, BackendWorkflowStage>> = {
   'kyc-pending':         'kyc_pending',
-  'kyc-verification':    'kyc_approved',
+  // No 'kyc-verification': its old value kyc_approved is not a backend stage, and setting it would hide the inquiry
   'rate-check':          'rate_check_in_progress',
   'procurement-request': 'escalated_to_procurement',
   'quotation-prep':      'quotation_prep',
@@ -426,6 +425,9 @@ const STAGE_MAP: Partial<Record<string, BackendWorkflowStage>> = {
 // Reverse map - used when reading stage back from the DB (InquiryRow.workflow_stage).
 // Only contains stages present in the backend WorkflowStage enum.
 export const BE_STAGE_TO_FE: Record<string, string> = {
+  // KYC is tracked on the KYC request, not as a workflow step: an inquiry still waiting on KYC
+  // (old rows, or POST /inquiries/workflow's default) is at Rate Check, with its KYC-pending flag
+  kyc_pending:              'rate-check',
   rate_check_in_progress:   'rate-check',
   escalated_to_procurement: 'procurement-request',
   quotation_prep:           'quotation-prep',

@@ -1,13 +1,27 @@
 import type { Employee, EmployeeRecord } from '../types'
-import { get, post, setSessionBearerToken } from './client'
+import { BASE, get, setSessionBearerToken, throwApiError } from './client'
 
 // ---------------------------------------------------------------------------
 // Authentication
 // ---------------------------------------------------------------------------
 
-export async function apiSwitchUser(empId: number): Promise<Employee> {
+/**
+ * Sets the backend user for the test login. The backends deployed so far have no switch-user route
+ * (the new build runs as a test employee without a token), so a 404 resolves to null without an
+ * error; any other failure rejects. Real sign-in replaces this (backend question 4).
+ */
+export async function apiSwitchUser(empId: number): Promise<Employee | null> {
   setSessionBearerToken(undefined)
-  const employee = await post<Employee & { access_token?: string; token?: string }>(`/auth/switch-user/${empId}`, {})
+  const path = `/auth/switch-user/${empId}`
+  const res = await fetch(`${BASE}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+    signal: AbortSignal.timeout(15_000),
+  })
+  if (res.status === 404) return null
+  if (!res.ok) await throwApiError('POST', path, res)
+  const employee = await res.json() as Employee & { access_token?: string; token?: string }
   setSessionBearerToken(employee.access_token ?? employee.token)
   return employee
 }
