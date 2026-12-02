@@ -49,6 +49,7 @@ vi.mock('./components/pages/Workspace', async () => {
     onCreateBooking: (payload: object) => Promise<string>
     onAttachReleaseOrder: (booking: Booking, fields: object) => Promise<void>
     onReleaseBooking: (bookingId: string, note: string) => Promise<void>
+    onConfirmBooking: (bookingId: string, vesselName: string, voyageNumber: string) => Promise<void>
     pendingConfirmationBookings: { booking_id: number }[]
     pendingConfirmationLoading: boolean
     pendingConfirmationError: string | null
@@ -65,7 +66,7 @@ vi.mock('./components/pages/Workspace', async () => {
   }
   return {
     default: function Workspace({
-      inquiries, bookings, addressStep, onStepChange, onFlash, onStartRateCheck, onCreateBooking, onAttachReleaseOrder, onReleaseBooking,
+      inquiries, bookings, addressStep, onStepChange, onFlash, onStartRateCheck, onCreateBooking, onAttachReleaseOrder, onReleaseBooking, onConfirmBooking,
       pendingConfirmationBookings, pendingConfirmationLoading, pendingConfirmationError, onRefreshPendingConfirmation, ...lists
     }: Props) {
       const [dialogOpen, setDialogOpen] = useState(false)
@@ -97,6 +98,7 @@ vi.mock('./components/pages/Workspace', async () => {
           <button onClick={() => report(onAttachReleaseOrder(queueBooking, { reference_nbr: 'REF-8' }))}>Attach queue release order</button>
           <button onClick={() => void onRefreshPendingConfirmation()}>Load release queue</button>
           <p>Queue: {pendingConfirmationBookings.map(b => b.booking_id).join(',') || 'empty'}{pendingConfirmationLoading ? ' (loading)' : ''}{pendingConfirmationError ? ` (error: ${pendingConfirmationError})` : ''}</p>
+          <button onClick={() => report(onConfirmBooking(bookings[0]?.id ?? '', 'MV Test', '001E'))}>Confirm booking</button>
           <button onClick={() => report(onReleaseBooking(bookings[0]?.id ?? '', 'Sent by email'))}>Release booking</button>
           <p data-testid="action-result">{result}</p>
         </>
@@ -560,6 +562,43 @@ describe('App booking queues and saves', () => {
     await user.click(screen.getByRole('button', { name: 'Load release queue' }))
     // The rows already shown stay; the error is passed to the Workspace
     await waitFor(() => expect(screen.getByText(/^Queue:/)).toHaveTextContent('Queue: 8,9 (error: Queue down)'))
+  })
+
+  it('ignores an older queue response that arrives after a newer one', async () => {
+    const user = userEvent.setup()
+    let arriveOld = (_rows: unknown[]) => {}
+    const older = new Promise<Response>(resolve => {
+      arriveOld = rows => resolve(new Response(JSON.stringify(rows), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    })
+    body['GET /booking-requests/pending-confirmation'] = older
+    renderApp()
+    await shownBookings(3)
+    await user.click(screen.getByRole('button', { name: 'Load release queue' }))
+    await waitFor(() => expect(screen.getByText(/^Queue:/)).toHaveTextContent('Queue: empty (loading)'))
+
+    body['GET /booking-requests/pending-confirmation'] = [{ booking_id: 9 }]
+    await user.click(screen.getByRole('button', { name: 'Load release queue' }))
+    await waitFor(() => expect(screen.getByText(/^Queue:/)).toHaveTextContent(/^Queue: 9$/))
+
+    // The first load answers last: its rows (and its end) must not replace the newer ones
+    await act(async () => { arriveOld([{ booking_id: 8 }]) })
+    expect(calls.filter(c => c.path === '/booking-requests/pending-confirmation')).toHaveLength(2)
+    expect(screen.getByText(/^Queue:/)).toHaveTextContent(/^Queue: 9$/)
+  })
+
+  it('reloads the release-order queue after a booking is confirmed', async () => {
+    const user = userEvent.setup()
+    body['GET /booking-requests/pending-confirmation'] = [{ booking_id: 1 }]
+    renderApp()
+    await shownBookings(3)
+    const queueCalls = () => calls.filter(c => c.path === '/booking-requests/pending-confirmation').length
+    expect(queueCalls()).toBe(0)
+
+    await user.click(screen.getByRole('button', { name: 'Confirm booking' }))
+    await waitFor(() => expect(screen.getByTestId('action-result')).toHaveTextContent(/^ok/))
+    expect(calls.some(c => c.method === 'PATCH' && c.path === '/booking-requests/1/confirm')).toBe(true)
+    await waitFor(() => expect(queueCalls()).toBe(1))
+    await waitFor(() => expect(screen.getByText(/^Queue:/)).toHaveTextContent(/^Queue: 1$/))
   })
 
   it('attaches a release order to a queue booking not in the list: adds it as received, drops it from the queue and reloads the queue', async () => {

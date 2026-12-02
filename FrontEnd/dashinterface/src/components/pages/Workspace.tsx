@@ -394,6 +394,7 @@ export default function Workspace({
 
   // Procurement's and Admin's Release Order step lists the pending-confirmation queue: reload it when the role starts, and on a click of the step
   const isReleaseQueueStep = effectiveStep === 'proc-release' || effectiveStep === 'adm-proc-release'
+  // The first load can go out before switch-user sets a token: harmless while the backend has no auth; reload after loadAppData when auth arrives.
   useEffect(() => {
     if (activeRole === 'Procurement' || activeRole === 'Admin') void onRefreshPendingConfirmation()
   }, [activeRole, onRefreshPendingConfirmation])

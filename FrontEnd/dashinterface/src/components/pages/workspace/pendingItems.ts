@@ -364,6 +364,7 @@ export function buildPendingItems({
       }
     }
 
+    // The CS cutoff and SI builders below are dormant while the CS cutoff/SI steps are commented out in steps.ts (Admin still uses them).
     // --- From Bookings (record cutoff schedule) ---
     for (const bkg of bookings) {
       if (!hasReceivedReleaseOrder(bkg.status)) continue
