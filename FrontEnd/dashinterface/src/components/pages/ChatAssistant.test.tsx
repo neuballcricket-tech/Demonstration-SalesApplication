@@ -6,11 +6,6 @@ import { RoleContext, type RoleContextValue } from '../../RoleContext'
 import type { Customer, UserRole } from '../../types'
 import ChatAssistant from './ChatAssistant'
 
-vi.mock('../../api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../api')>()),
-  apiGetLiners: vi.fn().mockResolvedValue([]),
-}))
-
 // A stand-in for the browser WebSocket, so the real useWebSocket hook runs against it
 class FakeSocket {
   static OPEN = 1
@@ -54,7 +49,7 @@ async function renderPage(role: UserRole = 'Admin') {
   render(
     <I18nProvider locale="en-GB">
       <RoleContext.Provider value={roleFor(role)}>
-        <ChatAssistant inquiries={[]} customers={CUSTOMERS} onRefreshData={onRefreshData} />
+        <ChatAssistant inquiries={[]} customers={CUSTOMERS} linerList={[]} onRefreshData={onRefreshData} />
       </RoleContext.Provider>
     </I18nProvider>,
   )

@@ -8,7 +8,7 @@ import {
   type ReleaseOrderFields, type BackendValidationResult,
 } from '../../types'
 import { useRole } from '../../RoleContext'
-import { apiValidateInttraBooking, apiGetLiners, apiFetchCompletedRateRequests, apiGetUnsentQuotations, apiGetSentQuotations, apiGetAcceptedQuotations, type KycPendingClient, type KycRequestRecord, type QuotationOptionRow, type UnsentQuotation, type SentQuotationRow, type AcceptedQuotationRow } from '../../api'
+import { apiValidateInttraBooking, type KycPendingClient, type KycRequestRecord, type QuotationOptionRow, type UnsentQuotation, type SentQuotationRow, type AcceptedQuotationRow } from '../../api'
 import type { CompletedRateRequest } from '../../types'
 import { useWorkspaceActions, buildInttraPayload } from './workspaceSteps/useWorkspaceActions'
 import { generateReleaseOrderDraft } from './workspaceSteps/utils'
@@ -80,6 +80,12 @@ interface WorkspaceProps {
   kycRequests: KycRequestRecord[]
   onSetKycRequests: React.Dispatch<React.SetStateAction<KycRequestRecord[]>>
   onRefreshKycRequests: () => void
+  completedRateRequests: CompletedRateRequest[]
+  unsentQuotations: UnsentQuotation[]
+  sentQuotations: SentQuotationRow[]
+  acceptedQuotations: AcceptedQuotationRow[]
+  linerList: LinerRecord[]
+  onRefreshWorkspaceData: () => void
   initialStep?: string   // When set, Workspace opens directly on this step key (used after rate-check → Prepare Quotation)
 }
 
@@ -99,6 +105,9 @@ export default function Workspace({
   onLogActivity, onFlash, onStartRateCheck,
   kycPendingClients, onSetKycPendingClients,
   kycRequests, onSetKycRequests, onRefreshKycRequests,
+  completedRateRequests, unsentQuotations, sentQuotations, acceptedQuotations,
+  linerList,
+  onRefreshWorkspaceData,
   initialStep,
 }: WorkspaceProps) {
   const { activeRole, activeEmployee } = useRole()
@@ -217,46 +226,16 @@ export default function Workspace({
   const [cutoffContent, setCutoffContent] = useState('')
   const [cutoffFileName, setCutoffFileName] = useState('')
 
-  // Reference data
-  const [linerList, setLinerList] = useState<LinerRecord[]>([])
-  useEffect(() => { apiGetLiners().then(setLinerList).catch(() => {}) }, [])
-
-  // Completed rate requests for quotation prep (Step 4)
-  // Re-fetch whenever the number of inquiries at quotation-prep/quotation-sent changes
-  // (i.e. when a rate check completes and the inquiry transitions to quotation-prep)
+  // Re-fetch the Workspace lists (held by App) when the number of inquiries at quotation-prep/quotation-sent
+  // changes, i.e. after a rate check completes.
   const quotPrepSignal = inquiries.filter(i => i.workflow_stage === 'quotation-prep' || i.workflow_stage === 'quotation-sent').length
-  const [completedRateRequests, setCompletedRateRequests] = useState<CompletedRateRequest[]>([])
-  const [unsentQuotations, setUnsentQuotations] = useState<UnsentQuotation[]>([])
-  const [sentQuotations, setSentQuotations] = useState<SentQuotationRow[]>([])
-  const [acceptedQuotations, setAcceptedQuotations] = useState<AcceptedQuotationRow[]>([])
+  const prevQuotPrepSignal = useRef(quotPrepSignal)
   useEffect(() => {
-    if (activeRole === 'CS' || activeRole === 'Sales' || activeRole === 'Admin') {
-      apiFetchCompletedRateRequests()
-        .then(res => {
-          console.log('[Workspace] Loaded completed rate requests:', res.requests.length, res.requests)
-          setCompletedRateRequests(res.requests)
-        })
-        .catch(err => console.warn('[Workspace] Failed to fetch completed rate requests:', err))
-      apiGetUnsentQuotations()
-        .then(res => {
-          console.log('[Workspace] Loaded unsent quotations:', res.length)
-          setUnsentQuotations(res)
-        })
-        .catch(err => console.warn('[Workspace] Failed to fetch unsent quotations:', err))
-      apiGetSentQuotations()
-        .then(res => {
-          console.log('[Workspace] Loaded sent quotations:', res.length)
-          setSentQuotations(res)
-        })
-        .catch(err => console.warn('[Workspace] Failed to fetch sent quotations:', err))
-      apiGetAcceptedQuotations()
-        .then(res => {
-          console.log('[Workspace] Loaded accepted quotations:', res.length)
-          setAcceptedQuotations(res)
-        })
-        .catch(err => console.warn('[Workspace] Failed to fetch accepted quotations:', err))
-    }
-  }, [activeRole, quotPrepSignal])
+    // Skip the first render - App already fetched them
+    if (prevQuotPrepSignal.current === quotPrepSignal) return
+    prevQuotPrepSignal.current = quotPrepSignal
+    onRefreshWorkspaceData()
+  }, [quotPrepSignal]) // eslint-disable-line react-hooks/exhaustive-deps
   const [cutoffNotes, setCutoffNotes] = useState('')
   const [cutoffSiDate, setCutoffSiDate] = useState('')
   const [cutoffBlDate, setCutoffBlDate] = useState('')

@@ -8,16 +8,10 @@ import Workspace from './Workspace'
 
 vi.mock('html2pdf.js', () => ({ default: vi.fn() }))
 
-const api = vi.hoisted(() => ({ apiUpdateKycStage: vi.fn(), apiGetLiners: vi.fn() }))
+const api = vi.hoisted(() => ({ apiUpdateKycStage: vi.fn() }))
 vi.mock('../../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api')>()),
-  apiGetLiners: api.apiGetLiners,
   apiUpdateKycStage: api.apiUpdateKycStage,
-  // CS/Sales/Admin renders load these on mount
-  apiFetchCompletedRateRequests: vi.fn().mockResolvedValue({ requests: [] }),
-  apiGetUnsentQuotations: vi.fn().mockResolvedValue([]),
-  apiGetSentQuotations: vi.fn().mockResolvedValue([]),
-  apiGetAcceptedQuotations: vi.fn().mockResolvedValue([]),
 }))
 
 const kycRequest: KycRequestRecord = {
@@ -33,7 +27,7 @@ const role = {
 } as unknown as RoleContextValue
 
 const CALLBACKS = [
-  'onGoTo', 'onAdvanceWorkflow', 'onConfirmBooking', 'onMarkRaAssigned', 'onRevertBookingRequest', 'onAttachReleaseOrder', 'onReleaseBooking', 'onAcknowledgeProcurement', 'onCreateBooking', 'onSetBookingSiCutoff', 'onSetBookingBlCutoff', 'onSetBookingVgmCutoff', 'onSetBookingFilingCutoff', 'onMarkSiRequested', 'onMarkSiSubmitted', 'onAddVesselSchedule', 'onMarkBlVesselConfirmed', 'onMarkBlBookingCreated', 'onMarkDraftBlSent', 'onMarkLinerBlGenerated', 'onMarkPreAdviceSent', 'onMarkPreAlertSent', 'onSetBlStatus', 'onRecordMasterBl', 'onCreateHouseBl', 'onSetQuoteStatus', 'onUpdateCustomerKyc', 'onAutoAdvanceForCustomer', 'onLogActivity', 'onFlash', 'onStartRateCheck', 'onSetKycPendingClients', 'onSetKycRequests', 'onRefreshKycRequests',
+  'onGoTo', 'onAdvanceWorkflow', 'onConfirmBooking', 'onMarkRaAssigned', 'onRevertBookingRequest', 'onAttachReleaseOrder', 'onReleaseBooking', 'onAcknowledgeProcurement', 'onCreateBooking', 'onSetBookingSiCutoff', 'onSetBookingBlCutoff', 'onSetBookingVgmCutoff', 'onSetBookingFilingCutoff', 'onMarkSiRequested', 'onMarkSiSubmitted', 'onAddVesselSchedule', 'onMarkBlVesselConfirmed', 'onMarkBlBookingCreated', 'onMarkDraftBlSent', 'onMarkLinerBlGenerated', 'onMarkPreAdviceSent', 'onMarkPreAlertSent', 'onSetBlStatus', 'onRecordMasterBl', 'onCreateHouseBl', 'onSetQuoteStatus', 'onUpdateCustomerKyc', 'onAutoAdvanceForCustomer', 'onLogActivity', 'onFlash', 'onStartRateCheck', 'onSetKycPendingClients', 'onSetKycRequests', 'onRefreshKycRequests', 'onRefreshWorkspaceData',
 ] as const
 
 function renderWorkspace(over: Record<string, unknown> = {}, roleValue: RoleContextValue = role) {
@@ -42,6 +36,7 @@ function renderWorkspace(over: Record<string, unknown> = {}, roleValue: RoleCont
     ...fns,
     inquiries: [], bookings: [], quotes: [], customers: [], clientList: [], activityLog: [], vesselSchedules: [],
     kycPendingClients: [], kycRequests: [kycRequest],
+    completedRateRequests: [], unsentQuotations: [], sentQuotations: [], acceptedQuotations: [], linerList: [],
     ...over,
   } as unknown as ComponentProps<typeof Workspace>
   render(<RoleContext.Provider value={roleValue}><Workspace {...props} /></RoleContext.Provider>)
@@ -57,7 +52,6 @@ const deferred = () => {
 
 describe('Workspace', () => {
   beforeEach(() => {
-    api.apiGetLiners.mockResolvedValue([])
     api.apiUpdateKycStage.mockReset()
   })
 
@@ -109,6 +103,29 @@ describe('Workspace', () => {
     renderWorkspace({ inquiries: [inquiry], kycPendingClients: [kycClient], kycRequests: [] }, csRole)
     const steps = screen.getByRole('navigation', { name: 'Workflow steps' })
     expect(steps.querySelector('[aria-current="step"]')).toHaveTextContent('Rates')
+  })
+
+  it('asks App to reload its lists when an inquiry reaches or leaves the quotation steps, not on the first render', () => {
+    const csRole = { ...role, activeEmployee: { id: 3, name: 'cs-test', role: 'CS' }, activeRole: 'CS' } as unknown as RoleContextValue
+    const inquiry = (workflow_stage: string) => ({
+      id: 'INQ-1', inq_id: 1, customer_name: 'TEST-AUDIT-FIX Client (delete me)', origin: 'LKCMB', destination: 'NLRTM',
+      request: 'FCL', status: 'open', workflow_stage, created_at: '2026-12-01', container_type: '20GP', container_qty: 1,
+    })
+    const onRefreshWorkspaceData = vi.fn()
+    const props = (stage: string) => ({
+      ...Object.fromEntries(CALLBACKS.map(k => [k, vi.fn()])), onRefreshWorkspaceData,
+      inquiries: [inquiry(stage)], bookings: [], quotes: [], customers: [], clientList: [], activityLog: [], vesselSchedules: [],
+      kycPendingClients: [], kycRequests: [], completedRateRequests: [], unsentQuotations: [], sentQuotations: [], acceptedQuotations: [], linerList: [],
+    }) as unknown as ComponentProps<typeof Workspace>
+    const wrap = (stage: string) => <RoleContext.Provider value={csRole}><Workspace {...props(stage)} /></RoleContext.Provider>
+    const { rerender } = render(wrap('rate-check'))
+    expect(onRefreshWorkspaceData).not.toHaveBeenCalled()
+    rerender(wrap('quotation-prep'))
+    expect(onRefreshWorkspaceData).toHaveBeenCalledTimes(1)
+    rerender(wrap('quotation-sent'))
+    expect(onRefreshWorkspaceData).toHaveBeenCalledTimes(1)
+    rerender(wrap('customer-response'))
+    expect(onRefreshWorkspaceData).toHaveBeenCalledTimes(2)
   })
 
   it('a failed submit keeps the modal open and dismissable again', async () => {

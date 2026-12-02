@@ -7,8 +7,11 @@ import { RoleContext, type RoleContextValue } from '../../RoleContext'
 import type { Inquiry } from '../../types'
 import InquiryList from './InquiryList'
 
-const api = vi.hoisted(() => ({ apiGetLiners: vi.fn() }))
-vi.mock('../../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../api')>()), ...api }))
+const LINERS = [
+  { lin_id: 3, name: 'Maersk', scac: 'MAEU', is_on_intra: true, has_portal: false },
+  { lin_id: 5, name: 'MSC', scac: 'MSCU', is_on_intra: true, has_portal: false },
+  { lin_id: 6, name: 'MSC', scac: 'MSCU', is_on_intra: true, has_portal: false },
+]
 
 type User = ReturnType<typeof userEvent.setup>
 
@@ -44,7 +47,7 @@ type Props = ComponentProps<typeof InquiryList>
 
 function renderList(over: Partial<Props> = {}) {
   const props: Props = {
-    inquiries: INQUIRIES, followups: [], customers: [], quotes: [],
+    inquiries: INQUIRIES, followups: [], customers: [], quotes: [], linerList: LINERS,
     onCompleteById: vi.fn(), onAdvanceWorkflow: vi.fn(), onUpdateCustomer: vi.fn(), onAddFollowup: vi.fn(),
     onFlash: vi.fn(), onPatchInquiry: vi.fn().mockResolvedValue(undefined), onDeleteInquiry: vi.fn(),
     ...over,
@@ -71,12 +74,6 @@ const openEdit = async (user: User, customer: string) => {
 beforeEach(() => {
   // jsdom has no scrollIntoView (the follow-up shortcut scrolls the note into view)
   Element.prototype.scrollIntoView = vi.fn()
-  api.apiGetLiners.mockReset()
-  api.apiGetLiners.mockResolvedValue([
-    { lin_id: 3, name: 'Maersk', scac: 'MAEU', is_on_intra: true, has_portal: false },
-    { lin_id: 5, name: 'MSC', scac: 'MSCU', is_on_intra: true, has_portal: false },
-    { lin_id: 6, name: 'MSC', scac: 'MSCU', is_on_intra: true, has_portal: false },
-  ])
 })
 
 describe('InquiryList filters', () => {
@@ -177,7 +174,6 @@ describe('InquiryList edit dialog', () => {
     const { user, onPatchInquiry } = renderList()
     const dialog = await openEdit(user, 'Hamburg Imports')
     const d = within(dialog)
-    await waitFor(() => expect(api.apiGetLiners).toHaveBeenCalled())
 
     // Values not in the option list (SBU "FCL", commodity "General") show as-is instead of a wrong first option
     expect(d.getByRole('button', { name: / SBU$/ })).toHaveTextContent('FCL')

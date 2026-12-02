@@ -6,7 +6,6 @@ import {
   type Quote, type QuoteStatus, type WorkflowStage, type InquiryPriority, type ContainerLine,
   type LinerRecord, linerDisplay,
 } from '../../types'
-import { apiGetLiners } from '../../api'
 import { useRole } from '../../RoleContext'
 import CustomerEditModal from '../shared/CustomerEditModal'
 import {
@@ -20,6 +19,7 @@ interface InquiryListProps {
   followups: Followup[]
   customers: Customer[]
   quotes: Quote[]
+  linerList: LinerRecord[]
   onCompleteById: (id: string) => void
   onAdvanceWorkflow: (inquiryId: string, nextStage: WorkflowStage, skipApi?: boolean) => void
   onUpdateCustomer: (customerName: string, patch: Partial<Omit<Customer, 'id'>>) => void
@@ -160,7 +160,7 @@ type EditDraft = {
   containers: ContainerDraft[]
 }
 
-export default function InquiryList({ inquiries, followups, customers, quotes, onCompleteById, onUpdateCustomer, onAddFollowup, onFlash, onPatchInquiry, onDeleteInquiry }: InquiryListProps) {
+export default function InquiryList({ inquiries, followups, customers, quotes, linerList, onCompleteById, onUpdateCustomer, onAddFollowup, onFlash, onPatchInquiry, onDeleteInquiry }: InquiryListProps) {
   const { hasPermission, activeEmployee, activeRole } = useRole()
   const isProcurement = activeRole === 'Procurement'
   const canComplete = hasPermission('inquiry:complete')
@@ -175,8 +175,6 @@ export default function InquiryList({ inquiries, followups, customers, quotes, o
   const [savingEdit, setSavingEdit] = useState(false)
   // In-flight guard: Save stays enabled while saving (disabling the focused button would drop focus out of the dialog)
   const savingEditRef = useRef(false)
-  const [linerList, setLinerList] = useState<LinerRecord[]>([])
-  useEffect(() => { apiGetLiners().then(setLinerList).catch(() => {}) }, [])
   const linerItems = useMemo(() => uniqueItems(linerList.map(l => ({ value: l.name, description: linerDisplay(l) }))), [linerList])
   // Map inquiry_id → most recent quote linked to it (for the Quote Status column).
   const quoteByInquiry = new Map<string, Quote>()

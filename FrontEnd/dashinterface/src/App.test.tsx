@@ -114,6 +114,18 @@ describe('App page loading', () => {
     await user.click(menuItem('Workspace'))
     expect(screen.getByText('Step: first')).toBeInTheDocument()
   })
+
+  it('reloads the Workspace lists when a rate check ends, since Workspace was not mounted to see the stage change', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByText('Step: first')
+    const listCalls = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/rate-requests/completed-for-quoting')).length
+    await waitFor(() => expect(listCalls()).toBe(1))
+
+    await user.click(screen.getByRole('button', { name: 'Check rates' }))
+    await user.click(await screen.findByRole('button', { name: 'Proceed' }))
+    expect(listCalls()).toBe(2)
+  })
 })
 
 describe('App toast over a dialog', () => {

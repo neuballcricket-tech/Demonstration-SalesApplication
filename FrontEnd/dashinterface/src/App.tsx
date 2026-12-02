@@ -13,7 +13,7 @@ import {
   type Quote, type QuoteStatus, type Shipment, type ShipmentStatus, type Booking,
   type MissingItem, type UserRole, type WorkflowStage, type ActivityEntry, type ContainerLine,
   type ClientRecord, type ContactPersonRecord, type ReleaseOrderFields, type VesselSchedule,
-  type BackendReleaseOrderPayload, type LinerRecord,
+  type BackendReleaseOrderPayload, type LinerRecord, type CompletedRateRequest,
 } from './types'
 import { RoleContext, type RoleContextValue } from './RoleContext'
 // Mock data removed - all state is now driven by the backend API
@@ -33,7 +33,9 @@ import {
   apiCreateBookingRequest, apiPatchBookingRequest, apiReviewBookingRequest,
   apiConfirmBookingRequest, apiCreateReleaseOrder, apiPatchReleaseOrder,
   apiGetBookingRequests, apiFetchPendingReleaseOrders, apiGetLiners,
+  apiFetchCompletedRateRequests, apiGetUnsentQuotations, apiGetSentQuotations, apiGetAcceptedQuotations,
   type BackendBookingRecord, type BackendReleaseOrderRecord,
+  type UnsentQuotation, type SentQuotationRow, type AcceptedQuotationRow,
   BACKEND_ACTOR_ID,
 } from './api'
 
@@ -323,6 +325,26 @@ export default function App() {
       .then(rows => setInquiries(mapInquiryRows(rows)))
       .catch(() => console.warn('[loadAppData] Could not load inquiries'))
       .finally(() => setInitState('ready'))
+
+    // Workspace lists - fetched here (after apiSwitchUser) so the backend has the user context for
+    // employee-scoped endpoints
+    loadWorkspaceLists('loadAppData')
+  }
+
+  // Completed rate requests and quotations for the Workspace steps. App keeps them, so they survive leaving Workspace.
+  const loadWorkspaceLists = (caller: string) => {
+    apiFetchCompletedRateRequests()
+      .then(res => setCompletedRateRequests(res.requests))
+      .catch(() => console.warn(`[${caller}] Could not load completed rate requests`))
+    apiGetUnsentQuotations()
+      .then(setUnsentQuotations)
+      .catch(() => console.warn(`[${caller}] Could not load unsent quotations`))
+    apiGetSentQuotations()
+      .then(setSentQuotations)
+      .catch(() => console.warn(`[${caller}] Could not load sent quotations`))
+    apiGetAcceptedQuotations()
+      .then(setAcceptedQuotations)
+      .catch(() => console.warn(`[${caller}] Could not load accepted quotations`))
   }
 
   const handleLogin = (empId: number) => {
@@ -436,6 +458,11 @@ export default function App() {
   const [kycPendingClients, setKycPendingClients] = useState<KycPendingClient[]>([])
   const [kycRequests, setKycRequests] = useState<KycRequestRecord[]>([])
   const [initState, setInitState] = useState<'loading' | 'ready' | 'error'>('loading')
+  // Workspace lists - fetched after apiSwitchUser so the backend has the right user context
+  const [completedRateRequests, setCompletedRateRequests] = useState<CompletedRateRequest[]>([])
+  const [unsentQuotations, setUnsentQuotations] = useState<UnsentQuotation[]>([])
+  const [sentQuotations, setSentQuotations] = useState<SentQuotationRow[]>([])
+  const [acceptedQuotations, setAcceptedQuotations] = useState<AcceptedQuotationRow[]>([])
   // Lets the chat tell the Quotations page to open its builder pre-filled with a customer.
   const [quotePrefillCustomer, setQuotePrefillCustomer] = useState<string | null>(null)
   const [rateCheckContext, setRateCheckContext] = useState<{ inquiry: Inquiry; container?: ContainerLine; variant: 'procurement' | 'cs-sales' } | null>(null)
@@ -470,6 +497,8 @@ export default function App() {
         })
         .catch(() => console.warn('[refreshData] Failed to fetch bookings'))
     }
+
+    loadWorkspaceLists('refreshData')
   }
 
   const handlePatchInquiry = (
@@ -1166,6 +1195,7 @@ export default function App() {
           <ChatAssistant
             inquiries={inquiries}
             customers={customers}
+            linerList={linerList}
             onRefreshData={refreshData}
           />
         )
@@ -1197,6 +1227,7 @@ export default function App() {
             inquiries={inquiries}
             followups={followups}
             customers={customers}
+            linerList={linerList}
             quotes={quotes}
             onCompleteById={completeInquiryById}
             onAdvanceWorkflow={advanceWorkflow}
@@ -1239,6 +1270,7 @@ export default function App() {
             quotes={quotes}
             customers={customers}
             clientList={clientList}
+            linerList={linerList}
             activityLog={activityLog}
             onGoTo={navigateTo}
             onAdvanceWorkflow={advanceWorkflow}
@@ -1279,6 +1311,11 @@ export default function App() {
             onRefreshKycRequests={() =>
               apiGetKycRequests().then(setKycRequests).catch(() => {})
             }
+            completedRateRequests={completedRateRequests}
+            unsentQuotations={unsentQuotations}
+            sentQuotations={sentQuotations}
+            acceptedQuotations={acceptedQuotations}
+            onRefreshWorkspaceData={() => loadWorkspaceLists('workspace')}
             initialStep={workspaceInitialStep ?? undefined}
           />
         )
@@ -1321,10 +1358,12 @@ export default function App() {
             onAdvanceWorkflow={advanceWorkflow}
             onLogActivity={logActivity}
             onFlash={flash}
-            onGoBack={() => { setRateCheckContext(null); navigateTo('workspace') }}
+            // Workspace was unmounted during the rate check, so it missed the stage change: reload its lists
+            onGoBack={() => { setRateCheckContext(null); loadWorkspaceLists('rate-check'); navigateTo('workspace') }}
             onGoToQuotations={() => {
               const variant = rateCheckContext?.variant
               setRateCheckContext(null)
+              loadWorkspaceLists('rate-check')
               // After rate-check, always go to Workspace.
               // For Sales/CS doing their own check, jump straight to the Prepare Quotation step.
               if (variant !== 'procurement') {
