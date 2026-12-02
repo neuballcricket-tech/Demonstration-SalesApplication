@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { CompletedRateRequest, Inquiry } from '../../../types'
+import type { Booking, CompletedRateRequest, Inquiry } from '../../../types'
 import type { AcceptedQuotationRow, KycPendingClient, KycRequestRecord, SentQuotationRow } from '../../../api'
 import { buildPendingItems } from './pendingItems'
 
@@ -118,5 +118,24 @@ describe('buildPendingItems: KYC queue', () => {
       kycRequests: [request(1, 'kyc_pending'), request(3, 'kyc_completed'), request(4, 'kyc_uninitiated')],
     })
     expect(items.map(i => i.refId)).toEqual(['KYC-2', 'KYC-4'])
+  })
+})
+
+describe('buildPendingItems: bookings', () => {
+  const booking = (id: string, over: Partial<Booking>) => ({
+    id, customer_name: 'TEST-AUDIT-FIX Client (delete me)', quantity: 2, container_type: "40'RF", origin: 'LKCMB', destination: 'DEHAM',
+    shipping_line: '', vessel_name: 'MSC GULSUN', voyage_number: '', is_urgent: false, procurement_notified: true, created_at: '2026-12-01',
+    ...over,
+  }) as unknown as Booking
+
+  it('labels a booking with no liner as No liner in the Procurement items', () => {
+    const items = build({
+      activeRole: 'Procurement',
+      bookings: [booking('B-1', { status: 'RA Assigned' }), booking('B-2', { status: 'Liner Confirmed', voyage_number: 'FA248W' })],
+    })
+    expect(items.map(i => i.subtitle)).toEqual([
+      "2x 40'RF · No liner · RA# pending",
+      "2x 40'RF · No liner · MSC GULSUN / FA248W",
+    ])
   })
 })

@@ -18,18 +18,23 @@ vi.mock('./components/pages/Workspace', async () => {
   interface Props {
     inquiries: Inquiry[]
     bookings: Booking[]
+    completedRateRequests: unknown[]
+    unsentQuotations: unknown[]
+    sentQuotations: unknown[]
+    acceptedQuotations: unknown[]
     initialStep?: string
     onFlash: (msg: string, action?: { label: string; onClick: () => void }) => void
     onStartRateCheck: (inquiry: object, container: undefined, variant: string) => void
   }
   return {
-    default: function Workspace({ inquiries, bookings, initialStep, onFlash, onStartRateCheck }: Props) {
+    default: function Workspace({ inquiries, bookings, initialStep, onFlash, onStartRateCheck, ...lists }: Props) {
       const [dialogOpen, setDialogOpen] = useState(false)
       const [step] = useState(initialStep ?? 'first') // read once, as the real page does
       return (
         <>
           <input aria-label="Workspace note" />
           <p>Step: {step}</p>
+          <p>Lists: {[lists.completedRateRequests, lists.unsentQuotations, lists.sentQuotations, lists.acceptedQuotations].map(l => l?.length ?? 0).join('/')}</p>
           <pre data-testid="bookings">{JSON.stringify(bookings)}</pre>
           <ul>{inquiries.flatMap(i => i.containers ?? []).map((c, i) => <li key={i}>{c.commodityType}</li>)}</ul>
           <button onClick={() => setDialogOpen(true)}>Open dialog</button>
@@ -383,5 +388,40 @@ describe('App liner list', () => {
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/liners'))).toBe(true))
     await user.click(screen.getByRole('button', { name: 'Schedules' }))
     expect(await screen.findByText('Schedules liners: none (not loaded)')).toBeInTheDocument()
+  })
+})
+
+describe('App sign-out', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    sessionStorage.clear()
+  })
+
+  it("clears the Workspace lists, so the next user does not see the last user's lists while theirs load", async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    let listsHang = false
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const path = new URL(url, 'http://localhost').pathname
+      const isList = /\/(rate-requests\/completed-for-quoting|quotations\/(unsent|sent|accepted))$/.test(path)
+      if (isList && listsHang) return new Promise<Response>(() => {})
+      const body = path.endsWith('/completed-for-quoting') ? { requests: [{}] } : isList ? [{}] : []
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    sessionStorage.setItem('loggedInEmployeeId', '9')
+    const user = userEvent.setup({ delay: null })
+    render(<App />)
+    expect(await screen.findByText('Lists: 1/1/1/1')).toBeInTheDocument()
+
+    listsHang = true
+    await user.click(screen.getByRole('button', { name: /IT-AD.*Admin/ }))
+    await screen.findByText('Department')
+    // The Profile page button (the menu's Sign Out has no handler)
+    await user.click(screen.getAllByRole('button', { name: 'Sign Out' }).find(b => !b.closest('nav'))!)
+    await user.click(await screen.findByRole('button', { name: /^IT-AD/ }))
+    await user.type(screen.getByLabelText('Password'), 'it-ad-9x')
+    await user.click(screen.getByRole('button', { name: 'Sign In' }))
+    await user.click(await screen.findByRole('button', { name: 'Workspace' }))
+    expect(await screen.findByText('Lists: 0/0/0/0')).toBeInTheDocument()
   })
 })

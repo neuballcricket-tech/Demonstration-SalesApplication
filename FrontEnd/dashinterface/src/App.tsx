@@ -362,6 +362,11 @@ export default function App() {
   const handleLogout = () => {
     sessionStorage.removeItem('loggedInEmployeeId')
     setLoggedInEmployeeId(null)
+    // The next user must not see this user's Workspace lists while theirs load
+    setCompletedRateRequests([])
+    setUnsentQuotations([])
+    setSentQuotations([])
+    setAcceptedQuotations([])
   }
 
   const [currentPage, setCurrentPage] = useState<PageId>('workspace')
