@@ -351,7 +351,7 @@ async function openManualEntry(inq: Inquiry = manualInquiry) {
       <RoleContext.Provider value={role}><RateCheck inquiry={inq} customers={[]} variant="procurement" {...props} /></RoleContext.Provider>
     </I18nProvider>,
   )
-  const user = userEvent.setup()
+  const user = userEvent.setup({ delay: null })
   await screen.findAllByRole('button', { name: 'Attach manual rate to this schedule' })
   await user.click(screen.getByRole('button', { name: 'Enter Rates Manually' }))
   // Reference data has loaded once the trade lane list has options
@@ -373,6 +373,19 @@ const typeTime = async (user: User, group: string, hhmm: string) => {
   await user.click(within(screen.getByRole('group', { name: group })).getAllByRole('spinbutton')[0])
   await user.keyboard(hhmm)
 }
+/** The manual entry section under the given heading, to keep queries away from the pivot table. */
+const section = (title: string) => screen.getByText(title, { selector: 'div' }).closest('section') as HTMLElement
+/** The vessel fields and a rate: what Add to brief needs on the Spot Rate tab once a liner is picked. */
+const fillVesselMinimum = async (user: User) => {
+  const vessel = within(section('Vessel'))
+  await user.type(vessel.getByRole('textbox', { name: 'Vessel Name' }), 'V')
+  await user.type(vessel.getByRole('textbox', { name: 'Voyage' }), 'V1')
+  await typeDate(user, 'Vessel ETD', '05122026')
+  await typeDate(user, 'Vessel ETA', '29122026')
+  await typeDate(user, 'FCL Opening', '01122026')
+  await typeDate(user, 'FCL Cutoff', '03122026')
+  await user.type(screen.getByRole('spinbutton', { name: 'Rate, row 1' }), '1')
+}
 
 describe('RateCheck manual rate entry', () => {
   it('switches rate type with navy pressed toggles and shows the matching sections', async () => {
@@ -393,40 +406,76 @@ describe('RateCheck manual rate entry', () => {
     expect(screen.getByRole('combobox', { name: 'Commodity Type' })).toBeInTheDocument()
   })
 
-  it('round-trips Select, ComboBox, DatePicker and TimeField values into the vessel rate payload', async () => {
+  // The vessel rate form, split in three so each test stays short. Every test fills the minimum that
+  // enables Add to brief (fillVesselMinimum) and checks its own part of the payload.
+  it('carrier and route: the liner toggle, Sales Contact, Service Lane and Origin reach the vessel rate payload', async () => {
     const { user } = await openManualEntry()
+    const carrier = within(section('Carrier & service'))
+    const route = within(section('Route & free time'))
     const add = screen.getByRole('button', { name: 'Add to brief' })
     expect(add).toBeDisabled()
 
-    await user.click(screen.getByRole('button', { name: 'Maersk' }))
-    expect(screen.getByRole('button', { name: 'Maersk' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: / Liner$/ })).toHaveTextContent('Maersk – MAEU')
+    await user.click(carrier.getByRole('button', { name: 'Maersk' }))
+    expect(carrier.getByRole('button', { name: 'Maersk' })).toHaveAttribute('aria-pressed', 'true')
+    expect(carrier.getByRole('button', { name: / Liner$/ })).toHaveTextContent('Maersk – MAEU')
     await pick(user, /Sales Contact/, 'Alice Sales')
-    expect(screen.getByRole('button', { name: /Sales Contact/ })).toHaveTextContent('Alice Sales')
+    expect(carrier.getByRole('button', { name: /Sales Contact/ })).toHaveTextContent('Alice Sales')
 
     const service = screen.getByRole('combobox', { name: 'Service Lane' })
     await user.type(service, 'Medit')
     await user.click(screen.getByRole('option', { name: 'Asia - Mediterranean' }))
     expect(service).toHaveValue('Asia - Mediterranean')
-    const origin = screen.getByRole('combobox', { name: 'Origin' })
+    const origin = route.getByRole('combobox', { name: 'Origin' })
     await user.clear(origin)
     await user.type(origin, 'Colombo')
     await user.click(screen.getByRole('option', { name: /Colombo\/Sri Lanka/ }))
     expect(origin).toHaveValue('Colombo/Sri Lanka')
-    await user.type(screen.getByRole('textbox', { name: 'Free Days' }), '14')
+    await user.type(route.getByRole('textbox', { name: 'Free Days' }), '14')
 
-    await user.type(screen.getByRole('textbox', { name: 'Vessel Name' }), 'Spot Vessel')
-    await user.type(screen.getByRole('textbox', { name: 'Voyage' }), '2607E')
+    await fillVesselMinimum(user)
+    expect(add).toBeEnabled()
+    await user.click(add)
+    await waitFor(() => expect(api.apiCreateVesselRate).toHaveBeenCalledTimes(1))
+    expect(api.apiCreateVesselRate.mock.calls[0][0]).toMatchObject({
+      inq_id: 4, lin_id: 3, origin: 'Colombo/Sri Lanka', destination: 'DEHAM', tr_ln_id: 1, free_days: '14',
+    })
+    // The rate fields reset; carrier and route stay
+    expect(screen.getByRole('textbox', { name: 'Vessel Name' })).toHaveValue('')
+    expect(origin).toHaveValue('Colombo/Sri Lanka')
+  })
+
+  it('vessel: the DatePicker and TimeField values reach the vessel rate payload', async () => {
+    const { user } = await openManualEntry()
+    const vessel = within(section('Vessel'))
+    await user.click(screen.getByRole('button', { name: 'Maersk' }))
+    await user.type(vessel.getByRole('textbox', { name: 'Vessel Name' }), 'Spot Vessel')
+    await user.type(vessel.getByRole('textbox', { name: 'Voyage' }), '2607E')
     await typeDate(user, 'Vessel ETD', '05122026')
     await typeDate(user, 'Vessel ETA', '29122026')
     await typeDate(user, 'FCL Opening', '01122026')
     await typeTime(user, 'FCL opening time', '0800')
     await typeDate(user, 'FCL Cutoff', '03122026')
     await typeTime(user, 'FCL cutoff time', '1830')
-    expect(within(screen.getByRole('group', { name: 'Vessel ETD' })).getByRole('spinbutton', { name: /day/ })).toHaveTextContent('05')
-
-    await user.type(screen.getByRole('textbox', { name: 'TUs, row 1' }), '10')
+    expect(within(vessel.getByRole('group', { name: 'Vessel ETD' })).getByRole('spinbutton', { name: /day/ })).toHaveTextContent('05')
     await user.type(screen.getByRole('spinbutton', { name: 'Rate, row 1' }), '1650')
+
+    await user.click(screen.getByRole('button', { name: 'Add to brief' }))
+    await waitFor(() => expect(api.apiCreateVesselRate).toHaveBeenCalledTimes(1))
+    expect(api.apiCreateVesselRate.mock.calls[0][0]).toMatchObject({
+      voyage: '2607E', vessel_name: 'Spot Vessel', eta: '2026-12-29', etd: '2026-12-05',
+      fcl_opening: '2026-12-01T08:00:00', fcl_cutoff: '2026-12-03T18:30:00',
+    })
+  })
+
+  it('containers, surcharges and cancellation: the exact vessel rate payload and the brief entry', async () => {
+    const { user } = await openManualEntry()
+    const containers = within(section('Container rates'))
+    await user.click(screen.getByRole('button', { name: 'Maersk' }))
+    await fillVesselMinimum(user)
+
+    await user.type(containers.getByRole('textbox', { name: 'TUs, row 1' }), '10')
+    await user.clear(containers.getByRole('spinbutton', { name: 'Rate, row 1' }))
+    await user.type(containers.getByRole('spinbutton', { name: 'Rate, row 1' }), '1650')
     await pick(user, /Currency, row 1/, 'EUR')
     await user.click(screen.getByRole('button', { name: 'Add' }))
     await user.type(screen.getByRole('combobox', { name: 'Surcharge type, row 1' }), 'BA')
@@ -436,24 +485,21 @@ describe('RateCheck manual rate entry', () => {
     await user.type(screen.getByRole('textbox', { name: 'Cancellation Reason' }), 'Rolled')
     await user.type(screen.getByRole('spinbutton', { name: 'Cancellation Charge' }), '200')
 
-    expect(add).toBeEnabled()
-    await user.click(add)
+    await user.click(screen.getByRole('button', { name: 'Add to brief' }))
     await waitFor(() => expect(api.apiCreateVesselRate).toHaveBeenCalledTimes(1))
     expect(api.apiCreateVesselRate).toHaveBeenCalledWith({
-      inq_id: 4, lin_id: 3, voyage: '2607E', vessel_name: 'Spot Vessel', eta: '2026-12-29', etd: '2026-12-05',
-      rate: 1650, currency: 'EUR', fcl_opening: '2026-12-01T08:00:00', fcl_cutoff: '2026-12-03T18:30:00',
-      origin: 'Colombo/Sri Lanka', destination: 'DEHAM', tr_ln_id: 1, container_type: '20GP', volume: 10,
-      free_days: '14', max_weight: undefined, note: undefined, special_remark: undefined, issold: undefined,
+      inq_id: 4, lin_id: 3, voyage: 'V1', vessel_name: 'V', eta: '2026-12-29', etd: '2026-12-05',
+      rate: 1650, currency: 'EUR', fcl_opening: '2026-12-01T00:00:00', fcl_cutoff: '2026-12-03T00:00:00',
+      origin: 'LKCMB', destination: 'DEHAM', tr_ln_id: 1, container_type: '20GP', volume: 10,
+      free_days: undefined, max_weight: undefined, note: undefined, special_remark: undefined, issold: undefined,
       iscancelled: true, cancellationreason: 'Rolled', cancellationfee: 200,
       surcharges: [{ rate_id: 0, type: 'BAF', amt: 50, currency: 'USD' }], schedule_id: undefined,
     })
 
-    // The entry lands in the sidebar and the rate fields reset; carrier and route stay
+    // The entry lands in the sidebar and the rate fields reset
     expect(screen.getByText('Added Manual Rates (1)')).toBeInTheDocument()
     expect(screen.getByText(/20GP: \$1,700 EUR/)).toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: 'Vessel Name' })).toHaveValue('')
     expect(screen.getByRole('checkbox', { name: 'Mark as cancelled' })).not.toBeChecked()
-    expect(origin).toHaveValue('Colombo/Sri Lanka')
   })
 
   it('adds an FAK rate and a Special rate with their own payload shapes', async () => {
