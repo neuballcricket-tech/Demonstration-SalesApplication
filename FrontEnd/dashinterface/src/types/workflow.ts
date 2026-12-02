@@ -11,6 +11,13 @@ export type WorkflowStage =
   | 'quotation-sent'
   | 'customer-response'
   | 'booking-request'
+  | 'booking-confirmed'
+  | 'release-order-received'
+  | 'shipping-instructions-generated'
+  | 'hbl-drafted'
+  | 'mbl-drafted'
+  | 'pre-advice-sent'
+  | 'pre-alert-sent'
   | 'completed'
 
 export const WORKFLOW_STAGES: { id: WorkflowStage; label: string; roles: UserRole[]; step: number; skippable?: boolean }[] = [
@@ -20,7 +27,14 @@ export const WORKFLOW_STAGES: { id: WorkflowStage; label: string; roles: UserRol
   { id: 'quotation-sent',      label: 'Quote Sent',            roles: ['CS', 'Sales'],  step: 4 },
   { id: 'customer-response',   label: 'Customer Response',     roles: ['CS', 'Sales'],  step: 5 },
   { id: 'booking-request',     label: 'Booking Request',       roles: ['CS', 'Sales'],  step: 6 },
-  { id: 'completed',           label: 'Completed',             roles: ['CS', 'Sales'],  step: 7 },
+  { id: 'booking-confirmed', label: 'Carrier Confirmed', roles: ['CS', 'Sales'], step: 7 },
+  { id: 'release-order-received', label: 'Release Order Received', roles: ['CS', 'Sales'], step: 8 },
+  { id: 'shipping-instructions-generated', label: 'Shipping Instructions Generated', roles: ['CS', 'Sales'], step: 9 },
+  { id: 'hbl-drafted', label: 'HBL Drafted', roles: ['CS', 'Sales'], step: 10 },
+  { id: 'mbl-drafted', label: 'MBL Drafted', roles: ['CS', 'Sales'], step: 11 },
+  { id: 'pre-advice-sent', label: 'Pre-Advice Sent', roles: ['CS', 'Sales'], step: 12 },
+  { id: 'pre-alert-sent', label: 'Pre-Alert Sent', roles: ['CS', 'Sales'], step: 13 },
+  { id: 'completed',           label: 'Completed',             roles: ['CS', 'Sales'],  step: 14 },
 ]
 
 /** Display helper - join role labels for a stage (e.g. "CS / Sales") */

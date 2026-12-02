@@ -243,11 +243,11 @@ export interface UseWorkspaceActionsParams {
   setBlActiveTab: React.Dispatch<React.SetStateAction<'mbl' | 'hbl'>>
   setPaCopied: React.Dispatch<React.SetStateAction<boolean>>
   onAdvanceWorkflow: (inquiryId: string, nextStage: WorkflowStage, skipApi?: boolean) => void
-  onConfirmBooking: (bookingId: string, vesselName: string, voyageNumber: string) => void
-  onMarkRaAssigned: (bookingId: string, raNumber: string, vessel: string, carrier: string) => void
+  onConfirmBooking: (bookingId: string, vesselName: string, voyageNumber: string, skipApi?: boolean) => Promise<void>
+  onMarkRaAssigned: (bookingId: string, raNumber: string, vessel: string, carrier: string) => Promise<void>
   onRevertBookingRequest: (bookingId: string) => void
-  onAttachReleaseOrder: (bookingId: string, fields: ReleaseOrderFields) => void
-  onReleaseBooking: (bookingId: string, note: string) => void
+  onAttachReleaseOrder: (bookingId: string, fields: ReleaseOrderFields) => Promise<void>
+  onReleaseBooking: (bookingId: string, note: string) => Promise<void>
   onAcknowledgeProcurement: (bookingId: string) => void
   onCreateBooking: (payload: {
     customer_name: string; quote_id: string; shipping_line: string;
@@ -260,7 +260,7 @@ export interface UseWorkspaceActionsParams {
     booking_type?: string; reefer_temp?: string; delivery_agent?: string;
     vessel?: string; voyage?: string; rate_remark?: string;
     containers?: { type: string; qty: number }[];
-  }) => string
+  }) => Promise<string>
   onSetBookingSiCutoff: (bookingId: string, date: string) => void
   onSetBookingBlCutoff: (bookingId: string, date: string) => void
   onSetBookingVgmCutoff: (bookingId: string, date: string) => void

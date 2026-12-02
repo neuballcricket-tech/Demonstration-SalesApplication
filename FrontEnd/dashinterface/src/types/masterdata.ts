@@ -1,5 +1,5 @@
 export interface PortRecord {
-  port_id: number
+  unlocode: string
   name: string
   country: string
 }
@@ -25,7 +25,7 @@ export function portOptions(ports: PortRecord[]): { value: string; label?: strin
   const opts: { value: string; label?: string }[] = []
   for (const p of ports) {
     const display = `${p.name}/${p.country}`
-    const code = PORT_UNLOCODES[p.name]
+    const code = p.unlocode || PORT_UNLOCODES[p.name]
     opts.push({ value: display, label: code })
     if (code) opts.push({ value: code, label: display })
   }

@@ -5,13 +5,14 @@ import { BE_TO_FE_BOOKING_STATUS, type BackendBookingStatus } from '../../../typ
 export const STATUS_TONE: Record<string, BadgeProps['tone']> = {
   'Pending Liner':   'warning',
   'RA Assigned':     'info',
-  'Liner Confirmed': 'success',
+  'Booking Request Successful': 'success',
+  'Release Order Received': 'orange',
   'Released':        'orange',
   'Cancelled':       'danger',
   'Booking Failed':  'danger',
 }
 
-/** App label for a booking status: backend names such as `request_booking_success` become "Liner Confirmed" and `request_booking_failure` "Booking Failed"; other text is shown as it is. */
+/** App label for a booking status: backend names such as `request_booking_success` become "Booking Request Successful" and `request_booking_failure` "Booking Failed"; other text is shown as it is. */
 export function bookingStatusLabel(status: string | null | undefined): string {
   if (!status) return '-'
   if (status === 'request_booking_failure') return 'Booking Failed'

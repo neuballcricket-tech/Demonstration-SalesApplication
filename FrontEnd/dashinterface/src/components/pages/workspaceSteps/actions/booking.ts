@@ -3,7 +3,7 @@
 import type { Booking } from '../../../../types'
 import { BACKEND_ACTOR_ID } from '../../../../api'
 import type { WorkspaceItem } from '../types'
-import { buildInttraPrefill } from '../inttraForm'
+import { buildInttraPrefill, findBookingLiner } from '../inttraForm'
 import type { UseWorkspaceActionsParams, NextStepAction } from './params'
 
 export function acknowledgeProcurementAction(p: UseWorkspaceActionsParams, item: WorkspaceItem) {
@@ -151,7 +151,7 @@ export function confirmLinerBookingAction(p: UseWorkspaceActionsParams, item: Wo
   // Prefill INTTRA form from booking + inquiry data
   const cbBkg = item.sourceData.booking as Booking
   const cbInq = inquiries.find(i => i.inq_id === cbBkg.inq_id)
-  const cbLiner = linerList.find(l => l.name.toLowerCase() === cbBkg.shipping_line.toLowerCase())
+  const cbLiner = findBookingLiner(cbBkg, linerList)
   setInttraForm(buildInttraPrefill(cbBkg, cbInq, cbLiner, activeEmployee.name))
   setInttraError(null)
   // Drop the previous booking's backend validation so its can_submit=false can't block this one
@@ -305,12 +305,13 @@ export function createVesselBookingAction(p: UseWorkspaceActionsParams, item: Wo
   setActionModal(item)
 }
 
-export function bookingRequestSubmit(p: UseWorkspaceActionsParams, modal: WorkspaceItem, nextStepAction: NextStepAction) {
+/** The onCreateBooking payload for the booking-request form (handleModalSubmit awaits the save). */
+export function bookingRequestPayload(p: UseWorkspaceActionsParams, modal: WorkspaceItem): Parameters<UseWorkspaceActionsParams['onCreateBooking']>[0] {
   const {
-    linerList, activeRole, activeEmployee, bkShippingLine, bkContainerType, bkContainers, bkCommodity,
+    linerList, bkShippingLine, bkContainerType, bkContainers, bkCommodity,
     bkCargoReadyDate, bkVessel, bkVesselEtd, bkVoyage, bkPod, bkContractNo, bkAgreedRate, bkRateRemark,
     bkDeliveryTerm, bkHsCode, bkBlType, bkBookingType, bkReeferTemp, bkDeliveryAgent, bkSpecificRouting,
-    bkRaNumber, onAdvanceWorkflow, onCreateBooking, onLogActivity, onFlash,
+    bkRaNumber,
   } = p
   const { inquiry, acceptedQuotation: aqSubmit } = modal.sourceData
   const ctnSummary = bkContainers.map(c => `${c.qty}x${c.type}`).join(', ')
@@ -318,7 +319,7 @@ export function bookingRequestSubmit(p: UseWorkspaceActionsParams, modal: Worksp
   const resolvedLinId = aqSubmit?.lin_id ?? linerList.find(l => l.name.toLowerCase() === bkShippingLine.toLowerCase())?.lin_id
   const resolvedCommodityId = aqSubmit?.commodity ?? inquiry.com_ids?.[0]
 
-  const bookingId = onCreateBooking({
+  return {
     customer_name: aqSubmit?.client_name ?? inquiry.customer_name,
     quote_id: inquiry.id,
     shipping_line: bkShippingLine,
@@ -368,9 +369,21 @@ export function bookingRequestSubmit(p: UseWorkspaceActionsParams, modal: Worksp
     voyage: bkVoyage || undefined,
     rate_remark: bkRateRemark || undefined,
     containers: bkContainers,
-  })
-  // Workflow auto-advances via POST /booking-requests; skip manual API call if backend IDs present
-  onAdvanceWorkflow(inquiry.id, 'completed', !!(inquiry.inq_id && resolvedLinId))
+  }
+}
+
+/** After the booking is saved: stage, activity log and toast. */
+export function bookingRequestSubmit(p: UseWorkspaceActionsParams, modal: WorkspaceItem, bookingId: string, nextStepAction: NextStepAction) {
+  const {
+    activeRole, activeEmployee, bkShippingLine, bkContainers, bkCommodity,
+    bkCargoReadyDate, bkVessel, bkVoyage, bkPod, bkContractNo, bkAgreedRate, bkRateRemark,
+    bkDeliveryTerm, bkHsCode, bkBlType, bkBookingType, bkReeferTemp, bkDeliveryAgent,
+    bkRaNumber, onAdvanceWorkflow, onLogActivity, onFlash,
+  } = p
+  const { inquiry } = modal.sourceData
+  const ctnSummary = bkContainers.map(c => `${c.qty}x${c.type}`).join(', ')
+  // Workflow auto-advances via POST /booking-requests
+  onAdvanceWorkflow(inquiry.id, 'booking-request', true)
   const noteParts = [
     ctnSummary,
     bkShippingLine || 'Any carrier',
@@ -407,12 +420,11 @@ export function reviewBookingRequestSubmit(p: UseWorkspaceActionsParams, modal: 
   const {
     activeRole, activeEmployee, bkShippingLine, bkContainers, bkCommodity, bkCargoReadyDate, bkVessel,
     bkVoyage, bkPod, bkContractNo, bkAgreedRate, bkRateRemark, bkDeliveryTerm, bkHsCode, bkBlType,
-    bkBookingType, bkReeferTemp, bkDeliveryAgent, bkSpecificRouting, bkRaNumber, onMarkRaAssigned,
+    bkBookingType, bkReeferTemp, bkDeliveryAgent, bkSpecificRouting, bkRaNumber,
     onLogActivity, onFlash,
   } = p
   const { booking: rbBkg } = modal.sourceData
-  // Assign the RA number - booking moves to proc-booking step for liner confirmation
-  onMarkRaAssigned(rbBkg.id, bkRaNumber, [bkVessel, bkVoyage].filter(Boolean).join(' / ') || '', bkShippingLine)
+  // handleModalSubmit has already assigned the RA number (onMarkRaAssigned)
   const rbNoteParts = [
     bkContainers.map(c => `${c.qty}x${c.type}`).join(', '),
     bkShippingLine && `Carrier: ${bkShippingLine}`,
@@ -448,12 +460,12 @@ export function reviewBookingRequestSubmit(p: UseWorkspaceActionsParams, modal: 
 
 export function confirmLinerBookingSubmit(p: UseWorkspaceActionsParams, modal: WorkspaceItem, nextStepAction: NextStepAction) {
   const {
-    activeRole, activeEmployee, formNote, linerBooked, onConfirmBooking, onRevertBookingRequest,
+    activeRole, activeEmployee, formNote, linerBooked, onRevertBookingRequest,
     onLogActivity, onFlash,
   } = p
   const { booking: cbBkg } = modal.sourceData
   if (linerBooked === 'yes') {
-    onConfirmBooking(cbBkg.id, cbBkg.vessel_name, cbBkg.voyage_number)
+    // handleModalSubmit has already confirmed the booking (onConfirmBooking)
     onLogActivity({
       actor_role: activeRole,
       actor_id: activeEmployee.id,
@@ -482,9 +494,9 @@ export function confirmLinerBookingSubmit(p: UseWorkspaceActionsParams, modal: W
 }
 
 export function confirmBookingSubmit(p: UseWorkspaceActionsParams, modal: WorkspaceItem) {
-  const { activeRole, activeEmployee, formVessel, formVoyage, formNote, onConfirmBooking, onLogActivity } = p
+  const { activeRole, activeEmployee, formVessel, formVoyage, formNote, onLogActivity } = p
   const { booking } = modal.sourceData
-  onConfirmBooking(booking.id, formVessel, formVoyage)
+  // handleModalSubmit has already confirmed the booking (onConfirmBooking)
   const confirmNotes = [
     `Vessel: ${formVessel || 'TBD'}, Voyage: ${formVoyage || 'TBD'}`,
     formNote ?? '',

@@ -1,5 +1,5 @@
 import {
-  WORKFLOW_STAGES, stageRoleLabel, isSpotInquiry, daysUntil,
+  WORKFLOW_STAGES, hasReceivedReleaseOrder, isSpotInquiry, daysUntil,
   type Inquiry, type Booking, type Quote, type Customer, type ActivityEntry, type ContainerLine,
   type CompletedRateRequest, type UserRole,
 } from '../../../types'
@@ -62,9 +62,9 @@ export function buildPendingItems({
       const containerLabel = containers.map(c => `${c.quantity}x ${c.containerType}`).join(', ')
       const routeLabel = `${inq.origin} → ${container.destination || inq.destination}`
 
-      let title = ''
-      let actionKind = 'advance-workflow'
-      let actionLabel = `Push to ${stageRoleLabel(resolvedNextStage)}`
+      let title: string
+      let actionKind: string
+      let actionLabel: string
 
       switch (inq.workflow_stage) {
         case 'rate-check':
@@ -97,7 +97,7 @@ export function buildPendingItems({
         case 'booking-request':
           continue // booking-request items are built from GET /quotations/accepted below
         default:
-          title = `${stage.label} - ${inq.customer_name}`
+          continue
       }
 
       // Attach saved rate request data for quotation-prep and quotation-sent work items
@@ -273,7 +273,7 @@ export function buildPendingItems({
         })
       }
 
-      if (bkg.status === 'Liner Confirmed' && !bkg.release_order_attached && (!role || role === 'Procurement')) {
+      if (bkg.status === 'Booking Request Successful' && !bkg.release_order_attached && (!role || role === 'Procurement')) {
         pending.push({
           type: 'booking',
           refId: bkg.id,
@@ -289,7 +289,7 @@ export function buildPendingItems({
         })
       }
 
-      if (bkg.status === 'Liner Confirmed' && !bkg.released_by && bkg.release_order_attached && (!role || role === 'CS')) {
+      if (bkg.status === 'Release Order Received' && bkg.released_by == null && bkg.release_order_attached && (!role || role === 'CS')) {
         pending.push({
           type: 'booking',
           refId: bkg.id,
@@ -324,7 +324,7 @@ export function buildPendingItems({
 
     // --- From Bookings (record cutoff schedule) ---
     for (const bkg of bookings) {
-      if (bkg.status !== 'Released') continue
+      if (!hasReceivedReleaseOrder(bkg.status)) continue
       if (role && role !== 'CS') continue
       const hasCutoff = activityLog.some(a => a.ref_id === bkg.id && a.action.includes('Recorded vessel cutoff schedule'))
       if (hasCutoff) continue
@@ -349,7 +349,7 @@ export function buildPendingItems({
       if (bkg.si_requested) continue
       const cutoffDate = bkg.bl_cutoff_date || bkg.si_cutoff_date
       if (!cutoffDate) continue
-      if (bkg.status !== 'Liner Confirmed' && bkg.status !== 'Released') continue
+      if (!hasReceivedReleaseOrder(bkg.status)) continue
       if (role && role !== 'CS') continue
 
       const dLeft = daysUntil(cutoffDate)
@@ -388,7 +388,7 @@ export function buildPendingItems({
       if (bkg.si_submitted) continue
       const hasCutoffDates = bkg.si_cutoff_date || bkg.bl_cutoff_date || bkg.vgm_cutoff_date
       if (!hasCutoffDates) continue
-      if (bkg.status !== 'Liner Confirmed' && bkg.status !== 'Released') continue
+      if (!hasReceivedReleaseOrder(bkg.status)) continue
       if (role && role !== 'CS') continue
 
       pending.push({
@@ -411,7 +411,7 @@ export function buildPendingItems({
       if (bkg.liner_bl_instruction_generated) continue
       const hasCutoffDates = bkg.si_cutoff_date || bkg.bl_cutoff_date || bkg.vgm_cutoff_date
       if (!hasCutoffDates) continue
-      if (bkg.status !== 'Liner Confirmed' && bkg.status !== 'Released') continue
+      if (!hasReceivedReleaseOrder(bkg.status)) continue
       if (role && role !== 'CS') continue
 
       pending.push({
@@ -433,7 +433,7 @@ export function buildPendingItems({
     for (const bkg of bookings) {
       if (!bkg.liner_bl_instruction_generated) continue
       if (bkg.bl_vessel_confirmed) continue
-      if (bkg.status !== 'Liner Confirmed' && bkg.status !== 'Released') continue
+      if (!hasReceivedReleaseOrder(bkg.status)) continue
       if (role && role !== 'CS') continue
 
       pending.push({
@@ -455,7 +455,7 @@ export function buildPendingItems({
     for (const bkg of bookings) {
       if (!bkg.bl_vessel_confirmed) continue
       if (bkg.bl_booking_created) continue
-      if (bkg.status !== 'Liner Confirmed' && bkg.status !== 'Released') continue
+      if (!hasReceivedReleaseOrder(bkg.status)) continue
       if (role && role !== 'CS') continue
 
       pending.push({
@@ -477,7 +477,7 @@ export function buildPendingItems({
     for (const bkg of bookings) {
       if (!bkg.bl_booking_created) continue
       if (bkg.draft_bl_sent) continue
-      if (bkg.status !== 'Liner Confirmed' && bkg.status !== 'Released') continue
+      if (!hasReceivedReleaseOrder(bkg.status)) continue
       if (role && role !== 'CS') continue
 
       pending.push({
@@ -499,7 +499,7 @@ export function buildPendingItems({
     for (const bkg of bookings) {
       if (!bkg.draft_bl_sent) continue
       if (bkg.house_bl_created) continue
-      if (bkg.status !== 'Liner Confirmed' && bkg.status !== 'Released') continue
+      if (!hasReceivedReleaseOrder(bkg.status)) continue
       if (role && role !== 'CS') continue
 
       pending.push({
@@ -521,7 +521,7 @@ export function buildPendingItems({
     for (const bkg of bookings) {
       if (!bkg.draft_bl_sent) continue
       if (bkg.master_bl_recorded) continue
-      if (bkg.status !== 'Liner Confirmed' && bkg.status !== 'Released') continue
+      if (!hasReceivedReleaseOrder(bkg.status)) continue
       if (role && role !== 'CS') continue
 
       pending.push({
@@ -545,7 +545,7 @@ export function buildPendingItems({
       if (bkg.pre_advice_sent) continue
       const hasCutoffDates = bkg.si_cutoff_date || bkg.bl_cutoff_date || bkg.vgm_cutoff_date
       if (!hasCutoffDates) continue
-      if (bkg.status !== 'Liner Confirmed' && bkg.status !== 'Released') continue
+      if (!hasReceivedReleaseOrder(bkg.status)) continue
       if (role && role !== 'CS') continue
 
       const blCutoff = bkg.bl_cutoff_date || bkg.si_cutoff_date
@@ -598,7 +598,7 @@ export function buildPendingItems({
         if (!bkg.liner_bl_instruction_generated) continue
       }
       if (bkg.bl_status && bkg.bl_status !== 'pending') continue
-      if (bkg.status !== 'Liner Confirmed' && bkg.status !== 'Released') continue
+      if (!hasReceivedReleaseOrder(bkg.status)) continue
       if (role && role !== 'CS') continue
 
       const blLabel = isDtd ? 'House BL' : 'Master BL'

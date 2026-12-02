@@ -66,12 +66,14 @@ export function apiGetIncomingRateRequests(): Promise<IncomingRateRequest[]> {
 /** Fetch aggregate schedule + rate data for the given schedule IDs and client. */
 export function apiGetAggregateScheduleRates(params: {
   cli_id: number
-  schedule_ids: number[]
+  schedule_ids?: number[]
   request_id: number
 }): Promise<AggregateScheduleRatesResponse> {
   const qs = new URLSearchParams()
   qs.set('cli_id', String(params.cli_id))
-  qs.set('schedule_ids', params.schedule_ids.join(','))
+  if (params.schedule_ids && params.schedule_ids.length > 0) {
+    qs.set('schedule_ids', params.schedule_ids.join(','))
+  }
   qs.set('request_id', String(params.request_id))
   return get<AggregateScheduleRatesResponse>(`/inquiries/schedules/aggregate-rates?${qs.toString()}`)
 }

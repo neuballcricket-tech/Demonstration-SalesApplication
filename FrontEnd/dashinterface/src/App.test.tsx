@@ -25,10 +25,19 @@ vi.mock('./components/pages/Workspace', async () => {
     initialStep?: string
     onFlash: (msg: string, action?: { label: string; onClick: () => void }) => void
     onStartRateCheck: (inquiry: object, container: undefined, variant: string) => void
+    onCreateBooking: (payload: object) => Promise<string>
+    onAttachReleaseOrder: (bookingId: string, fields: object) => Promise<void>
+    onReleaseBooking: (bookingId: string, note: string) => Promise<void>
+  }
+  const bookingPayload = {
+    customer_name: 'Acme', quote_id: '40', shipping_line: 'MSC', container_type: "20'GP", quantity: 1,
+    origin: 'LKCMB', destination: 'DEHAM', is_urgent: false, booked_by: 9, notes: '', inq_id: 40, cli_id: 3, bl_type: 'Seaway Bill',
   }
   return {
-    default: function Workspace({ inquiries, bookings, initialStep, onFlash, onStartRateCheck, ...lists }: Props) {
+    default: function Workspace({ inquiries, bookings, initialStep, onFlash, onStartRateCheck, onCreateBooking, onAttachReleaseOrder, onReleaseBooking, ...lists }: Props) {
       const [dialogOpen, setDialogOpen] = useState(false)
+      const [result, setResult] = useState('')
+      const report = (p: Promise<unknown>) => p.then(r => setResult(`ok ${r ?? ''}`), (e: Error) => setResult(`error: ${e.message}`))
       const [step] = useState(initialStep ?? 'first') // read once, as the real page does
       return (
         <>
@@ -36,6 +45,7 @@ vi.mock('./components/pages/Workspace', async () => {
           <p>Step: {step}</p>
           <p>Lists: {[lists.completedRateRequests, lists.unsentQuotations, lists.sentQuotations, lists.acceptedQuotations].map(l => l?.length ?? 0).join('/')}</p>
           <pre data-testid="bookings">{JSON.stringify(bookings)}</pre>
+          <p data-testid="stages">{inquiries.map(i => i.workflow_stage ?? 'none').join(',')}</p>
           <ul>{inquiries.flatMap(i => i.containers ?? []).map((c, i) => <li key={i}>{c.commodityType}</li>)}</ul>
           <button onClick={() => setDialogOpen(true)}>Open dialog</button>
           <Modal isOpen={dialogOpen} onClose={() => setDialogOpen(false)} title="Note">
@@ -45,6 +55,11 @@ vi.mock('./components/pages/Workspace', async () => {
           <button onClick={() => onStartRateCheck({ id: '1' }, undefined, 'cs-sales')}>Check rates</button>
           <button onClick={() => onFlash('Note saved')}>Flash info</button>
           <button onClick={() => onFlash('Could not save the note')}>Flash error</button>
+          <button onClick={() => report(onCreateBooking({ ...bookingPayload, lin_id: 2 }))}>Create booking</button>
+          <button onClick={() => report(onCreateBooking(bookingPayload))}>Create booking without carrier</button>
+          <button onClick={() => report(onAttachReleaseOrder(bookings[0]?.id ?? '', { reference_nbr: 'REF-1', cargo_weight: '12.5' }))}>Attach release order</button>
+          <button onClick={() => report(onReleaseBooking(bookings[0]?.id ?? '', 'Sent by email'))}>Release booking</button>
+          <p data-testid="action-result">{result}</p>
         </>
       )
     },
@@ -322,11 +337,136 @@ describe('App booking mapping', () => {
     const [full, sparse] = JSON.parse(output.textContent!) as Booking[]
     expect(full).toMatchObject({
       customer_name: 'TEST-AUDIT-FIX Client (delete me)', shipping_line: 'MSC', container_type: "40'RF", quantity: 2,
-      commodity: 'Frozen fish', rate_remark: 'All in', booked_by: 7, confirmed_by: 5, confirmed_at: '2026-12-02T09:30:00',
+      commodity: 'Frozen fish', rate_remark: 'All in', booked_by: 7, confirmed_by: 5, status: 'RA Assigned',
     })
+    // confirmed_at is set only once the liner booking succeeded
+    expect(full.confirmed_at).toBeNull()
     // No liner: blank, so screens show their own "No liner" text instead of "Liner #null"
     expect(sparse).toMatchObject({ customer_name: 'Client #3', shipping_line: '', container_type: 'TANKER', quantity: 1 })
     expect(sparse.commodity).toBeUndefined()
+  })
+})
+
+describe('App booking queues and saves', () => {
+  type Call = { method: string; path: string; body: unknown }
+  let calls: Call[]
+  let body: Record<string, unknown>
+  const record = (booking_id: number, status: string, over: object = {}) => ({
+    booking_id, inq_id: 40, cli_id: 3, emp_id_cs: 7, emp_id_proc: 5, lin_id: 2, origin: 'LKCMB', destination: 'DEHAM',
+    status, created_at: '2026-12-01T08:00:00', reviewed_at: null, updated_at: '2026-12-02T10:00:00', client_name: 'Acme',
+    qty: 1, container_type: '20GP', ...over,
+  })
+
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    calls = []
+    body = {
+      'GET /booking-requests/made': [record(1, 'request_initiated'), record(1, 'request_initiated')],
+      'GET /booking-requests/reviewed': [record(2, 'request_reviewed')],
+      'GET /booking-requests/release-orders': [
+        { ro_id: 9, booking_id: 3, inq_id: 41, cli_id: 4, client_name: 'Beta', origin: 'LKCMB', destination: 'NLRTM', qty: 2, container_type: '40HC', liner_ref: 'LR-3', cargo_weight: 8 },
+      ],
+      'GET /liners': [{ lin_id: 2, name: 'MSC' }],
+      'GET /quotations/accepted': [{ inq_id: 40 }, { inq_id: 41 }],
+      'POST /booking-requests': { booking_id: 77 },
+      'POST /booking-requests/release-orders': { ro_id: 12 },
+    }
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET'
+      const path = new URL(url, 'http://localhost').pathname.replace(/^\/api/, '')
+      calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined })
+      const key = Object.keys(body).find(k => k === `${method} ${path}`)
+      const value = key ? body[key] : []
+      if (value instanceof Response) return value
+      return new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    sessionStorage.setItem('loggedInEmployeeId', '9')
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    sessionStorage.clear()
+  })
+  const shownBookings = async (count: number) => {
+    const output = await screen.findByTestId('bookings')
+    await waitFor(() => expect(JSON.parse(output.textContent ?? '[]')).toHaveLength(count))
+    return JSON.parse(output.textContent!) as Booking[]
+  }
+
+  it('merges the made and reviewed queues once each and adds a booking known only from its release order', async () => {
+    render(<App />)
+    const [made, reviewed, fromOrder] = await shownBookings(3)
+    expect(made).toMatchObject({ id: 'BKG-1', status: 'Pending Liner' })
+    expect(reviewed).toMatchObject({ id: 'BKG-2', status: 'RA Assigned', shipping_line: 'MSC' })
+    expect(fromOrder).toMatchObject({
+      id: 'BKG-3', booking_id: 3, inq_id: 41, customer_name: 'Beta', origin: 'LKCMB', destination: 'NLRTM', quantity: 2,
+      container_type: '40HC', status: 'Release Order Received', release_order_attached: true, ro_id: 9,
+    })
+    expect(fromOrder.release_order_fields).toMatchObject({ reference_nbr: 'LR-3', cargo_weight: '8' })
+  })
+
+  it('maps the new backend workflow stages; an unknown stage is left unset instead of becoming rate-check', async () => {
+    const inq = (inq_id: number, workflow_stage: string) => ({ inq_id, cli_id: 3, name: 'Acme', origin: 'LKCMB', destination: 'DEHAM', workflow_stage })
+    body['GET /inquiries/inquiries'] = [inq(1, 'booking_confirmed'), inq(2, 'release_order_received'), inq(3, 'pre_alert_sent'), inq(4, 'stage_from_the_future')]
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('stages')).toHaveTextContent('booking-confirmed,release-order-received,pre-alert-sent,none'))
+  })
+
+  it('keeps the queues that loaded when another fails, and warns only when all three fail', async () => {
+    body['GET /booking-requests/made'] = new Response('{}', { status: 500 })
+    const { unmount } = render(<App />)
+    const [reviewed] = await shownBookings(2)
+    expect(reviewed.id).toBe('BKG-2')
+    unmount()
+
+    body['GET /booking-requests/reviewed'] = new Response('{}', { status: 500 })
+    body['GET /booking-requests/release-orders'] = new Response('{}', { status: 500 })
+    render(<App />)
+    await waitFor(() => expect(console.warn).toHaveBeenCalledWith('[loadAppData] Could not load bookings:', expect.objectContaining({ message: 'Booking queues could not be loaded' })))
+    expect(JSON.parse(screen.getByTestId('bookings').textContent!)).toEqual([])
+  })
+
+  it('creates a booking only after the backend saved it, with its id, and drops its accepted quotation', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await shownBookings(3)
+    await waitFor(() => expect(screen.getByText(/^Lists:/)).toHaveTextContent('0/0/0/2'))
+
+    await user.click(screen.getByRole('button', { name: 'Create booking without carrier' }))
+    expect(await screen.findByTestId('action-result')).toHaveTextContent('error: Select a carrier and a saved inquiry before creating the booking')
+    expect(calls.some(c => c.method === 'POST' && c.path === '/booking-requests')).toBe(false)
+
+    await user.click(screen.getByRole('button', { name: 'Create booking' }))
+    await waitFor(() => expect(screen.getByTestId('action-result')).toHaveTextContent('ok BKG-77'))
+    expect(calls.find(c => c.method === 'POST' && c.path === '/booking-requests')?.body).toMatchObject({ inq_id: 40, lin_id: 2, bl_type: 'SEAWAY_BILL' })
+    const [created] = await shownBookings(4)
+    expect(created).toMatchObject({ id: 'BKG-77', booking_id: 77, status: 'Pending Liner', bl_type: 'SEAWAY_BILL' })
+    expect(screen.getByText(/^Lists:/)).toHaveTextContent('0/0/0/1')
+  })
+
+  it('attaches a release order after the backend saved it, and refuses the customer handoff before one exists', async () => {
+    const user = userEvent.setup()
+    body['GET /inquiries/inquiries'] = [{ inq_id: 40, cli_id: 3, name: 'Acme', origin: 'LKCMB', destination: 'DEHAM', workflow_stage: 'booking_request' }]
+    body['GET /inquiries/inquiries/40'] = [{ inq_id: 40, workflow_stage: 'release_order_received' }]
+    render(<App />)
+    await shownBookings(3)
+
+    await user.click(screen.getByRole('button', { name: 'Release booking' }))
+    expect(await screen.findByTestId('action-result')).toHaveTextContent('error: A received release order is required')
+
+    await user.click(screen.getByRole('button', { name: 'Attach release order' }))
+    await waitFor(() => expect(screen.getByTestId('action-result')).toHaveTextContent('ok'))
+    expect(calls.find(c => c.method === 'POST' && c.path === '/booking-requests/release-orders')?.body).toMatchObject({ booking_id: 1, inq_id: 40, liner_ref: 'REF-1', cargo_weight: 12.5 })
+    const [withOrder] = await shownBookings(3)
+    expect(withOrder).toMatchObject({ id: 'BKG-1', status: 'Release Order Received', release_order_attached: true, ro_id: 12 })
+    // The inquiry is re-read to pick up the stage the backend set (no workflow PATCH)
+    await waitFor(() => expect(calls.some(c => c.method === 'GET' && c.path === '/inquiries/inquiries/40')).toBe(true))
+    expect(calls.some(c => c.path.includes('/workflow'))).toBe(false)
+
+    await user.click(screen.getByRole('button', { name: 'Release booking' }))
+    await waitFor(() => expect(screen.getByTestId('action-result')).toHaveTextContent(/^ok/))
+    const [released] = await shownBookings(3)
+    expect(released).toMatchObject({ status: 'Release Order Received', released_by: 9, notes: 'Sent by email' })
   })
 })
 

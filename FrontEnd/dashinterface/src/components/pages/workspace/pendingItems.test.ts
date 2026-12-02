@@ -131,11 +131,42 @@ describe('buildPendingItems: bookings', () => {
   it('labels a booking with no liner as No liner in the Procurement items', () => {
     const items = build({
       activeRole: 'Procurement',
-      bookings: [booking('B-1', { status: 'RA Assigned' }), booking('B-2', { status: 'Liner Confirmed', voyage_number: 'FA248W' })],
+      bookings: [booking('B-1', { status: 'RA Assigned' }), booking('B-2', { status: 'Booking Request Successful', voyage_number: 'FA248W' })],
     })
     expect(items.map(i => i.subtitle)).toEqual([
       "2x 40'RF · No liner · RA# pending",
       "2x 40'RF · No liner · MSC GULSUN / FA248W",
     ])
+  })
+
+  it('maps the booking statuses to their steps: Procurement attaches the release order, CS hands it over once received', () => {
+    const bookings = [
+      booking('B-1', { status: 'Booking Request Successful' }),
+      booking('B-2', { status: 'Release Order Received', release_order_attached: true, released_by: null }),
+      booking('B-3', { status: 'Release Order Received', release_order_attached: true, released_by: 0 }),
+      booking('B-4', { status: 'Booking Request Successful', release_order_attached: true }),
+    ]
+    expect(build({ activeRole: 'Procurement', bookings }).map(i => `${i.refId}:${i.actionKind}`)).toEqual(['B-1:attach-release-order'])
+    const cs = build({ activeRole: 'CS', bookings }).map(i => `${i.refId}:${i.actionKind}`)
+    // released_by 0 is a recorded handoff (== null check), so B-3 has no release item
+    expect(cs.filter(k => k.endsWith('release-booking'))).toEqual(['B-2:release-booking'])
+    // The cutoff step starts once a release order is received, not at Booking Request Successful
+    expect(cs.filter(k => k.endsWith('record-cutoff'))).toEqual(['B-2:record-cutoff', 'B-3:record-cutoff'])
+  })
+
+  it('the SI reminder needs a received release order', () => {
+    const bookings = [
+      booking('B-1', { status: 'Booking Request Successful', bl_cutoff_date: '2026-12-20' }),
+      booking('B-2', { status: 'Released', bl_cutoff_date: '2026-12-20' }),
+    ]
+    expect(build({ activeRole: 'CS', bookings }).filter(i => i.actionKind === 'request-si').map(i => i.refId)).toEqual(['B-2'])
+  })
+})
+
+describe('buildPendingItems: new workflow stages', () => {
+  it('an inquiry past booking-request (e.g. release-order-received) has no generic work item', () => {
+    const stages = ['booking-confirmed', 'release-order-received', 'shipping-instructions-generated', 'hbl-drafted', 'mbl-drafted', 'pre-advice-sent', 'pre-alert-sent']
+    const items = build({ inquiries: stages.map((workflow_stage, i) => inquiry({ id: `INQ-${i}`, inq_id: i + 1, workflow_stage } as Partial<Inquiry>)) })
+    expect(items).toEqual([])
   })
 })

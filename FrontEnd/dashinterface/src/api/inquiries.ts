@@ -432,6 +432,13 @@ export const BE_STAGE_TO_FE: Record<string, string> = {
   quotation_sent:           'quotation-sent',
   customer_response:        'customer-response',
   booking_request:          'booking-request',
+  booking_confirmed: 'booking-confirmed',
+  release_order_received: 'release-order-received',
+  shipping_instructions_generated: 'shipping-instructions-generated',
+  hbl_drafted: 'hbl-drafted',
+  mbl_drafted: 'mbl-drafted',
+  pre_advice_sent: 'pre-advice-sent',
+  pre_alert_sent: 'pre-alert-sent',
   completed:                'completed',
 }
 

@@ -128,6 +128,24 @@ describe('Workspace', () => {
     expect(onRefreshWorkspaceData).toHaveBeenCalledTimes(2)
   })
 
+  it('a booking save that throws keeps the inline form open and shows the error', async () => {
+    const procurement = { ...role, activeEmployee: { id: 5, name: 'proc-test', role: 'Procurement' }, activeRole: 'Procurement' } as unknown as RoleContextValue
+    const raBooking = {
+      id: 'BKG-5', booking_id: 5, inq_id: 40, quote_id: '', customer_name: 'TEST-AUDIT-FIX Booking (delete me)', origin: 'LKCMB', destination: 'DEHAM',
+      shipping_line: 'MSC', vessel_name: 'V1', voyage_number: 'RA1', container_type: "20'GP", quantity: 1, status: 'RA Assigned',
+      is_urgent: false, booked_by: 7, confirmed_by: null, released_by: null, created_at: '', confirmed_at: null, released_at: null,
+      procurement_notified: true, notes: '',
+    }
+    const onConfirmBooking = vi.fn().mockRejectedValue(new Error('Booking has not been saved'))
+    const { onFlash, user } = renderWorkspace({ bookings: [raBooking], kycRequests: [], onConfirmBooking }, procurement)
+    await user.click(screen.getByRole('button', { name: /^TEST-AUDIT-FIX Booking/ }))
+    await user.click(await screen.findByRole('button', { name: 'Yes, booked' }))
+    await user.click(screen.getByRole('button', { name: 'Confirm Liner Booking' }))
+    await waitFor(() => expect(onFlash).toHaveBeenCalledWith('Booking has not been saved'))
+    expect(onConfirmBooking).toHaveBeenCalledWith('BKG-5', 'V1', 'RA1')
+    expect(screen.getByRole('button', { name: 'Confirm Liner Booking' })).toBeEnabled()
+  })
+
   it('a failed submit keeps the modal open and dismissable again', async () => {
     const req = deferred()
     api.apiUpdateKycStage.mockReturnValue(req.promise)

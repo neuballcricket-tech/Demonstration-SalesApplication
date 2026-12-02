@@ -222,7 +222,7 @@ export function apiCreateSpecialRate(payload: Record<string, unknown>): Promise<
 }
 
 export function apiGetPorts(): Promise<PortRecord[]> {
-  return get<PortRecord[]>('/ports')
+  return requestPort<PortRecord[]>('/liners/ports')
 }
 
 export function apiGetLiners(): Promise<LinerRecord[]> {

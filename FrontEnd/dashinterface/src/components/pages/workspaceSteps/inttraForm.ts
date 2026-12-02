@@ -235,12 +235,25 @@ const ISO_SIZE_BY_CONTAINER: Record<string, string> = {
   '20 FLAT RACK': '22P1', '40 FLAT RACK': '42P1',
 }
 
+/** Our forwarder party on INTTRA bookings, from the build env (FrontEnd/dashinterface/.env). Blank when unset. */
+export const INTTRA_FORWARDER: { name: string; companyId: string } = {
+  name: import.meta.env.VITE_INTTRA_FORWARDER_NAME ?? '',
+  companyId: import.meta.env.VITE_INTTRA_FORWARDER_COMPANY_ID ?? '',
+}
+
+/** The booking's carrier: by lin_id, else by shipping line name. */
+export function findBookingLiner(bkg: Booking, liners: LinerRecord[]): LinerRecord | undefined {
+  return liners.find(l => l.lin_id === bkg.lin_id)
+    ?? liners.find(l => l.name.toLowerCase() === bkg.shipping_line.toLowerCase())
+}
+
 /** The INTTRA form's starting values for a booking: contact, route, five parties, one reference, package, equipment and leg. */
 export function buildInttraPrefill(
   bkg: Booking, inq: Inquiry | undefined, liner: LinerRecord | undefined, contactName: string,
 ): Record<string, string> {
   const moveType = MOVE_TYPE_BY_DELIVERY[bkg.delivery_type || ''] || 'PortToPort'
   const isReefer = /RF|REEFER/i.test(bkg.container_type || '')
+  const carrierScac = liner?.scac?.trim().toUpperCase() ?? ''
   return {
     // Transaction contact
     contactName,
@@ -268,7 +281,7 @@ export function buildInttraPrefill(
     // --- Dynamic Parties (indexed) ---
     partyCount: '5',
     // 0: Carrier
-    party_0_role: 'Carrier', party_0_name: bkg.shipping_line || '', party_0_inttraId: '', party_0_alias: '', party_0_address: '', party_0_city: '', party_0_country: '', party_0_chargeCount: '0',
+    party_0_role: 'Carrier', party_0_name: liner?.name ?? bkg.shipping_line, party_0_inttraId: '', party_0_alias: carrierScac, party_0_address: '', party_0_city: '', party_0_country: '', party_0_chargeCount: '0',
     // 1: Booker
     party_1_role: 'Booker', party_1_name: 'CL SYNERGY LIMITED', party_1_inttraId: '', party_1_alias: '', party_1_address: '', party_1_city: '', party_1_country: '', party_1_chargeCount: '0',
     // 2: Shipper (with freight charge)
@@ -277,7 +290,7 @@ export function buildInttraPrefill(
     // 3: Consignee
     party_3_role: 'Consignee', party_3_name: '', party_3_inttraId: '', party_3_alias: '', party_3_address: '', party_3_city: '', party_3_country: '', party_3_chargeCount: '0',
     // 4: Forwarder
-    party_4_role: 'Forwarder', party_4_name: 'CL SYNERGY LIMITED', party_4_inttraId: '', party_4_alias: '', party_4_address: '', party_4_city: '', party_4_country: '', party_4_chargeCount: '0',
+    party_4_role: 'Forwarder', party_4_name: INTTRA_FORWARDER.name, party_4_inttraId: INTTRA_FORWARDER.companyId, party_4_alias: '', party_4_address: '', party_4_city: '', party_4_country: '', party_4_chargeCount: '0',
     // --- Dynamic References (indexed) ---
     refCount: '1',
     ref_0_type: 'ContractNumber', ref_0_value: bkg.contract_no || bkg.ra_number || '',
@@ -306,7 +319,7 @@ export function buildInttraPrefill(
     // --- Dynamic Transport Legs (indexed) ---
     legCount: '1',
     leg_0_stage: 'MainCarriage',
-    leg_0_scac: liner?.scac || '',
+    leg_0_scac: carrierScac,
     leg_0_vessel: (bkg.vessel_name || '').slice(0, 35),
     leg_0_voyage: (bkg.voyage_number || '').slice(0, 17),
     leg_0_mode: 'MaritimeTransport',
@@ -316,6 +329,29 @@ export function buildInttraPrefill(
     // Other
     generalComments: '',
     notifyMe: 'true',
+  }
+}
+
+/** Sets a party's role. Picking Forwarder fills in our forwarder name and INTTRA company ID. */
+export function setInttraPartyRole(set: FormSet, i: number, role: string) {
+  set(`party_${i}_role`, role)
+  if (role === 'Forwarder') {
+    set(`party_${i}_name`, INTTRA_FORWARDER.name)
+    set(`party_${i}_inttraId`, INTTRA_FORWARDER.companyId)
+  }
+}
+
+/** Picks the carrier party's liner: its name, its SCAC as the alias, and the SCAC on the first main-carriage leg. */
+export function setInttraPartyCarrier(f: FormGet, set: FormSet, i: number, carrier: LinerRecord | undefined) {
+  const scac = carrier?.scac?.trim().toUpperCase() ?? ''
+  set(`party_${i}_name`, carrier?.name ?? '')
+  set(`party_${i}_alias`, scac)
+  const legs = Number(f('legCount'))
+  for (let leg = 0; leg < legs; leg++) {
+    if (f(`leg_${leg}_stage`) === 'MainCarriage') {
+      set(`leg_${leg}_scac`, scac)
+      break
+    }
   }
 }
 

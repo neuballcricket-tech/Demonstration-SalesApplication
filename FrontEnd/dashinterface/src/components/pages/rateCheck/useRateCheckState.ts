@@ -108,7 +108,7 @@ export function useRateCheckState({ inquiry, container, activeEmployee }: {
   // Aggregate rate selections - keys are "schedule_id:rate_type:rate_id" e.g. "3:tariff_rates:42"
   const [selectedAggregateRateIds, setSelectedAggregateRateIds] = useState<Set<string>>(new Set())
   // Schedule-level selections (independent of rate keys - works for rate-less schedules too)
-  const [selectedScheduleIds, setSelectedScheduleIds] = useState<Set<number>>(new Set())
+  const [selectedScheduleIds, setSelectedScheduleIds] = useState<Set<number | string>>(new Set())
 
   // Notes
   const [formNote, setFormNote] = useState('')

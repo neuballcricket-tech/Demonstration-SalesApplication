@@ -23,7 +23,7 @@ const SHIPMENTS: Shipment[] = [
 
 const BOOKINGS: Booking[] = [{
   id: 'BKG-11', quote_id: 'QUO-11', customer_name: 'Acme Exports Ltd', origin: 'LKCMB', destination: 'DEHAM', shipping_line: 'Maersk',
-  vessel_name: 'Maersk Elba', voyage_number: 'EL-447E', container_type: '40HC', quantity: 2, status: 'Liner Confirmed', is_urgent: true,
+  vessel_name: 'Maersk Elba', voyage_number: 'EL-447E', container_type: '40HC', quantity: 2, status: 'Booking Request Successful', is_urgent: true,
   booked_by: 7, confirmed_by: 5, released_by: null, created_at: '2026-11-28 09:15', confirmed_at: '2026-11-28 12:00', released_at: null,
   procurement_notified: false, notes: 'Early gate-in',
 }]
@@ -120,8 +120,12 @@ describe('Shipments actions', () => {
     expect(screen.getByText('Procurement not notified')).toBeInTheDocument()
     expect(screen.getByText(/1 urgent - procurement not notified/)).toBeInTheDocument()
     const steps = within(screen.getByText('BKG-11').closest('div.rounded-card')! as HTMLElement)
-    expect(steps.getByText('Liner Confirmed', { selector: 'div' })).toHaveClass('bg-primary')
+    expect(screen.getByText(/1 booking requests successful · 0 release orders received · 0 sent to customer/)).toBeInTheDocument()
+    // Five steps: the current one is solid, earlier ones are pale, later ones are blank
+    expect(steps.getByText('Booking Request Successful', { selector: 'div' })).toHaveClass('bg-primary')
     expect(steps.getByText('CS Created')).toHaveClass('bg-primary/50')
-    expect(steps.getByText('Released to Customer')).toHaveClass('bg-canvas')
+    expect(steps.getByText('Reviewed')).toHaveClass('bg-primary/50')
+    expect(steps.getByText('Release Order Received', { selector: 'div' })).toHaveClass('bg-canvas')
+    expect(steps.getByText('Sent to Customer')).toHaveClass('bg-canvas')
   })
 })

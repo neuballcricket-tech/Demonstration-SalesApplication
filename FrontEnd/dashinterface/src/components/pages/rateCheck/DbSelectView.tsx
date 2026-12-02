@@ -16,6 +16,8 @@ export function renderDbSelect(ctx: RateCheckRenderContext) {
     aggregatePivot, handleToggleGroup, handleToggleRow, handleToggleSchedule, handleAttachManualRate, canReview,
     handleEscalate, inquiryPanel,
   } = ctx
+  // The Route Rates row is not a schedule
+  const aggregateScheduleCount = aggregatePivot.rows.filter(r => typeof r.scheduleId === 'number').length
   return (
           <div className="flex items-start">
 
@@ -96,7 +98,7 @@ export function renderDbSelect(ctx: RateCheckRenderContext) {
                   {!aggregateLoading && aggregatePivot.rows.length > 0 && (
                     <>
                       <div className="text-control font-semibold text-fg-label">
-                        {countPivotRates(aggregatePivot)} rate(s) across {aggregatePivot.rows.length} schedule(s) - select rates to include in brief
+                        {countPivotRates(aggregatePivot)} rate(s){aggregateScheduleCount > 0 ? ` across ${aggregateScheduleCount} schedule(s)` : ''} - select rates to include in brief
                       </div>
                       <SelectablePivotRateTable
                         pivot={aggregatePivot}
@@ -112,7 +114,7 @@ export function renderDbSelect(ctx: RateCheckRenderContext) {
 
                   {/* No rates found for loaded schedules */}
                   {!aggregateLoading && aggregateData && aggregatePivot.rows.length === 0 && (
-                    <div className={NOTICE_BOX}>No matching rates found for the attached schedules.</div>
+                    <div className={NOTICE_BOX}>No matching rates found for this route.</div>
                   )}
 
                   {/* Fallback: show flat schedule table if aggregate fetch failed but we have incoming schedules */}

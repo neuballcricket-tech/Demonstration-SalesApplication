@@ -127,6 +127,7 @@ export interface AggregateRate {
   max_weight: number | null
   note: string | null
   special_remark: string | null
+  remaining_volume?: number | null
 }
 
 /** Schedule + matched rates for a single schedule_id. */
@@ -151,6 +152,16 @@ export interface AggregateScheduleEntry {
     created_date?: string | null
     legs?: unknown[] | null
   }
+  tariff_rates: AggregateRate[]
+  fak_rates: AggregateRate[]
+  special_rate: AggregateRate[]
+  vessel_by_vessel_rate: AggregateRate[]
+  nac: AggregateRate[]
+  contracted_rates: AggregateRate[]
+}
+
+/** Route-level rates (not tied to a specific schedule). Returned under the "route_rates" key. */
+export interface RouteRatesEntry {
   tariff_rates: AggregateRate[]
   fak_rates: AggregateRate[]
   special_rate: AggregateRate[]

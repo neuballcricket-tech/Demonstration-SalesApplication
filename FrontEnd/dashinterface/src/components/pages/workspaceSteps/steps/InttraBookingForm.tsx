@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import { AlertTriangle, Globe, Loader2, Plus, X } from "lucide-react"
-import type { Booking, ValidationIssue } from "../../../../types"
+import { linerDisplay, type Booking, type LinerRecord, type ValidationIssue } from "../../../../types"
 import { Button, Checkbox, DatePicker, Field, Input, NumberInput, Select, Textarea, Tooltip, type Option } from "../../../ui"
 import PortCombobox from "../../../shared/PortCombobox"
 import { cn } from "../../../../lib/cn"
@@ -11,7 +11,7 @@ import {
 } from "../inttraValidation"
 import {
   INTTRA_EQUIPMENT, INTTRA_LEGS, INTTRA_PACKAGES, INTTRA_PARTIES, INTTRA_REFERENCES, addInttraRow, inttraCharges,
-  inttraCount, inttraMissingFields, removeInttraRow, type InttraList,
+  inttraCount, inttraMissingFields, removeInttraRow, setInttraPartyCarrier, setInttraPartyRole, type InttraList,
 } from "../inttraForm"
 import type { StepContext } from "./context"
 
@@ -345,8 +345,9 @@ function renderCharges(f: FormGet, set: FormSet, pi: number): ReactNode {
   )
 }
 
-function renderParties(f: FormGet, set: FormSet): ReactNode {
+function renderParties(f: FormGet, set: FormSet, linerList: LinerRecord[]): ReactNode {
   const pc = inttraCount(f, INTTRA_PARTIES)
+  const carrierOptions: Option[] = linerList.map(liner => ({ value: liner.name, label: linerDisplay(liner) }))
   return (
     <section className="flex flex-col gap-3">
       {listHead("Parties", pc, "Add Party", () => addInttraRow(f, set, INTTRA_PARTIES))}
@@ -358,11 +359,18 @@ function renderParties(f: FormGet, set: FormSet): ReactNode {
             {rowHead(title, `Remove party ${i + 1}`, () => removeInttraRow(f, set, INTTRA_PARTIES, i))}
             <div className={GRID}>
               <Field label="Role" required>
-                {ids => <Select {...ids} value={f(`party_${i}_role`)} onChange={v => set(`party_${i}_role`, v)} options={ROLES} />}
+                {ids => <Select {...ids} value={f(`party_${i}_role`)} onChange={v => setInttraPartyRole(set, i, v)} options={ROLES} />}
               </Field>
-              <Field label="Name" required>
-                {ids => <Input {...ids} value={f(`party_${i}_name`)} onChange={e => set(`party_${i}_name`, e.target.value)} />}
-              </Field>
+              {f(`party_${i}_role`) === 'Carrier' ? (
+                <Field label="Carrier" required>
+                  {ids => <Select {...ids} value={f(`party_${i}_name`)} placeholder="Select carrier" options={carrierOptions}
+                    onChange={v => setInttraPartyCarrier(f, set, i, linerList.find(liner => liner.name === v))} />}
+                </Field>
+              ) : (
+                <Field label="Name" required>
+                  {ids => <Input {...ids} value={f(`party_${i}_name`)} onChange={e => set(`party_${i}_name`, e.target.value)} />}
+                </Field>
+              )}
               <Field label="INTTRA Company ID">
                 {ids => <Input {...ids} value={f(`party_${i}_inttraId`)} onChange={e => set(`party_${i}_inttraId`, e.target.value)} placeholder="ID" />}
               </Field>
@@ -551,7 +559,7 @@ function renderSubmit(stepCtx: StepContext): ReactNode {
 
 /** "INTTRA Booking" tab of the Booking step: the full INTTRA booking request, checked locally and by the backend. */
 export function renderInttraBookingForm(stepCtx: StepContext, cbBkg: Booking): ReactNode {
-  const { inttraField: f, setInttraField: set, inttraError } = stepCtx
+  const { inttraField: f, setInttraField: set, inttraError, linerList } = stepCtx
   return (
     <div className="flex flex-col gap-4">
       <StepHeader title="INTTRA BOOKING REQUEST" subtitle={cbBkg.customer_name} />
@@ -560,7 +568,7 @@ export function renderInttraBookingForm(stepCtx: StepContext, cbBkg: Booking): R
       {renderShipment(f, set)}
       {renderLocations(f, set)}
       {renderLegs(f, set)}
-      {renderParties(f, set)}
+      {renderParties(f, set, linerList)}
       {renderReferences(f, set)}
       {renderPackages(f, set)}
       {renderEquipment(f, set)}

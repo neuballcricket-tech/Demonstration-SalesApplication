@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Booking, Inquiry, LinerRecord } from '../../../types'
 import {
-  INTTRA_LEGS, INTTRA_PARTIES, addInttraRow, buildInttraPrefill, inttraCharges, inttraMissingFields, removeInttraRow,
+  INTTRA_FORWARDER, INTTRA_LEGS, INTTRA_PARTIES, addInttraRow, buildInttraPrefill, findBookingLiner, inttraCharges,
+  inttraMissingFields, removeInttraRow, setInttraPartyCarrier, setInttraPartyRole,
 } from './inttraForm'
 import { parseBackendErrors } from './inttraValidation'
 
@@ -57,6 +58,43 @@ describe('buildInttraPrefill', () => {
     expect(f.leg_0_scac).toBe('')
     expect(buildInttraPrefill(booking({ container_type: 'odd' }), undefined, undefined, 'x').eq_0_sizeCode).toBe('22G1')
   })
+
+  it('fills the forwarder party from the build env (FrontEnd/dashinterface/.env)', () => {
+    expect(INTTRA_FORWARDER).toEqual({ name: 'CLSynergy Pvt Ltd', companyId: '809794' })
+    const f = buildInttraPrefill(booking(), inq, liner, 'Tester')
+    expect(f).toMatchObject({ party_4_role: 'Forwarder', party_4_name: 'CLSynergy Pvt Ltd', party_4_inttraId: '809794' })
+  })
+
+  it("takes the carrier by the booking's lin_id before its name, with the SCAC trimmed and upper-case on the alias and the leg", () => {
+    const liners = [liner, { lin_id: 2, name: 'MSC', scac: ' mscu ' } as LinerRecord]
+    const byId = findBookingLiner(booking({ lin_id: 2, shipping_line: 'Maersk' }), liners)
+    expect(byId?.name).toBe('MSC')
+    expect(findBookingLiner(booking({ shipping_line: 'maersk' }), liners)?.lin_id).toBe(1)
+    const f = buildInttraPrefill(booking({ lin_id: 2, shipping_line: 'Maersk' }), inq, byId, 'Tester')
+    expect(f).toMatchObject({ party_0_role: 'Carrier', party_0_name: 'MSC', party_0_alias: 'MSCU', leg_0_scac: 'MSCU' })
+    // No liner found: the booking's shipping line, no alias
+    expect(buildInttraPrefill(booking({ shipping_line: 'Unknown Line' }), inq, undefined, 'Tester'))
+      .toMatchObject({ party_0_name: 'Unknown Line', party_0_alias: '', leg_0_scac: '' })
+  })
+})
+
+describe('INTTRA party pickers', () => {
+  it('picking the Forwarder role fills our forwarder name and INTTRA company ID; other roles change only the role', () => {
+    const fm = form({ party_3_name: 'Someone' })
+    setInttraPartyRole(fm.set, 3, 'Consignee')
+    expect(fm.values).toEqual({ party_3_name: 'Someone', party_3_role: 'Consignee' })
+    setInttraPartyRole(fm.set, 3, 'Forwarder')
+    expect(fm.values).toMatchObject({ party_3_role: 'Forwarder', party_3_name: 'CLSynergy Pvt Ltd', party_3_inttraId: '809794' })
+  })
+
+  it('picking a carrier sets its name, its SCAC as alias and on the first main-carriage leg only', () => {
+    const fm = form({ legCount: '3', leg_0_stage: 'PreCarriage', leg_1_stage: 'MainCarriage', leg_2_stage: 'MainCarriage', leg_2_scac: 'OLD' })
+    setInttraPartyCarrier(fm.get, fm.set, 0, { lin_id: 2, name: 'MSC', scac: 'mscu ' } as LinerRecord)
+    expect(fm.values).toMatchObject({ party_0_name: 'MSC', party_0_alias: 'MSCU', leg_1_scac: 'MSCU', leg_2_scac: 'OLD' })
+    expect(fm.values.leg_0_scac).toBeUndefined()
+    setInttraPartyCarrier(fm.get, fm.set, 0, undefined)
+    expect(fm.values).toMatchObject({ party_0_name: '', party_0_alias: '', leg_1_scac: '' })
+  })
 })
 
 describe('inttraMissingFields', () => {
@@ -68,12 +106,14 @@ describe('inttraMissingFields', () => {
     ])
   })
 
-  it('a prefilled form still needs the contact email or phone, the INTTRA company ID and the SCAC', () => {
+  it('a prefilled form still needs the contact email or phone and the SCAC (the forwarder brings its INTTRA company ID)', () => {
     const f = buildInttraPrefill(booking({ contract_no: 'C-1', commodity: 'Tea', hs_code: '0902' }), { cargo_weight: 100 } as Inquiry, undefined, 'Tester')
     expect(inttraMissingFields(k => f[k] ?? '')).toEqual([
-      'Contact Email or Phone', 'INTTRA Company ID on Shipper or Forwarder', 'Transport Leg (carrier SCAC)',
+      'Contact Email or Phone', 'Transport Leg (carrier SCAC)',
     ])
-    const done: Record<string, string> = { ...f, contactPhone: '+94', party_2_inttraId: '123', leg_0_scac: 'MAEU' }
+    // Without the env value the Shipper or Forwarder company ID is missing again
+    expect(inttraMissingFields(k => (k === 'party_4_inttraId' ? '' : f[k] ?? ''))).toContain('INTTRA Company ID on Shipper or Forwarder')
+    const done: Record<string, string> = { ...f, contactPhone: '+94', leg_0_scac: 'MAEU' }
     expect(inttraMissingFields(k => done[k] ?? '')).toEqual([])
   })
 })

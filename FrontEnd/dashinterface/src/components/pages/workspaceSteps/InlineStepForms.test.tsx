@@ -260,7 +260,7 @@ const paFieldProps = (fields: Record<string, string>, over: Partial<InlineStepFo
 })
 
 describe('InlineStepForms send-pre-advice', () => {
-  const paBooking = booking({ status: 'Liner Confirmed', delivery_type: 'door-to-door', bl_cutoff_date: '2026-12-05' } as Partial<Booking>)
+  const paBooking = booking({ status: 'Booking Request Successful', delivery_type: 'door-to-door', bl_cutoff_date: '2026-12-05' } as Partial<Booking>)
 
   it('renders labelled fields; read-only ones stay read-only; typing updates the field', async () => {
     const user = userEvent.setup()
@@ -340,7 +340,7 @@ describe('InlineStepForms send-pre-alert', () => {
 })
 
 describe('InlineStepForms release-booking', () => {
-  const rbBooking = booking({ status: 'Liner Confirmed', release_order_attached: true, release_order_fields: ro })
+  const rbBooking = booking({ status: 'Release Order Received', release_order_attached: true, release_order_fields: ro })
   const rbProps = (over: Partial<InlineStepFormsProps> = {}): Partial<InlineStepFormsProps> => ({
     releasePhase: 'review', setReleasePhase: () => {},
     releaseDraft: '', setReleaseDraft: () => {},
@@ -360,7 +360,7 @@ describe('InlineStepForms release-booking', () => {
   })
 
   it('review without a release order: shows the notice and disables Proceed', () => {
-    renderStep('release-booking', booking({ status: 'Liner Confirmed' }), rbProps())
+    renderStep('release-booking', booking({ status: 'Booking Request Successful' }), rbProps())
     expect(screen.getByText('No Release Order Attached')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Proceed to Release/ })).toBeDisabled()
   })
@@ -406,7 +406,7 @@ describe('InlineStepForms attach-release-order', () => {
     // The updater reads e.target.value, so it is applied while the change event runs, as React does.
     const applied: ReleaseOrderFields[] = []
     const setRoFields = vi.fn((u: ReleaseOrderFields | ((f: ReleaseOrderFields) => ReleaseOrderFields)) => { applied.push(typeof u === 'function' ? u(emptyRo) : u) })
-    const { unmount } = renderStep('attach-release-order', booking({ status: 'Liner Confirmed' }), { roFields: emptyRo, setRoFields })
+    const { unmount } = renderStep('attach-release-order', booking({ status: 'Booking Request Successful' }), { roFields: emptyRo, setRoFields })
     for (const name of ['Pick Up Empty Date', 'Validity Expiration', 'Cut-Off Date', 'ETD', 'ETA (Destination)']) {
       expect(screen.getByRole('group', { name })).toBeInTheDocument()
     }
@@ -415,7 +415,7 @@ describe('InlineStepForms attach-release-order', () => {
     await user.type(screen.getByRole('textbox', { name: 'Reference Nbr' }), 'E')
     expect(applied).toEqual([{ ...emptyRo, reference_nbr: 'E' }])
     unmount()
-    renderStep('attach-release-order', booking({ status: 'Liner Confirmed' }), { roFields: { ...emptyRo, reference_nbr: 'EBKG1' }, setRoFields })
+    renderStep('attach-release-order', booking({ status: 'Booking Request Successful' }), { roFields: { ...emptyRo, reference_nbr: 'EBKG1' }, setRoFields })
     expect(screen.getByRole('button', { name: /Send Release Order to CS/ })).toBeEnabled()
   })
 })
@@ -1112,6 +1112,34 @@ describe('InlineStepForms confirm-liner-booking booking method', () => {
     expect(within(shipper).getByRole('button', { name: /Charge 3 payment term/ })).toHaveTextContent('Collect')
     await user.click(within(shipper).getByRole('button', { name: 'Remove party 3' }))
     expect(setInttraField).toHaveBeenCalledWith('partyCount', '2')
+  })
+  it('the Carrier party picks a liner from the list (name, SCAC alias, main leg SCAC); Forwarder fills our forwarder', async () => {
+    const user = userEvent.setup()
+    const setInttraField = vi.fn()
+    const linerList = [
+      { lin_id: 1, name: 'Maersk', scac: 'MAEU', is_on_intra: true, has_portal: false },
+      { lin_id: 2, name: 'MSC', scac: 'mscu', is_on_intra: true, has_portal: false },
+    ]
+    renderStep('confirm-liner-booking', cbBooking, inttraProps({ setInttraField, linerList }))
+    const carrierParty = screen.getByRole('region', { name: 'Party 1' })
+    expect(within(carrierParty).queryByRole('textbox', { name: /^Name/ })).not.toBeInTheDocument()
+    // The liner Select is labelled Carrier and shows the picked liner
+    const carrier = within(carrierParty).getByRole('button', { name: 'Maersk – MAEU Carrier' })
+    expect(carrier).toHaveTextContent('Maersk – MAEU')
+    await user.click(carrier)
+    await user.click(screen.getByRole('option', { name: 'MSC – mscu' }))
+    expect(setInttraField).toHaveBeenCalledWith('party_0_name', 'MSC')
+    expect(setInttraField).toHaveBeenCalledWith('party_0_alias', 'MSCU')
+    expect(setInttraField).toHaveBeenCalledWith('leg_0_scac', 'MSCU')
+
+    setInttraField.mockClear()
+    const booker = screen.getByRole('region', { name: 'Party 2' })
+    expect(within(booker).getByRole('textbox', { name: /^Name/ })).toHaveValue('CL')
+    await user.click(within(booker).getByRole('button', { name: /Role/ }))
+    await user.click(screen.getByRole('option', { name: 'Forwarder' }))
+    expect(setInttraField).toHaveBeenCalledWith('party_1_role', 'Forwarder')
+    expect(setInttraField).toHaveBeenCalledWith('party_1_name', 'CLSynergy Pvt Ltd')
+    expect(setInttraField).toHaveBeenCalledWith('party_1_inttraId', '809794')
   })
 })
 

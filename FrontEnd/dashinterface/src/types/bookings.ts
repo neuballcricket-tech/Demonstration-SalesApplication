@@ -1,7 +1,7 @@
 import type { DeliveryType } from './inquiry'
 
 // ==================== BOOKINGS ====================
-export type BookingStatus = 'Pending Liner' | 'RA Assigned' | 'Liner Confirmed' | 'Released' | 'Cancelled'
+export type BookingStatus = 'Pending Liner' | 'RA Assigned' | 'Booking Request Successful' | 'Release Order Received' | 'Released' | 'Cancelled'
 
 // Backend booking status enum - matches the API exactly
 export type BackendBookingStatus =
@@ -10,21 +10,28 @@ export type BackendBookingStatus =
   | 'request_booking_success'
   | 'request_booking_failure'
   | 'release_order_received'
+  | 'release_order_sent_to_customer'
 
 export const FE_TO_BE_BOOKING_STATUS: Record<BookingStatus, BackendBookingStatus> = {
   'Pending Liner':    'request_initiated',
   'RA Assigned':      'request_reviewed',
-  'Liner Confirmed':  'request_booking_success',
-  'Released':         'release_order_received',
+  'Booking Request Successful':  'request_booking_success',
+  'Release Order Received': 'release_order_received',
+  'Released':         'release_order_sent_to_customer',
   'Cancelled':        'request_initiated',
 }
 
 export const BE_TO_FE_BOOKING_STATUS: Record<BackendBookingStatus, BookingStatus> = {
   request_initiated:        'Pending Liner',
   request_reviewed:         'RA Assigned',
-  request_booking_success:  'Liner Confirmed',
+  request_booking_success:  'Booking Request Successful',
   request_booking_failure:  'Pending Liner',
-  release_order_received:   'Released',
+  release_order_received:          'Release Order Received',
+  release_order_sent_to_customer:  'Released',
+}
+
+export function hasReceivedReleaseOrder(status: BookingStatus): boolean {
+  return status === 'Release Order Received' || status === 'Released'
 }
 
 export interface Booking {

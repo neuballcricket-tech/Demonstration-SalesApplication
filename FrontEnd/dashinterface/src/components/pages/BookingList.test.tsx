@@ -24,7 +24,7 @@ const booking = (over: Partial<Booking>): Booking => ({
 
 const BOOKINGS: Booking[] = [
   booking({ id: 'BKG-1', is_urgent: true, si_cutoff_date: '2026-11-28', vgm_cutoff_date: '2026-12-02', notes: 'Early gate-in' }),
-  booking({ id: 'BKG-2', customer_name: 'Pacific Freight Inc', destination: 'AEJEA', shipping_line: 'MSC', status: 'Liner Confirmed', created_at: '2026-11-27 10:00', si_submitted: true }),
+  booking({ id: 'BKG-2', customer_name: 'Pacific Freight Inc', destination: 'AEJEA', shipping_line: 'MSC', status: 'Booking Request Successful', created_at: '2026-11-27 10:00', si_submitted: true }),
   booking({ id: 'BKG-3', customer_name: 'Sierra Engineering', origin: 'CNNGB', destination: 'LKCMB', shipping_line: 'MSC', status: 'Released', created_at: '2026-11-29 08:00', vessel_name: '' }),
   booking({ id: 'BKG-4', customer_name: 'Acme Exports Ltd', origin: 'INNSA', destination: 'USNYC', shipping_line: 'Hapag-Lloyd', status: 'RA Assigned', created_at: '2026-11-25 16:20' }),
 ]
@@ -85,8 +85,10 @@ describe('BookingList filters', () => {
 
   it('narrows by status with the shared Select, and "All" can be picked again', async () => {
     const user = renderPage()
-    await pickStatus(user, 'Released')
+    await pickStatus(user, 'Release Order Sent to Customer')
     expect(shownIds()).toEqual(['BKG-3'])
+    // A Released booking reads as sent to the customer
+    expect(within(screen.getByRole('table')).getByText('Release Order Sent to Customer')).toBeInTheDocument()
     await pickStatus(user, 'Cancelled')
     expect(shownIds()).toEqual([])
     await pickStatus(user, 'All')
@@ -106,7 +108,7 @@ describe('BookingList filters', () => {
     expect(screen.queryByRole('button', { name: 'Clear created date' })).not.toBeInTheDocument()
 
     await user.type(screen.getByRole('textbox', { name: 'Customer' }), 'pacific')
-    await pickStatus(user, 'Liner Confirmed')
+    await pickStatus(user, 'Booking Request Successful')
     expect(shownIds()).toEqual(['BKG-2'])
     await user.click(screen.getByRole('button', { name: 'Clear all filters' }))
     expect(shownIds()).toHaveLength(4)

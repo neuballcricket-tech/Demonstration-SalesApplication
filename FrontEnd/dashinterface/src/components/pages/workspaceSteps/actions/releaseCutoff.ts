@@ -155,14 +155,9 @@ export function sendPreAlertAction(p: UseWorkspaceActionsParams, item: Workspace
   setActionModal(item)
 }
 
-export function attachReleaseOrderSubmit(p: UseWorkspaceActionsParams, nextStepAction: NextStepAction) {
-  const {
-    activeRole, activeEmployee, actionModal, selectedItem, formNote, roFields, onAttachReleaseOrder,
-    onLogActivity, onFlash,
-  } = p
-  const roBkg = (actionModal?.sourceData?.booking ?? selectedItem?.sourceData?.booking) as Booking
-  if (!roBkg) return
-  onAttachReleaseOrder(roBkg.id, roFields)
+/** After the release order is saved (handleModalSubmit awaits onAttachReleaseOrder): activity log and toast. */
+export function attachReleaseOrderSubmit(p: UseWorkspaceActionsParams, roBkg: Booking, nextStepAction: NextStepAction) {
+  const { activeRole, activeEmployee, formNote, roFields, onLogActivity, onFlash } = p
   onLogActivity({
     actor_role: activeRole,
     actor_id: activeEmployee.id,
@@ -179,10 +174,10 @@ export function attachReleaseOrderSubmit(p: UseWorkspaceActionsParams, nextStepA
 export function releaseBookingSubmit(p: UseWorkspaceActionsParams, modal: WorkspaceItem, nextStepAction: NextStepAction) {
   const {
     activeRole, activeEmployee, formNote, sendMethod, customerContactEmail, customerContactPhone,
-    onReleaseBooking, onLogActivity, onFlash,
+    onLogActivity, onFlash,
   } = p
   const { booking } = modal.sourceData
-  onReleaseBooking(booking.id, formNote)
+  // handleModalSubmit has already recorded the handoff (onReleaseBooking)
   const sendVia = sendMethod === 'email'
     ? `via Email to ${customerContactEmail}`
     : `via WhatsApp to ${customerContactPhone || 'customer'}`

@@ -92,7 +92,7 @@ export type RateCheckRenderContext = {
   aggregateData: AggregateScheduleRatesResponse | null
   aggregateLoading: boolean
   selectedAggregateRateIds: Set<string>
-  selectedScheduleIds: Set<number>
+  selectedScheduleIds: Set<number | string>
   formNote: string
   setFormNote: Dispatch<SetStateAction<string>>
   dest: string
@@ -107,7 +107,7 @@ export type RateCheckRenderContext = {
   aggregatePivot: SelectablePivotResult
   handleToggleGroup: (row: SelectablePivotRow, rateType: string) => void
   handleToggleRow: (row: SelectablePivotRow) => void
-  handleToggleSchedule: (scheduleId: number) => void
+  handleToggleSchedule: (scheduleId: number | string) => void
   handleAttachManualRate: (row: SelectablePivotRow) => void
   canReview: boolean
   addEntryToBrief: () => void

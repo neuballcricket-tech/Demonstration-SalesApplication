@@ -19,10 +19,10 @@ const PIVOT_TD = 'border-b border-l border-line-soft px-1 py-1.5 align-middle te
 export function SelectablePivotRateTable({ pivot, selectedIds, selectedScheduleIds, onToggleGroup, onToggleSchedule, onAttachManualRate, emptyMessage }: {
   pivot: SelectablePivotResult
   selectedIds: Set<string>
-  selectedScheduleIds: Set<number>
+  selectedScheduleIds: Set<number | string>
   onToggleGroup: (row: SelectablePivotRow, rateType: string) => void
   onToggleRow: (row: SelectablePivotRow) => void
-  onToggleSchedule: (scheduleId: number) => void
+  onToggleSchedule: (scheduleId: number | string) => void
   onAttachManualRate?: (row: SelectablePivotRow) => void
   emptyMessage?: string
 }) {

@@ -44,6 +44,14 @@ function setup(over: Partial<UseWorkspaceActionsParams> = {}) {
 
 beforeEach(() => vi.clearAllMocks())
 
+// setActionModal gets an updater that clears only the submitted item
+function expectClosed(setActionModal: ReturnType<typeof vi.fn>, submitted: WorkspaceItem | null) {
+  const update = setActionModal.mock.calls.at(-1)![0] as (current: WorkspaceItem | null) => WorkspaceItem | null
+  expect(update(submitted)).toBeNull()
+  const other = item('send-kyc')
+  expect(update(other)).toBe(other)
+}
+
 describe('handleAction prefills', () => {
   it('review-booking-request fills the form from the booking record, not its notes', () => {
     const { handleAction, fns } = setup()
@@ -114,10 +122,11 @@ describe('handleModalSubmit confirm-liner-booking, INTTRA tab', () => {
     const { handleModalSubmit, fns } = setup(inttra)
     await handleModalSubmit()
     expect(apiSubmitInttraBooking).toHaveBeenCalledWith(42, expect.objectContaining({ moveType: 'PortToPort' }))
-    expect(fns.onConfirmBooking).toHaveBeenCalledWith('BKG-1', 'V1', 'RA1')
+    // skipApi: the INTTRA submit already confirmed the booking on the backend
+    expect(fns.onConfirmBooking).toHaveBeenCalledWith('BKG-1', 'V1', 'RA1', true)
     expect(fns.onLogActivity).toHaveBeenCalledWith(expect.objectContaining({ ref_id: 'BKG-1', pushed_to: 'CS' }))
     expect(fns.onFlash).toHaveBeenCalledWith('INTTRA booking submitted - TEST-AUDIT-FIX (delete me)', undefined)
-    expect(fns.setActionModal).toHaveBeenCalledWith(null)
+    expectClosed(fns.setActionModal, modal)
   })
 
   it('the manual tab still confirms without calling INTTRA', async () => {
@@ -125,7 +134,106 @@ describe('handleModalSubmit confirm-liner-booking, INTTRA tab', () => {
     await handleModalSubmit()
     expect(apiValidateInttraBooking).not.toHaveBeenCalled()
     expect(fns.onConfirmBooking).toHaveBeenCalledWith('BKG-1', 'V1', 'RA1')
-    expect(fns.setActionModal).toHaveBeenCalledWith(null)
+    expectClosed(fns.setActionModal, modal)
+  })
+
+  it('the INTTRA path keeps the form open when the booking cannot be confirmed locally', async () => {
+    vi.mocked(apiValidateInttraBooking).mockResolvedValue(null)
+    vi.mocked(apiSubmitInttraBooking).mockResolvedValue({})
+    const { handleModalSubmit, fns } = setup({ ...inttra, onConfirmBooking: vi.fn().mockRejectedValue(new Error('Booking has not been saved')) })
+    await handleModalSubmit()
+    expect(fns.setInttraError).toHaveBeenLastCalledWith('Booking has not been saved')
+    expect(fns.onLogActivity).not.toHaveBeenCalled()
+    expect(fns.setActionModal).not.toHaveBeenCalled()
+  })
+})
+
+describe('handleModalSubmit booking saves App awaits', () => {
+  const inquiry = { id: '40', inq_id: 40, cli_id: 3, customer_name: 'TEST-AUDIT-FIX (delete me)', origin: 'LKCMB', destination: 'DEHAM', request: '' }
+  const bookingFields = {
+    bkShippingLine: 'Maersk', bkContainerType: "20'GP", bkContainers: [{ type: "20'GP", qty: 2 }], bkPod: '', bkRaNumber: 'RA-9',
+    bkVessel: 'V1', bkVoyage: '7W', bkAgreedRate: '', bkBlType: 'Seaway Bill',
+  }
+
+  it('booking-request: logs the id the backend gave and keeps the inquiry at booking-request (the POST moved it)', async () => {
+    const modal = item('booking-request', { inquiry })
+    const onCreateBooking = vi.fn().mockResolvedValue('BKG-77')
+    const { handleModalSubmit, fns } = setup({ ...bookingFields, actionModal: modal, onCreateBooking } as Partial<UseWorkspaceActionsParams>)
+    await handleModalSubmit()
+    expect(onCreateBooking).toHaveBeenCalledWith(expect.objectContaining({ inq_id: 40, cli_id: 3, lin_id: 1, quantity: 2, bl_type: 'Seaway Bill' }))
+    expect(fns.onAdvanceWorkflow).toHaveBeenCalledWith('40', 'booking-request', true)
+    expect(fns.onLogActivity).toHaveBeenCalledWith(expect.objectContaining({ action: 'Booking request BKG-77 created and sent to Procurement.' }))
+    expectClosed(fns.setActionModal, modal)
+  })
+
+  it('booking-request: a failed save rejects (Workspace shows it) and changes nothing', async () => {
+    const onCreateBooking = vi.fn().mockRejectedValue(new Error('Select a carrier and a saved inquiry before creating the booking'))
+    const { handleModalSubmit, fns } = setup({ ...bookingFields, actionModal: item('booking-request', { inquiry }), onCreateBooking } as Partial<UseWorkspaceActionsParams>)
+    await expect(handleModalSubmit()).rejects.toThrow('Select a carrier and a saved inquiry before creating the booking')
+    expect(fns.onAdvanceWorkflow).not.toHaveBeenCalled()
+    expect(fns.onLogActivity).not.toHaveBeenCalled()
+    expect(fns.setActionModal).not.toHaveBeenCalled()
+  })
+
+  it('review-booking-request: logs only after the RA number is saved', async () => {
+    let saved = false
+    const onMarkRaAssigned = vi.fn(async () => { saved = true })
+    const onLogActivity = vi.fn(() => expect(saved).toBe(true))
+    const modal = item('review-booking-request')
+    const { handleModalSubmit, fns } = setup({ ...bookingFields, actionModal: modal, onMarkRaAssigned, onLogActivity } as Partial<UseWorkspaceActionsParams>)
+    await handleModalSubmit()
+    expect(onMarkRaAssigned).toHaveBeenCalledWith('BKG-1', 'RA-9', 'V1 / 7W', 'Maersk')
+    expect(onLogActivity).toHaveBeenCalledTimes(1)
+    expectClosed(fns.setActionModal, modal)
+  })
+
+  it('confirm-booking: awaits the confirmation with the typed vessel and voyage', async () => {
+    const onConfirmBooking = vi.fn().mockResolvedValue(undefined)
+    const modal = item('confirm-booking')
+    const { handleModalSubmit, fns } = setup({ actionModal: modal, formVessel: 'EVER ACE', formVoyage: '12E', onConfirmBooking })
+    await handleModalSubmit()
+    expect(onConfirmBooking).toHaveBeenCalledWith('BKG-1', 'EVER ACE', '12E')
+    expect(fns.onLogActivity).toHaveBeenCalledWith(expect.objectContaining({ action: 'Liner confirmed. Vessel: EVER ACE, Voyage: 12E.' }))
+    expectClosed(fns.setActionModal, modal)
+  })
+
+  it('attach-release-order: a failed save flashes and keeps the form open; a saved one logs and closes', async () => {
+    const roItem = item('attach-release-order')
+    const failing = setup({ selectedItem: roItem, onAttachReleaseOrder: vi.fn().mockRejectedValue(new Error('Booking has not been saved')), roFields: { reference_nbr: 'R1' } } as unknown as Partial<UseWorkspaceActionsParams>)
+    await failing.handleModalSubmit(null)
+    expect(failing.fns.onFlash).toHaveBeenCalledWith('Could not save release order: Booking has not been saved')
+    expect(failing.fns.onLogActivity).not.toHaveBeenCalled()
+    expect(failing.fns.setActionModal).not.toHaveBeenCalled()
+
+    const onAttachReleaseOrder = vi.fn().mockResolvedValue(undefined)
+    const ok = setup({ selectedItem: roItem, onAttachReleaseOrder, roFields: { reference_nbr: 'R1' } } as unknown as Partial<UseWorkspaceActionsParams>)
+    await ok.handleModalSubmit(null)
+    expect(onAttachReleaseOrder).toHaveBeenCalledWith('BKG-1', { reference_nbr: 'R1' })
+    expect(ok.fns.onFlash).toHaveBeenCalledWith('Release order sent to CS - TEST-AUDIT-FIX (delete me)', undefined)
+  })
+
+  it('release-booking: a refused handoff flashes and keeps the form open', async () => {
+    const onReleaseBooking = vi.fn().mockRejectedValue(new Error('A received release order is required'))
+    const { handleModalSubmit, fns } = setup({ actionModal: item('release-booking'), onReleaseBooking, sendMethod: 'email' } as Partial<UseWorkspaceActionsParams>)
+    await handleModalSubmit()
+    expect(fns.onFlash).toHaveBeenCalledWith('Could not record customer handoff: A received release order is required')
+    expect(fns.onLogActivity).not.toHaveBeenCalled()
+    expect(fns.setActionModal).not.toHaveBeenCalled()
+  })
+})
+
+describe('handleModalSubmit with a stale actionModal (another item opened earlier)', () => {
+  it('the inline panel submits its own item: attach-release-order is saved, not the stale quotation', async () => {
+    const stale = item('prepare-quotation', { inquiry: { id: 'INQ-1', inq_id: 7 }, rateRequest: { options: [] } })
+    const onAttachReleaseOrder = vi.fn().mockResolvedValue(undefined)
+    const { handleModalSubmit, fns } = setup({ actionModal: stale, selectedItem: item('attach-release-order'), onAttachReleaseOrder, roFields: {} } as unknown as Partial<UseWorkspaceActionsParams>)
+    await handleModalSubmit(null)
+    expect(onAttachReleaseOrder).toHaveBeenCalledWith('BKG-1', {})
+    expect(apiCreateQuotation).not.toHaveBeenCalled()
+    expect(fns.onFlash).not.toHaveBeenCalledWith('Select a matching rate before saving the quotation')
+    // The stale item is left as it is
+    const update = fns.setActionModal.mock.calls.at(-1)![0] as (current: WorkspaceItem | null) => WorkspaceItem | null
+    expect(update(stale)).toBe(stale)
   })
 })
 

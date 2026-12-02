@@ -78,9 +78,14 @@ export interface BackendBookingRecord {
   container_type: string
 }
 
-/** Fetch all booking requests for the current user. */
+/** Fetch initiated booking requests. */
 export function apiGetBookingRequests(): Promise<BackendBookingRecord[]> {
   return get<BackendBookingRecord[]>('/booking-requests/made')
+}
+
+/** Fetch reviewed requests assigned to the current procurement employee. */
+export function apiGetReviewedBookingRequests(): Promise<BackendBookingRecord[]> {
+  return get<BackendBookingRecord[]>('/booking-requests/reviewed')
 }
 
 /** Shape of a release order record returned by GET /booking-requests/release-orders */
@@ -89,6 +94,13 @@ export interface BackendReleaseOrderRecord {
   booking_id: number
   inq_id: number
   cli_id: number
+  emp_id?: number
+  client_name?: string
+  origin?: string
+  destination?: string
+  qty?: number
+  container_type?: string
+  created_at?: string
   liner_ref?: string
   empty_pickup?: string
   validity_exp?: string
@@ -110,7 +122,7 @@ export function apiCreateBookingRequest(
   return post<{ booking_id: number }>('/booking-requests', data)
 }
 
-/** Partial update of booking request fields (no status side-effect). */
+/** Partial update of booking request fields. */
 export function apiPatchBookingRequest(
   bookingId: number,
   data: Partial<BookingRequestPayload>
@@ -126,7 +138,7 @@ export function apiReviewBookingRequest(
   return patch<Record<string, unknown>>(`/booking-requests/${bookingId}/review`, data)
 }
 
-/** Confirm booking with liner (status → request_booking_success, workflow → completed). */
+/** Confirm booking with liner (status → request_booking_success; inquiry stage is unchanged). */
 export function apiConfirmBookingRequest(
   bookingId: number
 ): Promise<Record<string, unknown>> {
@@ -222,7 +234,7 @@ export function apiSearchInttraBooking(
 // Release Orders
 // ---------------------------------------------------------------------------
 
-/** Create a release order for a confirmed booking. Auto-sets workflow → booking_confirmed. */
+/** Create a release order for a confirmed booking. Sets booking status and inquiry stage to release_order_received. */
 export function apiCreateReleaseOrder(
   data: BackendReleaseOrderPayload
 ): Promise<Record<string, unknown>> {

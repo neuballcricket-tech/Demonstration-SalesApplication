@@ -1,12 +1,12 @@
 // ---------------------------------------------------------------------------
 // useWorkspaceActions -- extracted from Workspace.tsx
 // Case bodies live in ./actions/ (one file per step group). The modal cases that await an API
-// call (the five quotation/KYC submits and the INTTRA path of confirm-liner-booking) stay inline
-// in handleModalSubmit so setActionModal(null) runs in the same tick as before.
+// call (the quotation/KYC submits, confirm-liner-booking, and the booking saves that App now
+// awaits) keep the await inline in handleModalSubmit: return keeps the form open, break closes it.
 // This is a plain factory function (not a React hook) that returns callbacks.
 // ---------------------------------------------------------------------------
 
-import type { Inquiry, WorkflowStage, ContainerLine, CompletedRateRequest } from '../../../types'
+import type { Booking, Inquiry, WorkflowStage, ContainerLine, CompletedRateRequest } from '../../../types'
 import {
   apiCreateKycRequest, apiCreateQuotation, apiPatchQuotation, apiMarkQuotationSent,
   apiRecordQuotationResponse, apiUpdateKycStage, apiUploadQuotationDocument, BACKEND_ACTOR_ID,
@@ -30,7 +30,7 @@ import {
 import {
   acknowledgeProcurementAction, bookingRequestAction, reviewBookingRequestAction,
   confirmLinerBookingAction, confirmBookingAction, saveVesselScheduleAction, createVesselBookingAction,
-  bookingRequestSubmit, reviewBookingRequestSubmit, confirmLinerBookingSubmit, confirmBookingSubmit,
+  bookingRequestPayload, bookingRequestSubmit, reviewBookingRequestSubmit, confirmLinerBookingSubmit, confirmBookingSubmit,
 } from './actions/booking'
 import {
   requestSiAction, submitSiAction, saveDraftBlAction, generateSiAction, createHblAction, createBlAction,
@@ -65,6 +65,8 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
     onAdvanceWorkflow, onUpdateCustomerKyc, onLogActivity, onFlash, onStartRateCheck,
     onSetKycPendingClients, onSetKycRequests, onRefreshKycRequests,
     procBookingTab, inttraField, setInttraLoading, setInttraError, onConfirmBooking,
+    bkShippingLine, bkVessel, bkVoyage, bkRaNumber, roFields, formVessel, formVoyage, linerBooked,
+    onCreateBooking, onMarkRaAssigned, onAttachReleaseOrder, onReleaseBooking,
   } = p
 
   const handleAction = async (item: WorkspaceItem) => {
@@ -170,9 +172,11 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
 
   }
 
-  const handleModalSubmit = async () => {
+  // item: the step being submitted. The modal passes actionModal; the inline panel passes the
+  // selected item's own actionModal (or null), so a stale actionModal from another item is never sent.
+  const handleModalSubmit = async (item: WorkspaceItem | null = actionModal) => {
     // attach-release-order renders inline without requiring actionModal - allow it through
-    const effectiveKind = actionModal?.actionKind ?? (selectedItem?.actionKind === 'attach-release-order' ? 'attach-release-order' : null)
+    const effectiveKind = item?.actionKind ?? (selectedItem?.actionKind === 'attach-release-order' ? 'attach-release-order' : null)
     if (!effectiveKind) return
     // Compute next-step action for interactive toast navigation
     // Skip for actions that push work to a different department (unless Admin who sees all)
@@ -184,10 +188,12 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
       const nxt = cur ? roleSteps.find(s => s.stepNumber === cur.stepNumber + 1) : null
       return nxt ? { label: `Go to ${nxt.label}`, onClick: () => setActiveStep(nxt.key) } : undefined
     })()
-    // Every kind except attach-release-order is only reachable with actionModal set
-    // (see effectiveKind above), so `modal` is actionModal whenever it is open.
-    const modal = actionModal ?? selectedItem
+    // Every kind except attach-release-order is only reachable with an item
+    // (see effectiveKind above), so `modal` is the submitted item whenever it is set.
+    const modal = item ?? selectedItem
     if (!modal) return
+    // The helpers below read p.actionModal; give them the submitted item
+    const q: UseWorkspaceActionsParams = { ...p, actionModal: item }
     switch (effectiveKind) {
       case 'send-kyc': {
         const { customer, inquiry: kycInquiry, kycClient: pendingKycClient } = modal.sourceData
@@ -520,15 +526,31 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
         }
         break
       }
-      case 'booking-request':
-        bookingRequestSubmit(p, modal, nextStepAction)
+      case 'booking-request': {
+        // App saves the booking first; a failure throws, so the form stays open with the error
+        const bookingId = await onCreateBooking(bookingRequestPayload(p, modal))
+        bookingRequestSubmit(p, modal, bookingId, nextStepAction)
         break
-      case 'review-booking-request':
+      }
+      case 'review-booking-request': {
+        const { booking: rbBkg } = modal.sourceData
+        // Assign the RA number - booking moves to proc-booking step for liner confirmation
+        await onMarkRaAssigned(rbBkg.id, bkRaNumber, [bkVessel, bkVoyage].filter(Boolean).join(' / ') || '', bkShippingLine)
         reviewBookingRequestSubmit(p, modal, nextStepAction)
         break
-      case 'attach-release-order':
-        attachReleaseOrderSubmit(p, nextStepAction)
+      }
+      case 'attach-release-order': {
+        const roBkg = (item?.sourceData?.booking ?? selectedItem?.sourceData?.booking) as Booking | undefined
+        if (!roBkg) break
+        try {
+          await onAttachReleaseOrder(roBkg.id, roFields)
+        } catch (err) {
+          onFlash(`Could not save release order: ${errorText(err)}`)
+          return  // keep the form open with the user's input
+        }
+        attachReleaseOrderSubmit(p, roBkg, nextStepAction)
         break
+      }
       case 'confirm-liner-booking': {
         // Inline (not in actions/booking.ts) because the INTTRA path awaits the backend.
         const { booking: cbBkg } = modal.sourceData
@@ -552,7 +574,8 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
             }
 
             await apiSubmitInttraBooking(cbBkg.inq_id, payload)
-            onConfirmBooking(cbBkg.id, cbBkg.vessel_name, cbBkg.voyage_number)
+            // The INTTRA submit already confirmed the booking on the backend
+            await onConfirmBooking(cbBkg.id, cbBkg.vessel_name, cbBkg.voyage_number, true)
             onLogActivity({
               actor_role: activeRole,
               actor_id: activeEmployee.id,
@@ -575,15 +598,27 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
         }
 
         // --- Manual booking confirmation ---
+        if (linerBooked === 'yes') await onConfirmBooking(cbBkg.id, cbBkg.vessel_name, cbBkg.voyage_number)
         confirmLinerBookingSubmit(p, modal, nextStepAction)
         break
       }
-      case 'confirm-booking':
+      case 'confirm-booking': {
+        const { booking } = modal.sourceData
+        await onConfirmBooking(booking.id, formVessel, formVoyage)
         confirmBookingSubmit(p, modal)
         break
-      case 'release-booking':
+      }
+      case 'release-booking': {
+        const { booking } = modal.sourceData
+        try {
+          await onReleaseBooking(booking.id, formNote)
+        } catch (err) {
+          onFlash(`Could not record customer handoff: ${errorText(err)}`)
+          return  // keep the form open with the user's input
+        }
         releaseBookingSubmit(p, modal, nextStepAction)
         break
+      }
       case 'record-cutoff':
         recordCutoffSubmit(p, modal, nextStepAction)
         break
@@ -600,10 +635,10 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
         generateSiSubmit(p, modal, nextStepAction)
         break
       case 'create-hbl':
-        createHblSubmit(p, nextStepAction)
+        createHblSubmit(q, nextStepAction)
         break
       case 'create-bl':
-        createBlSubmit(p, nextStepAction)
+        createBlSubmit(q, nextStepAction)
         break
       case 'send-pre-advice':
         sendPreAdviceSubmit(p, modal, nextStepAction)
@@ -624,7 +659,8 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
         approveQuoteSubmit(p, modal)
         break
     }
-    setActionModal(null)
+    // Close only the submitted item; the user may have opened another one meanwhile
+    setActionModal(current => current === item ? null : current)
 
   }
 

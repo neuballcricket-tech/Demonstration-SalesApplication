@@ -13,6 +13,7 @@ export type WorkspaceRenderContext =
   Omit<ModalStepFormsProps, 'submitting'> & {
     selectedItem: WorkspaceItem | null
     inlineActionModal: WorkspaceItem | null
+    submitInlineItem: () => void
     modalSubmitting: boolean
     onGoTo: (page: PageId) => void
     filteredItems: WorkspaceItem[]

@@ -18,7 +18,12 @@ interface BookingListProps {
 
 const STATUS_FILTER_OPTIONS: Option[] = [
   { value: '', label: 'All' },
-  ...['Pending Liner', 'RA Assigned', 'Liner Confirmed', 'Released', 'Cancelled'].map(s => ({ value: s, label: s })),
+  { value: 'Pending Liner', label: 'Pending Liner' },
+  { value: 'RA Assigned', label: 'RA Assigned' },
+  { value: 'Booking Request Successful', label: 'Booking Request Successful' },
+  { value: 'Release Order Received', label: 'Release Order Received' },
+  { value: 'Released', label: 'Release Order Sent to Customer' },
+  { value: 'Cancelled', label: 'Cancelled' },
 ]
 
 const CARD = 'rounded-card border border-line-soft bg-surface'
@@ -171,7 +176,7 @@ export default function BookingList({ bookings, activityLog }: BookingListProps)
                     )}
                   </td>
                   <td className={TD}>
-                    <Badge tone={STATUS_TONE[b.status] ?? 'neutral'}>{b.status}</Badge>
+                    <Badge tone={STATUS_TONE[b.status] ?? 'neutral'}>{b.status === 'Released' ? 'Release Order Sent to Customer' : b.status}</Badge>
                   </td>
                   <td className={cn(TD, 'text-label')}>
                     {siblCutoff ? (

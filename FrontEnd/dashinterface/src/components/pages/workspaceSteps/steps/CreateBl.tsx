@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import { FileText, X, Search } from "lucide-react"
 import { Button, Checkbox, DatePicker, Field, Input, Select, Textarea, Tooltip } from "../../../ui"
 import { cn } from "../../../../lib/cn"
+import { hasReceivedReleaseOrder } from "../../../../types"
 import { StepHeader, CollapsibleHead } from "../shared/components"
 import type { StepContext } from "./context"
 
@@ -49,7 +50,7 @@ export function renderCreateBlStep(stepCtx: StepContext): ReactNode {
   // Gather all bookings with HBLs that don't yet have an MBL
   const availableHblBookings = bookings.filter(b =>
     b.house_bl_created && !b.master_bl_recorded &&
-    (b.status === 'Liner Confirmed' || b.status === 'Released')
+    hasReceivedReleaseOrder(b.status)
   )
   const searchLower = mblHblSearch.toLowerCase()
   const filteredHblBookings = mblHblSearch

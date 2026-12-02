@@ -34,11 +34,11 @@ interface WorkspaceProps {
   activityLog: ActivityEntry[]
   onGoTo: (page: import('../../types').PageId) => void
   onAdvanceWorkflow: (inquiryId: string, nextStage: WorkflowStage, skipApi?: boolean) => void
-  onConfirmBooking: (bookingId: string, vesselName: string, voyageNumber: string) => void
-  onMarkRaAssigned: (bookingId: string, raNumber: string, vessel: string, carrier: string) => void
+  onConfirmBooking: (bookingId: string, vesselName: string, voyageNumber: string, skipApi?: boolean) => Promise<void>
+  onMarkRaAssigned: (bookingId: string, raNumber: string, vessel: string, carrier: string) => Promise<void>
   onRevertBookingRequest: (bookingId: string) => void
-  onAttachReleaseOrder: (bookingId: string, fields: ReleaseOrderFields) => void
-  onReleaseBooking: (bookingId: string, note: string) => void
+  onAttachReleaseOrder: (bookingId: string, fields: ReleaseOrderFields) => Promise<void>
+  onReleaseBooking: (bookingId: string, note: string) => Promise<void>
   onAcknowledgeProcurement: (bookingId: string) => void
   onCreateBooking: (payload: {
     customer_name: string; quote_id: string; shipping_line: string;
@@ -51,7 +51,7 @@ interface WorkspaceProps {
     booking_type?: string; reefer_temp?: string; delivery_agent?: string;
     vessel?: string; voyage?: string; rate_remark?: string;
     containers?: { type: string; qty: number }[];
-  }) => string
+  }) => Promise<string>
   onSetBookingSiCutoff: (bookingId: string, date: string) => void
   onSetBookingBlCutoff: (bookingId: string, date: string) => void
   onSetBookingVgmCutoff: (bookingId: string, date: string) => void
@@ -535,15 +535,25 @@ export default function Workspace({
   const modalSubmitInFlight = useRef(false)
   // Mirrors the ref for rendering: the step modal can't be dismissed while a submit is in flight.
   const [modalSubmitting, setModalSubmitting] = useState(false)
-  const handleModalSubmit = async () => {
+  // A save that throws (App's booking saves) keeps the form open and shows the error.
+  const submitWorkspaceItem = async (item: WorkspaceItem | null) => {
     if (modalSubmitInFlight.current) return
     modalSubmitInFlight.current = true
     setModalSubmitting(true)
     try {
-      await runModalSubmit()
+      await runModalSubmit(item)
+    } catch (err) {
+      onFlash(err instanceof Error ? err.message : 'Could not save workspace action')
     } finally {
       modalSubmitInFlight.current = false
       setModalSubmitting(false)
+    }
+  }
+  const handleModalSubmit = () => submitWorkspaceItem(actionModal)
+  // The inline panel submits the selected item's own actionModal, never one left over from another item
+  const submitInlineItem = () => {
+    if (inlineActionModal || selectedItem?.actionKind === 'attach-release-order') {
+      void submitWorkspaceItem(inlineActionModal)
     }
   }
 
@@ -603,7 +613,7 @@ export default function Workspace({
     mblContainers, setMblContainers, hblCollapsed, toggleHblSection, mblSelectedHblIds, setMblSelectedHblIds,
     mblHblSearch, setMblHblSearch, paField, setPaField, setActiveStep, mkReleaseOrderDraft, roleSteps,
     stepCounts, groupHasItems, effectiveStep, filteredItems, itemGroups, setSelectedItemId, selectedItem,
-    getItemKey, inlineActionModal, handleAction, modalSubmitting, handleModalSubmit, roleColor, leftPanelOpen,
+    getItemKey, inlineActionModal, handleAction, modalSubmitting, handleModalSubmit, submitInlineItem, roleColor, leftPanelOpen,
     setLeftPanelOpen, stepRibbonOpen, setStepRibbonOpen,
   }
 

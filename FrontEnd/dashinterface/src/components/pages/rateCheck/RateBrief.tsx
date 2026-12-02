@@ -6,6 +6,7 @@ import { BRIEF_DIVIDER, BRIEF_SECTION, BRIEF_ITEM, BRIEF_META } from './constant
 import { BriefRow } from './components'
 import { MR_TAB_LABELS, type ManualRateEntry, type ManualRateTab } from './manualRate'
 import type { RateCheckRenderContext } from './context'
+import { ROUTE_RATES_KEY, routeRatesOf } from './pivot'
 
 // ── Render a single manual entry card in the rate brief ──
 export function renderManualEntryBrief(ctx: RateCheckRenderContext, e: ManualRateEntry) {
@@ -94,6 +95,7 @@ export function renderRateBrief(ctx: RateCheckRenderContext) {
     const briefDataSource = isProcurement ? aggregateData : enrichedData
     if (hasAggregateSelections && briefDataSource) {
       for (const [schId, entry] of Object.entries(briefDataSource)) {
+        if (schId === ROUTE_RATES_KEY || !('schedule' in entry)) continue
         const schLabel = entry.schedule.liner_name || entry.schedule.scac || '-'
         const groups = [
           { rateType: 'Tariff', rates: entry.tariff_rates, key: 'tariff_rates' },
@@ -107,6 +109,25 @@ export function renderRateBrief(ctx: RateCheckRenderContext) {
           for (const r of g.rates) {
             if (selectedAggregateRateIds.has(`${schId}:${g.key}:${r.rate_id}`)) {
               aggregateBriefItems.push({ scheduleName: schLabel, rateType: g.rateType, rate: r })
+            }
+          }
+        }
+      }
+      // Also collect selected route-level rates
+      const routeEntry = routeRatesOf(briefDataSource)
+      if (routeEntry) {
+        const routeGroups = [
+          { rateType: 'Tariff', rates: routeEntry.tariff_rates ?? [], key: 'tariff_rates' },
+          { rateType: 'FAK', rates: routeEntry.fak_rates ?? [], key: 'fak_rates' },
+          { rateType: 'Special', rates: routeEntry.special_rate ?? [], key: 'special_rate' },
+          { rateType: 'Vessel by Vessel', rates: routeEntry.vessel_by_vessel_rate ?? [], key: 'vessel_by_vessel_rate' },
+          { rateType: 'NAC', rates: routeEntry.nac ?? [], key: 'nac' },
+          { rateType: 'Contracted', rates: routeEntry.contracted_rates ?? [], key: 'contracted_rates' },
+        ]
+        for (const g of routeGroups) {
+          for (const r of g.rates) {
+            if (selectedAggregateRateIds.has(`${ROUTE_RATES_KEY}:${g.key}:${r.rate_id}`)) {
+              aggregateBriefItems.push({ scheduleName: 'Route Rates', rateType: g.rateType, rate: r })
             }
           }
         }

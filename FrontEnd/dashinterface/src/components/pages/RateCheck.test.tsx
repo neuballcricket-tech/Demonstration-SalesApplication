@@ -359,6 +359,24 @@ describe('RateCheck submit and escalation', () => {
     // The PATCH replaces the request's options, so none are POSTed separately
     expect(api.apiAddRateRequestOption).not.toHaveBeenCalled()
   })
+  it('with no schedules from CS, Procurement still gets the route rates and sends one without a schedule_id', async () => {
+    api.apiGetIncomingRateRequests.mockResolvedValue([
+      { request_id: 951, inq_id: 4, emp_id_requested: 6, emp_id_requester: 6, is_given: false, remark: null, schedules: [], created_at: '2026-11-27T08:00:00', schedule_details: [] },
+    ])
+    api.apiGetAggregateScheduleRates.mockResolvedValue({
+      route_rates: { tariff_rates: [rate(700, '20GP', 1300)], fak_rates: [], special_rate: [], vessel_by_vessel_rate: [], nac: [], contracted_rates: [] },
+    } as unknown as AggregateScheduleRatesResponse)
+    const { user } = renderRateCheck('procurement')
+    await clickBox(user, 'Select Tariff rates for Route Rates -')
+    expect(api.apiGetAggregateScheduleRates).toHaveBeenCalledWith({ cli_id: 3, schedule_ids: [], request_id: 951 })
+    // Not counted as a schedule
+    expect(screen.getByText('1 rate(s) - select rates to include in brief')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Review & Send/ }))
+    expect(screen.getByText('Route Rates', { selector: 'span, div, td' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Push to Sales (1 rate)' }))
+    await waitFor(() => expect(api.apiPatchRateRequestProc).toHaveBeenCalledTimes(1))
+    expect(api.apiPatchRateRequestProc.mock.calls[0][1].options).toEqual([{ rate_type: 'tariff_rates', rate_id: 700 }])
+  })
 })
 
 // ---- Manual rate entry (procurement) ----

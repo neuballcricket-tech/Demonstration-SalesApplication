@@ -57,7 +57,8 @@ function pivotScheduleData(data: AggregateScheduleRatesResponse): PivotResult {
   const allRT = new Set<string>()
   const rows: ScheduleRow[] = []
 
-  for (const entry of Object.values(data)) {
+  for (const [key, entry] of Object.entries(data)) {
+    if (key === 'route_rates' || !('schedule' in entry)) continue
     const s = entry.schedule
     const rates: Record<string, Record<string, RateCell>> = {}
 

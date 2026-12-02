@@ -45,7 +45,7 @@ export function renderDetailPanel(ctx: WorkspaceRenderContext) {
     setSiEmailDraft, siLinerEmail, setSiLinerEmail, mblField, setMblField, hblField, setHblField, hblContainers,
     setHblContainers, mblContainers, setMblContainers, hblCollapsed, toggleHblSection, mblSelectedHblIds,
     setMblSelectedHblIds, mblHblSearch, setMblHblSearch, paField, setPaField, setActiveStep,
-    mkReleaseOrderDraft, filteredItems, selectedItem, inlineActionModal, handleAction, handleModalSubmit,
+    mkReleaseOrderDraft, filteredItems, selectedItem, inlineActionModal, handleAction, submitInlineItem,
   } = ctx
   return (
       <div className="min-w-0 flex-1 overflow-y-auto bg-canvas px-9 py-7">
@@ -308,7 +308,7 @@ export function renderDetailPanel(ctx: WorkspaceRenderContext) {
               lastQuotationId={lastQuotationId}
               activeEmployee={activeEmployee}
               activeRole={activeRole}
-              handleModalSubmit={handleModalSubmit}
+              handleModalSubmit={submitInlineItem}
               handleAction={handleAction}
               onAddVesselSchedule={onAddVesselSchedule}
               onMarkBlVesselConfirmed={onMarkBlVesselConfirmed}

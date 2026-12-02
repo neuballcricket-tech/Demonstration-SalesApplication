@@ -1,4 +1,4 @@
-import type { AggregateRate, AggregateScheduleRatesResponse } from '../../../types'
+import type { AggregateRate, AggregateScheduleRatesResponse, RouteRatesEntry } from '../../../types'
 
 // ---- Pivot data model for enriched schedule+rate tables ----
 
@@ -21,8 +21,11 @@ export interface SelectableRateCell {
   transit: string | null
 }
 
+/** Pivot row id for the route-level rates (not tied to a schedule). */
+export const ROUTE_RATES_KEY = 'route_rates'
+
 export interface SelectablePivotRow {
-  scheduleId: number
+  scheduleId: number | string
   linerName: string | null
   vesselName: string | null
   voyageNumber: string | null
@@ -49,7 +52,8 @@ export function pivotEnrichedData(data: AggregateScheduleRatesResponse): Selecta
   const allRT = new Set<string>()
   const rows: SelectablePivotRow[] = []
 
-  for (const entry of Object.values(data)) {
+  for (const [key, entry] of Object.entries(data)) {
+    if (key === ROUTE_RATES_KEY || !('schedule' in entry)) continue
     const s = entry.schedule
     const rates: Record<string, Record<string, SelectableRateCell[]>> = {}
 
@@ -98,6 +102,58 @@ export function pivotEnrichedData(data: AggregateScheduleRatesResponse): Selecta
     })
   }
 
+  // Process route_rates (route-level rates not tied to any schedule)
+  const routeEntry = routeRatesOf(data)
+  if (routeEntry) {
+    const rates: Record<string, Record<string, SelectableRateCell[]>> = {}
+
+    const addRoute = (arr: AggregateRate[], rt: string, rtKey: string) => {
+      const seen = new Set<number>()
+      for (const r of arr) {
+        if (seen.has(r.rate_id)) continue
+        seen.add(r.rate_id)
+        allCntr.add(r.container_type)
+        allRT.add(rt)
+        if (!rates[rt]) rates[rt] = {}
+        if (!rates[rt][r.container_type]) rates[rt][r.container_type] = []
+        rates[rt][r.container_type].push({
+          rateId: r.rate_id, rateTypeKey: rtKey,
+          rate: r.rate, currency: r.currency,
+          note: r.note ?? r.special_remark ?? null,
+          validFrom: r.valid_from, validTo: r.valid_to,
+          freeTime: r.free_time, transit: r.transit,
+        })
+      }
+    }
+
+    addRoute(routeEntry.tariff_rates ?? [], 'Tariff', 'tariff_rates')
+    addRoute(routeEntry.fak_rates ?? [], 'FAK', 'fak_rates')
+    addRoute(routeEntry.special_rate ?? [], 'Special', 'special_rate')
+    addRoute(routeEntry.vessel_by_vessel_rate ?? [], 'VBV', 'vessel_by_vessel_rate')
+    addRoute(routeEntry.nac ?? [], 'NAC', 'nac')
+    addRoute(routeEntry.contracted_rates ?? [], 'Contracted', 'contracted_rates')
+
+    const hasAnyRates = Object.keys(rates).length > 0
+    if (hasAnyRates) {
+      rows.push({
+        scheduleId: ROUTE_RATES_KEY,
+        linerName: 'Route Rates',
+        vesselName: null,
+        voyageNumber: null,
+        origin: '',
+        destination: '',
+        originCity: null,
+        destinationCity: null,
+        etd: null,
+        eta: null,
+        bkCutoff: null,
+        totalDuration: null,
+        scheduleType: null,
+        rates,
+      })
+    }
+  }
+
   const containerTypes = [...allCntr].sort((a, b) => {
     const oa = CNTR_SORT_RC[a] ?? 99, ob = CNTR_SORT_RC[b] ?? 99
     return oa !== ob ? oa - ob : a.localeCompare(b)
@@ -105,6 +161,28 @@ export function pivotEnrichedData(data: AggregateScheduleRatesResponse): Selecta
   const rateTypes = RATE_TYPE_ORDER_RC.filter(rt => allRT.has(rt))
 
   return { rows, rateTypes, containerTypes }
+}
+
+/** The response's route_rates entry, when it has one. */
+export function routeRatesOf(data: AggregateScheduleRatesResponse): RouteRatesEntry | null {
+  const rr = (data as Record<string, unknown>)[ROUTE_RATES_KEY]
+  return rr && typeof rr === 'object' && 'tariff_rates' in rr ? rr as RouteRatesEntry : null
+}
+
+/**
+ * Reads a selection key ("schedule_id:rate_type:rate_id" or "route_rates:rate_type:rate_id").
+ * A route-level rate has no schedule_id. Null when the key has no numeric rate id.
+ */
+export function parseAggKey(aggKey: string): { rateType: string; rateId: number; scheduleId?: number } | null {
+  const parts = aggKey.split(':')
+  if (parts.length < 3) return null
+  const scheduleIdRaw = parts[0]
+  const rateType = parts.slice(1, -1).join(':')
+  const rateId = Number(parts[parts.length - 1])
+  if (isNaN(rateId)) return null
+  const scheduleId = Number(scheduleIdRaw)
+  if (scheduleIdRaw === ROUTE_RATES_KEY || isNaN(scheduleId)) return { rateType, rateId }
+  return { rateType, rateId, scheduleId }
 }
 
 // ---- Selection helpers for pivot table ----
