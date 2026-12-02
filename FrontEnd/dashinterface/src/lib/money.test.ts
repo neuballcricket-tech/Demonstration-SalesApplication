@@ -10,6 +10,7 @@ describe('formatMoney', () => {
     expect(formatMoney(100.5, 'EUR')).toBe('EUR 100.50')
     expect(formatMoney(123456.789, 'LKR')).toBe('LKR 123,456.79')
     expect(formatMoney(1234.5, 'JPY')).toBe('JPY 1,235')
+    expect(formatMoney(12.3456, 'KWD')).toBe('KWD 12.346')
   })
 
   it('reads a lower-case or padded code as the ISO code', () => {
@@ -33,6 +34,12 @@ describe('formatMoney', () => {
     expect(formatMoney(0.1 + 0.2, 'USD')).toBe('USD 0.30')
     expect(formatMoney(1.005, 'USD')).toBe('USD 1.01')
     expect(formatMoney(-1.005, 'USD')).toBe('-USD 1.01')
+  })
+
+  it('shows a negative amount that rounds to zero as zero, with no minus', () => {
+    expect(formatMoney(-0.004, 'USD')).toBe('USD 0.00')
+    expect(formatMoney(-0.4, 'JPY')).toBe('JPY 0')
+    expect(Object.is(toMinor(-0.004, 'USD'), 0)).toBe(true)
   })
 
   it('uses plain spaces only, and a dash for a value that is not a number', () => {
@@ -108,6 +115,15 @@ describe('comparing', () => {
   it('breaks a tie in currency use alphabetically', () => {
     const tie = [{ id: 'u', rate: 1, currency: 'USD' }, { id: 'e', rate: 9, currency: 'EUR' }]
     expect(sortWithinCurrency(tie, money).map(r => r.id)).toEqual(['e', 'u'])
+  })
+
+  it('counts only priced items when picking the most common currency', () => {
+    const unpriced = [
+      { id: 'n1', rate: null, currency: 'EUR' }, { id: 'n2', rate: null, currency: 'EUR' },
+      { id: 'e', rate: 500, currency: 'EUR' }, { id: 'u1', rate: 900, currency: 'USD' }, { id: 'u2', rate: 800, currency: 'USD' },
+    ]
+    expect(sortWithinCurrency(unpriced, money).map(r => r.id)).toEqual(['u2', 'u1', 'e', 'n1', 'n2'])
+    expect(lowestWithinCurrency(unpriced, money)?.id).toBe('u2')
   })
 
   it('takes the lowest rate in the most common currency, not a cheaper-looking one in another', () => {

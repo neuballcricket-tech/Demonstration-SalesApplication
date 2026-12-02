@@ -113,7 +113,7 @@ const colContainer: ColDef = {
 }
 const colRate: ColDef = {
   key: 'rate', label: 'Rate',
-  render: r => <td className={cn(TD, 'font-bold text-fg')}>{r.rate != null ? formatMoney(r.rate, r.currency) : '-'}</td>,
+  render: r => <td className={cn(TD, 'font-bold whitespace-nowrap text-fg')}>{r.rate != null ? formatMoney(r.rate, r.currency) : '-'}</td>,
 }
 const colCurrency: ColDef = {
   key: 'currency', label: 'Currency',

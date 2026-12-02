@@ -566,7 +566,7 @@ describe('RateCheck manual rate entry', () => {
     // The entry lands in the sidebar and the rate fields reset
     expect(screen.getByText('Added Manual Rates (1)')).toBeInTheDocument()
     // The USD surcharge is listed beside the EUR rate, never added into it
-    expect(screen.getByText(/20GP: EUR 1,650\.00 \+ USD 50\.00/)).toBeInTheDocument()
+    expect(screen.getByText('Added Manual Rates (1)').parentElement).toHaveTextContent('20GP: EUR 1,650.00 + USD 50.00')
     expect(screen.getByRole('checkbox', { name: 'Mark as cancelled' })).not.toBeChecked()
   })
 
@@ -695,7 +695,10 @@ describe('RateCheck manual rate entry', () => {
       rate: 1650, currency: 'EUR',
       surcharges: [{ rate_id: 0, type: 'BAF', amt: 50, currency: 'EUR' }, { rate_id: 0, type: 'THC', amt: 30, currency: 'USD' }],
     })
-    expect(screen.getByText(/20GP: EUR 1,700\.00 \+ USD 30\.00/)).toBeInTheDocument()
+    const sidebar = screen.getByText('Added Manual Rates (1)').parentElement!
+    expect(sidebar).toHaveTextContent('20GP: EUR 1,700.00 + USD 30.00')
+    // Each amount stays on one line
+    expect(within(sidebar).getByText('EUR 1,700.00')).toHaveClass('whitespace-nowrap')
 
     await user.click(screen.getByRole('button', { name: /Review/ }))
     expect(screen.getByText('RATE BRIEF').parentElement!).toHaveTextContent('EUR 1,700.00 + USD 30.00 / 20GP')

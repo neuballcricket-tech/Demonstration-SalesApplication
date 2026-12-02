@@ -3,7 +3,7 @@ import { RATE_SOURCE_COLORS, type AggregateRate } from '../../../types'
 import { COLOR } from '../../ui/tokens'
 import { cn } from '../../../lib/cn'
 import { BRIEF_DIVIDER, BRIEF_SECTION, BRIEF_ITEM, BRIEF_META } from './constants'
-import { BriefRow } from './components'
+import { BriefRow, MoneyParts } from './components'
 import { MR_TAB_LABELS, allInLabel, type ManualRateEntry, type ManualRateTab } from './manualRate'
 import { formatMoney } from '../../../lib/money'
 import type { RateCheckRenderContext } from './context'
@@ -29,7 +29,7 @@ export function renderManualEntryBrief(ctx: RateCheckRenderContext, e: ManualRat
         )}
         {e.containers.map((c, ci) => (
           <div key={ci} className={cn('text-label text-fg-label', ci > 0 && 'mt-px')}>
-            {allInLabel(c, e.surcharges)} / {c.containerType}
+            <MoneyParts label={allInLabel(c, e.surcharges)} /> / {c.containerType}
             {c.tus ? ` · TUs: ${c.tus}` : ''}
             {c.maxWeight ? ` · Wt: ${c.maxWeight}` : ''}
           </div>
@@ -160,7 +160,7 @@ export function renderRateBrief(ctx: RateCheckRenderContext) {
               <div key={r.id} className={BRIEF_ITEM}>
                 <div className="text-control font-bold text-fg">{r.liner_name || 'N/A'} <span className="font-normal text-fg-muted">({r.source_type})</span></div>
                 <div className="text-label text-fg-label">
-                  {formatMoney(r.rate ?? 0, r.currency)} / {r.container_type || 'N/A'}
+                  <span className="whitespace-nowrap">{formatMoney(r.rate ?? 0, r.currency)}</span> / {r.container_type || 'N/A'}
                   {r.trade_lane && ` · ${r.trade_lane}`}
                 </div>
                 <div className="text-label text-fg-muted">
@@ -188,7 +188,7 @@ export function renderRateBrief(ctx: RateCheckRenderContext) {
                   {item.scheduleName} <span className="font-normal text-fg-muted">({item.rateType})</span>
                 </div>
                 <div className="text-label text-fg-label">
-                  {formatMoney(item.rate.rate, item.rate.currency)} / {item.rate.container_type}
+                  <span className="whitespace-nowrap">{formatMoney(item.rate.rate, item.rate.currency)}</span> / {item.rate.container_type}
                 </div>
                 <div className="text-label text-fg-muted">
                   Valid: {item.rate.valid_from || '?'} → {item.rate.valid_to || '?'}

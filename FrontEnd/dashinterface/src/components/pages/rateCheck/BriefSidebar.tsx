@@ -1,9 +1,10 @@
+import { Fragment } from 'react'
 import { FileDown, PanelRight, Ship, X } from 'lucide-react'
 import { RATE_SOURCE_COLORS } from '../../../types'
 import { COLOR } from '../../ui/tokens'
 import { Button, Field, Input, Tooltip } from '../../ui'
 import { SIDEBAR_HEAD, TYPE_PILL } from './constants'
-import { RemoveButton } from './components'
+import { MoneyParts, RemoveButton } from './components'
 import { MR_TAB_LABELS, allInLabel, type ManualRateTab } from './manualRate'
 import { formatMoney } from '../../../lib/money'
 import type { RateCheckRenderContext } from './context'
@@ -41,7 +42,7 @@ export function renderBriefSidebar(ctx: RateCheckRenderContext) {
                                 </span>
                               </div>
                               <div className="mt-px text-label text-fg-muted">
-                                {formatMoney(rate.rate ?? 0, rate.currency)} · {rate.container_type || 'N/A'}
+                                <span className="whitespace-nowrap">{formatMoney(rate.rate ?? 0, rate.currency)}</span> · {rate.container_type || 'N/A'}
                               </div>
                             </div>
                           )
@@ -66,7 +67,7 @@ export function renderBriefSidebar(ctx: RateCheckRenderContext) {
                                   {entry.liner}
                                 </div>
                                 <div className="mt-px text-label text-fg-muted">
-                                  {entry.containers.map(c => `${c.containerType}: ${allInLabel(c, entry.surcharges)}`).join(', ')}
+                                  {entry.containers.map((c, ci) => <Fragment key={ci}>{ci > 0 && ', '}{c.containerType}: <MoneyParts label={allInLabel(c, entry.surcharges)} /></Fragment>)}
                                   {' · '}{entry.origin || '?'} → {entry.destination || '?'}
                                   {entry.isCancelled && <span className="ml-1 font-semibold text-danger">CANCELLED</span>}
                                 </div>

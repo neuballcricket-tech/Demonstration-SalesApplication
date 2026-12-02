@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import type { Inquiry, Customer, ContainerLine } from '../../../types'
 import { Button, Tooltip } from '../../ui'
@@ -6,6 +6,11 @@ import { labelClass } from '../../ui/controlStyles'
 import { cn } from '../../../lib/cn'
 import { formatMoney } from '../../../lib/money'
 import { DETAIL_LABEL, DETAIL_VALUE, DETAIL_META } from './constants'
+
+// An all-in label ("EUR 1,700.00 + USD 30.00") with each amount on one line: it may break only at " + ".
+export function MoneyParts({ label }: { label: string }) {
+  return <>{label.split(' + ').map((part, i) => <Fragment key={i}>{i > 0 && ' + '}<span className="whitespace-nowrap">{part}</span></Fragment>)}</>
+}
 
 // A label / value line of the rate brief document.
 export function BriefRow({ label, children }: { label: string; children: ReactNode }) {

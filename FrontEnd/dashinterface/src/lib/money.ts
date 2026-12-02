@@ -39,10 +39,10 @@ export function minorDigits(currency: string | null | undefined): number {
   return code ? formatter(code).resolvedOptions().maximumFractionDigits ?? 2 : 2
 }
 
-/** Rounds half away from zero, after trimming float noise (1.005 * 100 is 100.49999999999999). */
+/** Rounds half away from zero, after trimming float noise (1.005 * 100 is 100.49999999999999). Never -0. */
 function roundHalfAway(value: number): number {
   const clean = Number(value.toPrecision(15))
-  return Math.sign(clean) * Math.round(Math.abs(clean))
+  return Math.sign(clean) * Math.round(Math.abs(clean)) || 0
 }
 
 /** The amount as an integer count of the currency's minor unit (USD 12.34 -> 1234, JPY 1234.5 -> 1235). */
@@ -109,12 +109,13 @@ export function compareMoney(a: Money, b: Money): number | null {
 
 type MoneyOf<T> = (item: T) => { amount: number | null | undefined; currency: string | null | undefined }
 
-/** Currency keys of the items, most common first (ties alphabetical). */
+/** Currency keys of the items, the one with the most priced items first (ties alphabetical); items without an amount do not count. */
 function currenciesByUse<T>(items: T[], money: MoneyOf<T>): string[] {
   const counts = new Map<string, number>()
   for (const item of items) {
-    const key = currencyKey(money(item).currency)
-    counts.set(key, (counts.get(key) ?? 0) + 1)
+    const { amount, currency } = money(item)
+    const key = currencyKey(currency)
+    counts.set(key, (counts.get(key) ?? 0) + (amount == null ? 0 : 1))
   }
   return [...counts.keys()].sort((a, b) => (counts.get(b)! - counts.get(a)!) || a.localeCompare(b))
 }
