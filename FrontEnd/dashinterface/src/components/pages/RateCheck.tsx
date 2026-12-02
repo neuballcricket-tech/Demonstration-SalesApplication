@@ -1,16 +1,15 @@
 import { useEffect, useMemo } from 'react'
 import { ArrowLeft, ChevronRight, FileText, Send } from 'lucide-react'
 import {
-  portOptions,
-  type Inquiry, type Customer, type ContainerLine,
+  type Inquiry, type Customer, type ContainerLine, type LinerRecord,
   type WorkflowStage, type ActivityEntry,
   type SchedulePayload,
   linerDisplay,
 } from '../../types'
 import { useRole } from '../../RoleContext'
-import { apiFetchAllRates, apiGetPorts, apiGetLiners, apiGetTradeLanes, apiGetEmployeesDb, apiGetAuthEmployees, apiCreateVesselRate, apiCreateFakRate, apiCreateSpecialRate, apiCreateRateRequest, apiPatchRateRequestProc, apiAddRateRequestOption, apiGetIncomingRateRequests, apiGetAggregateScheduleRates, apiGetEnrichedScheduleRates, BACKEND_ACTOR_ID } from '../../api'
+import { apiFetchAllRates, apiGetTradeLanes, apiGetEmployeesDb, apiGetAuthEmployees, apiCreateVesselRate, apiCreateFakRate, apiCreateSpecialRate, apiCreateRateRequest, apiPatchRateRequestProc, apiAddRateRequestOption, apiGetIncomingRateRequests, apiGetAggregateScheduleRates, apiGetEnrichedScheduleRates, BACKEND_ACTOR_ID } from '../../api'
 import { Button, Tooltip, uniqueItems, type Option } from '../ui'
-import { MR_TAB_LABELS, type ManualRateEntry } from './rateCheck/manualRate'
+import { MR_TAB_LABELS, findLiner, toRateOption, type ManualRateEntry, type ManualRateOption } from './rateCheck/manualRate'
 import { pivotEnrichedData, toggleGroup, toggleRow, type SelectablePivotRow, type SelectablePivotResult } from './rateCheck/pivot'
 import { InquiryDetailsPanel } from './rateCheck/components'
 import { useRateCheckState } from './rateCheck/useRateCheckState'
@@ -27,6 +26,7 @@ interface RateCheckProps {
   container?: ContainerLine
   customers: Customer[]
   variant: 'procurement' | 'cs-sales'
+  linerList: LinerRecord[]
   onAdvanceWorkflow: (inquiryId: string, nextStage: WorkflowStage, skipApi?: boolean) => void
   onLogActivity: (entry: Omit<ActivityEntry, 'id' | 'timestamp'>) => void
   onFlash: (msg: string, action?: { label: string; onClick: () => void }) => void
@@ -36,7 +36,7 @@ interface RateCheckProps {
 }
 
 export default function RateCheck({
-  inquiry, container, customers, variant,
+  inquiry, container, customers, variant, linerList,
   onAdvanceWorkflow, onLogActivity, onFlash, onGoBack, onGoToQuotations,
 }: RateCheckProps) {
   const { activeEmployee, activeRole } = useRole()
@@ -44,10 +44,10 @@ export default function RateCheck({
 
   const {
     mode, setMode, sidebarOpen, setSidebarOpen, dbRates, setDbRates, setDbLoading, dbSearched, setDbSearched,
-    selectedIds, skipProcurement, rateRequestId, setRateRequestId, portList, setPortList, linerList, setLinerList,
+    selectedIds, skipProcurement, rateRequestId, setRateRequestId,
     tradeLaneList, setTradeLaneList, employeeList, setEmployeeList, setProcurementEmployees, prefillDest,
     prefillCommodityType, prefillCommodityName, mrTab, setMrTab, mrLiner, setMrLiner, mrLinerOther,
-    setMrLinerOther, mrTradeLane, setMrTradeLane, mrOrigin, setMrOrigin, mrDestination, setMrDestination,
+    setMrLinerOther, mrTradeLaneId, setMrTradeLaneId, mrOrigin, setMrOrigin, mrDestination, setMrDestination,
     mrServiceLane, setMrServiceLane, mrSalesperson, setMrSalesperson, defaultMrContainer, mrContainers,
     setMrContainers, updateMrContainer, addMrContainer, removeMrContainer, mrValidFrom, setMrValidFrom, mrValidTo,
     setMrValidTo, mrNote, setMrNote, mrSpecialRemark, setMrSpecialRemark, mrFreeTime, setMrFreeTime, mrIsSold,
@@ -56,12 +56,13 @@ export default function RateCheck({
     setMrFclCutDate, mrFclCutTime, setMrFclCutTime, mrIsCancelled, setMrIsCancelled, mrCancelReason,
     setMrCancelReason, mrCancelCharge, setMrCancelCharge, mrCancelChargeCurrency, setMrCancelChargeCurrency,
     mrCommodityType, setMrCommodityType, mrCommodityName, setMrCommodityName, mrSurcharges, setMrSurcharges,
-    manualEntries, setManualEntries, createdManualRateIds, setCreatedManualRateIds, submitting, setSubmitting,
+    manualEntries, setManualEntries, submitting, setSubmitting,
     submittingRef, createdRequestIdRef, linkedOptionKeysRef, linkedSchedule, setLinkedSchedule, enrichedData,
     setEnrichedData, enrichedLoading, setEnrichedLoading, incomingSchedules, setIncomingSchedules, incomingRemark,
     setIncomingRemark, aggregateData, setAggregateData, aggregateLoading, setAggregateLoading,
     setOpenScheduleCards, selectedAggregateRateIds, setSelectedAggregateRateIds, selectedScheduleIds,
-    setSelectedScheduleIds, formNote, setFormNote,
+    setSelectedScheduleIds, formNote, setFormNote, tradeLaneStatus, setTradeLaneStatus, manualEntrySequenceRef,
+    manualRateSavesRef,
   } = useRateCheckState({ inquiry, container, activeEmployee })
 
   // Derived values
@@ -69,9 +70,15 @@ export default function RateCheck({
   const contType = container?.containerType || inquiry.container_type
   const custData = customers.find(c => c.name.toLowerCase() === inquiry.customer_name.toLowerCase())
   const vesselFieldsReady = mrTab !== 'vessel-spot' || !!(mrVesselName.trim() && mrVoyage.trim() && mrVesselEta && mrVesselEtd && mrFclOpenDate && mrFclCutDate)
-  const fakFieldsReady = mrTab !== 'fak' || !!(mrValidFrom && mrValidTo && linerList.some(l => l.name === mrLiner))
-  const specialFieldsReady = mrTab !== 'special' || !!(mrValidFrom && mrValidTo && linerList.some(l => l.name === mrLiner) && inquiry.com_ids?.length)
-  const canAddEntry = isProcurement && !!(mrLiner.trim() && mrContainers.some(c => c.rate.trim()) && vesselFieldsReady && fakFieldsReady && specialFieldsReady)
+  // Case-insensitive liner match (name or SCAC)
+  const linerMatch = (name: string) => {
+    const n = name.trim().toLowerCase()
+    return linerList.some(l => l.name.toLowerCase() === n || l.scac?.toLowerCase() === n)
+  }
+  const fakFieldsReady = mrTab !== 'fak' || !!(mrValidFrom && mrValidTo && linerMatch(mrLiner))
+  const specialFieldsReady = mrTab !== 'special' || !!(mrValidFrom && mrValidTo && linerMatch(mrLiner))
+  const selectedTradeLane = tradeLaneList.find(lane => String(lane.trln_id) === mrTradeLaneId)
+  const canAddEntry = isProcurement && !!(selectedTradeLane && mrOrigin.trim() && mrDestination.trim() && mrLiner.trim() && mrContainers.some(c => c.rate.trim()) && vesselFieldsReady && fakFieldsReady && specialFieldsReady)
   const hasManualEntries = manualEntries.length > 0
   const hasDbSelections = selectedIds.size > 0
   const hasAggregateSelections = selectedAggregateRateIds.size > 0
@@ -197,9 +204,9 @@ export default function RateCheck({
   // Fetch reference data for manual entry (procurement only)
   useEffect(() => {
     if (!isProcurement) return
-    apiGetPorts().then(setPortList).catch(() => {})
-    apiGetLiners().then(setLinerList).catch(() => {})
-    apiGetTradeLanes().then(setTradeLaneList).catch(() => {})
+    apiGetTradeLanes()
+      .then(lanes => { setTradeLaneList(lanes); setTradeLaneStatus('loaded') })
+      .catch(() => setTradeLaneStatus('error'))
     apiGetEmployeesDb().then(emps => {
       setEmployeeList(emps)
       const assigned = emps.find(e => e.emp_id === inquiry.employee_id)
@@ -251,23 +258,23 @@ export default function RateCheck({
 
   // Add current manual form as an entry to the brief
   const addEntryToBrief = () => {
-    if (!canAddEntry) return
-    // The backend requires a valid trade lane on every rate
-    const trLnId = tradeLaneList.find(t => t.trln_name === mrTradeLane)?.trln_id
-    if (trLnId == null) {
-      onFlash(tradeLaneList.length === 0
-        ? 'No trade lanes are set up in the system yet, so rates cannot be saved. Ask an administrator to add trade lanes.'
-        : 'Select a trade lane before adding this rate.')
+    // The backend requires a valid trade lane on every rate (canAddEntry needs one)
+    if (!canAddEntry || !selectedTradeLane) return
+    const linId = findLiner(linerList, mrLiner)?.lin_id
+    if (!linId) {
+      onFlash(`Liner "${mrLiner}" not found in liner list - cannot save rate`)
       return
     }
+    const trLnId = selectedTradeLane.trln_id
     const currentLinkedSchedule = linkedSchedule
+    const entryId = `mr-${++manualEntrySequenceRef.current}`
     setManualEntries(prev => [...prev, {
-      id: `mr-${Date.now()}`,
+      id: entryId,
       scheduleId: currentLinkedSchedule?.scheduleId ?? null,
       scheduleSummary: currentLinkedSchedule
         ? `${currentLinkedSchedule.linerName || '-'} / ${currentLinkedSchedule.vesselName || '-'}${currentLinkedSchedule.voyageNumber ? ` V.${currentLinkedSchedule.voyageNumber}` : ''}`
         : null,
-      tab: mrTab, liner: mrLiner, tradeLane: mrTradeLane,
+      tab: mrTab, liner: mrLiner, tradeLane: selectedTradeLane.trln_name,
       origin: mrOrigin, destination: mrDestination,
       serviceLane: mrServiceLane, salesperson: mrSalesperson,
       containers: mrContainers.filter(c => c.rate.trim()),
@@ -284,8 +291,13 @@ export default function RateCheck({
       surcharges: [...mrSurcharges],
     }])
 
-    // Persist to backend - one POST per filled container row
-    const linId  = linerList.find(l => l.name === mrLiner)?.lin_id
+    // Persist to backend - one POST per filled container row. Each save resolves to the option the brief sends.
+    const scheduleId = currentLinkedSchedule?.scheduleId
+    const saves: Promise<ManualRateOption | null>[] = []
+    const trackSave = (request: Promise<Record<string, unknown>>, rateType: string, idKeys: string[], label: string) => {
+      saves.push(toRateOption(request, rateType, idKeys, scheduleId, message => onFlash(`ERROR saving ${label} rate: ${message}`)))
+    }
+    manualRateSavesRef.current.set(entryId, saves)
     const inqId  = inquiry.inq_id
     const filledContainers = mrContainers.filter(c => c.rate.trim())
 
@@ -325,15 +337,12 @@ export default function RateCheck({
           schedule_id: currentLinkedSchedule?.scheduleId ?? undefined,
         }
         console.log('[RateCheck] vessel-spot payload →', JSON.stringify(vesselPayload, null, 2))
-        apiCreateVesselRate(vesselPayload).then(res => {
-          const id = res.srid as number | undefined
-          if (id) setCreatedManualRateIds(prev => [...prev, { rateType: 'vessel_by_vessel_rate', rateId: id, scheduleId: currentLinkedSchedule?.scheduleId }])
-        }).catch(err => { console.error('[RateCheck] vessel-spot POST failed:', err); onFlash(`ERROR saving vessel rate: ${(err as Error).message}`) })
+        trackSave(apiCreateVesselRate(vesselPayload), 'vessel_by_vessel_rate', ['sr_id', 'srid'], 'vessel')
       })
     } else if (mrTab === 'fak') {
       filledContainers.forEach(c => {
-        apiCreateFakRate({
-          lin_id: linId!,
+        trackSave(apiCreateFakRate({
+          lin_id: linId,
           tr_ln_id: trLnId,
           inq_id: inqId,
           valid_from: `${mrValidFrom}T00:00:00`,
@@ -351,17 +360,14 @@ export default function RateCheck({
           issold: mrIsSold || undefined,
           surcharges: surchargePayload.length > 0 ? surchargePayload : undefined,
           schedule_id: currentLinkedSchedule?.scheduleId ?? undefined,
-        }).then(res => {
-          const id = res.fak_id as number | undefined
-          if (id) setCreatedManualRateIds(prev => [...prev, { rateType: 'fak_rates', rateId: id, scheduleId: currentLinkedSchedule?.scheduleId }])
-        }).catch(err => { console.error('[RateCheck] fak POST failed:', err); onFlash(`ERROR saving FAK rate: ${(err as Error).message}`) })
+        }), 'fak_rates', ['fak_id'], 'FAK')
       })
     } else {
       // special
       const comId = inquiry.com_ids?.[0] ?? 0
       filledContainers.forEach(c => {
-        apiCreateSpecialRate({
-          lin_id: linId!,
+        trackSave(apiCreateSpecialRate({
+          lin_id: linId,
           tr_ln_id: trLnId,
           inq_id: inqId,
           com_id: comId,
@@ -380,10 +386,7 @@ export default function RateCheck({
           issold: mrIsSold || undefined,
           surcharges: surchargePayload.length > 0 ? surchargePayload : undefined,
           schedule_id: currentLinkedSchedule?.scheduleId ?? undefined,
-        }).then(res => {
-          const id = res.sprid as number | undefined
-          if (id) setCreatedManualRateIds(prev => [...prev, { rateType: 'special_rate', rateId: id, scheduleId: currentLinkedSchedule?.scheduleId }])
-        }).catch(err => { console.error('[RateCheck] special POST failed:', err); onFlash(`ERROR saving special rate: ${(err as Error).message}`) })
+        }), 'special_rate', ['sprid'], 'special')
       })
     }
 
@@ -400,7 +403,10 @@ export default function RateCheck({
     setMrSurcharges([])
     setLinkedSchedule(null)
   }
-  const removeEntry = (idx: number) => setManualEntries(prev => prev.filter((_, i) => i !== idx))
+  const removeEntry = (idx: number) => {
+    manualRateSavesRef.current.delete(manualEntries[idx].id)
+    setManualEntries(prev => prev.filter((_, i) => i !== idx))
+  }
 
   // Summarise a single manual entry for activity log
   const summariseEntry = (e: ManualRateEntry) => {
@@ -513,10 +519,16 @@ export default function RateCheck({
   const handleSubmit = () => runExclusive(async () => {
     // Non-procurement branches: create rate request at submit time (includes schedules)
     if (!isProcurement && skipProcurement) {
-      createCsRateRequest(
-        `Procurement escalation skipped. CS/Sales proceeding directly to quotation for ${inquiry.inq_id}. ${inquiry.origin} → ${dest ?? ''}. ${formNote || ''}`.trim(),
-        true,
-      ).catch(err => console.error('[RateCheck] rate request create failed:', err))
+      try {
+        await createCsRateRequest(
+          `Procurement escalation skipped. CS/Sales proceeding directly to quotation for ${inquiry.inq_id}. ${inquiry.origin} → ${dest ?? ''}. ${formNote || ''}`.trim(),
+          true,
+        )
+      } catch (err) {
+        console.error('[RateCheck] rate request create failed:', err)
+        onFlash(`Could not create the rate request: ${errMsg(err)}`)
+        return
+      }
       onAdvanceWorkflow(inquiry.id, 'quotation-prep')
       onLogActivity({
         actor_role: activeRole,
@@ -593,39 +605,54 @@ export default function RateCheck({
 
     // Every step below must succeed before the workflow advances or the page navigates away.
     if (isProcurement) {
-      // Procurement: PATCH the existing incoming rate request, then link its options
-      if (rateRequestId) {
-        try {
-          await apiPatchRateRequestProc(rateRequestId, { is_given: true, remark: briefRemark })
-        } catch (err) {
-          console.error('[RateCheck] rate request patch failed:', err)
-          onFlash(`Could not send the rate brief: ${errMsg(err)}`)
-          return
+      // Procurement: one PATCH carries is_given, the remark and every option. The backend replaces the
+      // request's options with the ones sent, so options are not POSTed one by one (they would be wiped).
+      const manualOptions = await Promise.all(manualEntries.flatMap(entry => manualRateSavesRef.current.get(entry.id) ?? [null]))
+      if (manualOptions.some(option => option === null)) {
+        onFlash('One or more manual rates could not be saved. Remove the affected entry and add it again before sending.')
+        return
+      }
+      const procOptions: ManualRateOption[] = manualOptions.filter((option): option is ManualRateOption => option !== null)
+      // Aggregate schedule rate selections (key = "schedule_id:rate_type:rate_id")
+      for (const aggKey of selectedAggregateRateIds) {
+        const parts = aggKey.split(':')
+        if (parts.length < 3) continue
+        const scheduleId = Number(parts[0])
+        const rateType = parts.slice(1, -1).join(':')
+        const rateId = Number(parts[parts.length - 1])
+        if (!isNaN(rateId) && !isNaN(scheduleId)) {
+          procOptions.push({ rate_type: rateType, rate_id: rateId, schedule_id: scheduleId })
         }
-        const links: OptionLink[] = []
-        for (const mr of createdManualRateIds) {
-          links.push({
-            key: `manual:${mr.rateType}:${mr.rateId}`,
-            payload: { request_id: rateRequestId, rate_type: mr.rateType, rate_id: mr.rateId, schedule_id: mr.scheduleId },
+      }
+      if (procOptions.length === 0) {
+        onFlash('Select or save at least one rate before sending the brief')
+        return
+      }
+      // No incoming request (the CS request was never created or failed): create one. Kept, so a retry reuses it.
+      let reqId = rateRequestId
+      if (!reqId) {
+        try {
+          const created = await apiCreateRateRequest({
+            inq_id: inquiry.inq_id!,
+            emp_id_requested: BACKEND_ACTOR_ID,
+            is_given: false,
+            remark: `Auto-created by Procurement (CS rate request was missing). ${briefRemark}`,
+            selected_schedules: [],
           })
-        }
-        // Aggregate schedule rate selections (key = "schedule_id:rate_type:rate_id")
-        for (const aggKey of selectedAggregateRateIds) {
-          const parts = aggKey.split(':')
-          if (parts.length < 3) continue
-          const scheduleId = Number(parts[0])
-          const rateType = parts.slice(1, -1).join(':')
-          const rateId = Number(parts[parts.length - 1])
-          if (!isNaN(rateId) && !isNaN(scheduleId)) {
-            links.push({ key: `agg:${aggKey}`, payload: { request_id: rateRequestId, rate_type: rateType, rate_id: rateId, schedule_id: scheduleId } })
-          }
-        }
-        try {
-          await linkOptions(rateRequestId, links)
+          reqId = created.request_id
+          setRateRequestId(reqId)
         } catch (err) {
-          onFlash(`Rate brief saved, but ${errMsg(err)}. Press the button again to retry the rest.`)
+          console.error('[RateCheck] procurement: failed to create rate request:', err)
+          onFlash(`Could not create the rate request: ${errMsg(err)}`)
           return
         }
+      }
+      try {
+        await apiPatchRateRequestProc(reqId, { is_given: true, remark: briefRemark, options: procOptions })
+      } catch (err) {
+        console.error('[RateCheck] send rate brief failed:', err)
+        onFlash(`Could not send the rate brief: ${errMsg(err)}`)
+        return
       }
     } else {
       // CS/Sales: create the rate request (once), then link the selected rate options
@@ -676,7 +703,7 @@ export default function RateCheck({
     onAdvanceWorkflow(inquiry.id, 'quotation-prep')
 
     const notesParts = [`Customer: ${inquiry.customer_name} (${custData?.tier ?? 'N/A'})`, `Route: ${inquiry.origin} → ${dest}`]
-    if (selectedAggregateRateIds.size) notesParts.push(`Schedule Rates: ${selectedAggregateRateIds.size} selected`)
+    if (selectedAggregateRateIds.size) notesParts.push(`Schedules: ${selectedAggregateRateIds.size} selected`)
     if (manualSummary) notesParts.push(`Manual Rates: ${manualSummary}`)
 
     onLogActivity({
@@ -785,12 +812,13 @@ export default function RateCheck({
     { value: '__other__', label: 'Other' },
   ]
   const linerItems = useMemo(() => uniqueItems(linerList.map(l => ({ value: l.name, description: linerDisplay(l) }))), [linerList])
-  // As with the old native selects, the empty choice can be picked again
-  const tradeLaneOptions: Option[] = [{ value: '', label: 'Select trade lane' }, ...tradeLaneList.map(t => ({ value: t.trln_name, label: t.trln_name }))]
+  const tradeLaneOptions: Option[] = tradeLaneList.map(t => ({ value: String(t.trln_id), label: t.trln_name }))
+  const tradeLanePlaceholder = tradeLaneStatus === 'loading' ? 'Loading trade lanes…'
+    : tradeLaneStatus === 'error' ? 'Could not load trade lanes'
+      : tradeLaneOptions.length ? 'Select trade lane' : 'No trade lanes available'
   const serviceLaneItems = uniqueItems(tradeLaneList.map(t => ({ value: t.trln_name })))
   // Optional field: the empty choice stays selectable
   const salesContactOptions: Option[] = [{ value: '', label: 'Select sales contact' }, ...employeeList.map(e => ({ value: e.name, label: e.name }))]
-  const portItems = useMemo(() => uniqueItems(portOptions(portList).map(o => ({ value: o.value, description: o.label }))), [portList])
 
   const backLabel = mode === 'review' ? 'Back to Edit' : mode === 'manual-entry' ? 'Back to Rate Check' : 'Back to Workspace'
   const inquiryPanel = (
@@ -808,7 +836,7 @@ export default function RateCheck({
   const ctx: RateCheckRenderContext = {
     inquiry, onGoBack, activeEmployee, activeRole, isProcurement, setMode, sidebarOpen, setSidebarOpen,
     dbSearched, selectedIds, skipProcurement, mrTab, setMrTab, mrLiner, setMrLiner, mrLinerOther, setMrLinerOther,
-    mrTradeLane, setMrTradeLane, mrOrigin, setMrOrigin, mrDestination, setMrDestination, mrServiceLane,
+    mrTradeLaneId, setMrTradeLaneId, mrOrigin, setMrOrigin, mrDestination, setMrDestination, mrServiceLane,
     setMrServiceLane, mrSalesperson, setMrSalesperson, mrContainers, updateMrContainer, addMrContainer,
     removeMrContainer, mrValidFrom, setMrValidFrom, mrValidTo, setMrValidTo, mrNote, setMrNote, mrSpecialRemark,
     setMrSpecialRemark, mrFreeTime, setMrFreeTime, mrIsSold, setMrIsSold, mrVesselName, setMrVesselName, mrVoyage,
@@ -823,7 +851,7 @@ export default function RateCheck({
     enrichedPivot, aggregatePivot, handleToggleGroup, handleToggleRow, handleToggleSchedule,
     handleAttachManualRate, canReview, addEntryToBrief, removeEntry, handleSubmit, handleEscalate, displayRates,
     totalSurcharge, surchargeTypeNames, reviewAction, preferredLinerOptions, linerItems, tradeLaneOptions,
-    serviceLaneItems, salesContactOptions, portItems, inquiryPanel,
+    tradeLanePlaceholder, serviceLaneItems, salesContactOptions, inquiryPanel,
   }
 
   return (

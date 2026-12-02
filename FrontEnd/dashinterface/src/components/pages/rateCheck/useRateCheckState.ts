@@ -1,9 +1,9 @@
 import { useState, useRef } from 'react'
 import type {
-  Inquiry, ContainerLine, Employee, UnifiedRate, PortRecord, LinerRecord, TradeLaneRecord, EmployeeRecord,
+  Inquiry, ContainerLine, Employee, UnifiedRate, TradeLaneRecord, EmployeeRecord,
   IncomingScheduleDetail, AggregateScheduleRatesResponse,
 } from '../../../types'
-import type { ManualRateTab, MrContainerRate, ManualRateEntry } from './manualRate'
+import type { ManualRateTab, MrContainerRate, ManualRateEntry, ManualRateOption } from './manualRate'
 import type { SelectablePivotRow } from './pivot'
 
 // Every useState / useRef of the Rate Check page, in the original order and with the original initial values.
@@ -30,8 +30,6 @@ export function useRateCheckState({ inquiry, container, activeEmployee }: {
   const [rateRequestId, setRateRequestId] = useState<number | null>(null)
 
   // Reference data
-  const [portList, setPortList] = useState<PortRecord[]>([])
-  const [linerList, setLinerList] = useState<LinerRecord[]>([])
   const [tradeLaneList, setTradeLaneList] = useState<TradeLaneRecord[]>([])
   const [employeeList, setEmployeeList] = useState<EmployeeRecord[]>([])
   const [, setProcurementEmployees] = useState<EmployeeRecord[]>([])
@@ -47,7 +45,7 @@ export function useRateCheckState({ inquiry, container, activeEmployee }: {
   const [mrTab, setMrTab] = useState<ManualRateTab>('vessel-spot')
   const [mrLiner, setMrLiner] = useState('')
   const [mrLinerOther, setMrLinerOther] = useState(!inquiry.preferred_liners?.length)
-  const [mrTradeLane, setMrTradeLane] = useState('')
+  const [mrTradeLaneId, setMrTradeLaneId] = useState('')
   const [mrOrigin, setMrOrigin] = useState(inquiry.origin || '')
   const [mrDestination, setMrDestination] = useState(prefillDest || '')
   const [mrServiceLane, setMrServiceLane] = useState('')
@@ -84,8 +82,6 @@ export function useRateCheckState({ inquiry, container, activeEmployee }: {
 
   // Multi-entry manual rates (procurement can add several rate types per inquiry)
   const [manualEntries, setManualEntries] = useState<ManualRateEntry[]>([])
-  // Track backend-created rate IDs from manual entries so we can link them as rate request options on submit
-  const [createdManualRateIds, setCreatedManualRateIds] = useState<{ rateType: string; rateId: number; scheduleId?: number }[]>([])
   // Submit/escalate run one at a time. The ref blocks a second click in the same tick;
   // the state drives the disabled/busy button.
   const [submitting, setSubmitting] = useState(false)
@@ -117,12 +113,18 @@ export function useRateCheckState({ inquiry, container, activeEmployee }: {
   // Notes
   const [formNote, setFormNote] = useState('')
 
+  const [tradeLaneStatus, setTradeLaneStatus] = useState<'loading' | 'loaded' | 'error'>('loading')
+  // Numbers the manual entries (ids stay unique when two are added in the same millisecond)
+  const manualEntrySequenceRef = useRef(0)
+  // Per manual entry: the backend saves of its rate rows, each resolving to the rate option to send (null if the save failed)
+  const manualRateSavesRef = useRef(new Map<string, Promise<ManualRateOption | null>[]>())
+
   return {
     mode, setMode, sidebarOpen, setSidebarOpen, dbRates, setDbRates, setDbLoading, dbSearched, setDbSearched,
-    selectedIds, skipProcurement, rateRequestId, setRateRequestId, portList, setPortList, linerList, setLinerList,
+    selectedIds, skipProcurement, rateRequestId, setRateRequestId,
     tradeLaneList, setTradeLaneList, employeeList, setEmployeeList, setProcurementEmployees, prefillDest,
     prefillCommodityType, prefillCommodityName, mrTab, setMrTab, mrLiner, setMrLiner, mrLinerOther,
-    setMrLinerOther, mrTradeLane, setMrTradeLane, mrOrigin, setMrOrigin, mrDestination, setMrDestination,
+    setMrLinerOther, mrTradeLaneId, setMrTradeLaneId, mrOrigin, setMrOrigin, mrDestination, setMrDestination,
     mrServiceLane, setMrServiceLane, mrSalesperson, setMrSalesperson, defaultMrContainer, mrContainers,
     setMrContainers, updateMrContainer, addMrContainer, removeMrContainer, mrValidFrom, setMrValidFrom, mrValidTo,
     setMrValidTo, mrNote, setMrNote, mrSpecialRemark, setMrSpecialRemark, mrFreeTime, setMrFreeTime, mrIsSold,
@@ -131,11 +133,12 @@ export function useRateCheckState({ inquiry, container, activeEmployee }: {
     setMrFclCutDate, mrFclCutTime, setMrFclCutTime, mrIsCancelled, setMrIsCancelled, mrCancelReason,
     setMrCancelReason, mrCancelCharge, setMrCancelCharge, mrCancelChargeCurrency, setMrCancelChargeCurrency,
     mrCommodityType, setMrCommodityType, mrCommodityName, setMrCommodityName, mrSurcharges, setMrSurcharges,
-    manualEntries, setManualEntries, createdManualRateIds, setCreatedManualRateIds, submitting, setSubmitting,
+    manualEntries, setManualEntries, submitting, setSubmitting,
     submittingRef, createdRequestIdRef, linkedOptionKeysRef, linkedSchedule, setLinkedSchedule, enrichedData,
     setEnrichedData, enrichedLoading, setEnrichedLoading, incomingSchedules, setIncomingSchedules, incomingRemark,
     setIncomingRemark, aggregateData, setAggregateData, aggregateLoading, setAggregateLoading,
     setOpenScheduleCards, selectedAggregateRateIds, setSelectedAggregateRateIds, selectedScheduleIds,
-    setSelectedScheduleIds, formNote, setFormNote,
+    setSelectedScheduleIds, formNote, setFormNote, tradeLaneStatus, setTradeLaneStatus, manualEntrySequenceRef,
+    manualRateSavesRef,
   }
 }

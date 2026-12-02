@@ -1,5 +1,6 @@
 import { Plus, Ship } from 'lucide-react'
 import { Button, Checkbox, ComboBox, DatePicker, Field, Input, NumberInput, Select, TimeField } from '../../ui'
+import PortCombobox from '../../shared/PortCombobox'
 import { cn } from '../../../lib/cn'
 import {
   SELECTED_TOGGLE, READ_ONLY, CONTAINER_GRID,
@@ -12,8 +13,8 @@ import type { RateCheckRenderContext } from './context'
 // The manual rate entry form (centre column of the manual entry screen).
 export function renderManualEntryForm(ctx: RateCheckRenderContext) {
   const {
-    inquiry, sidebarOpen, mrTab, setMrTab, mrLiner, setMrLiner, mrLinerOther, setMrLinerOther, mrTradeLane,
-    setMrTradeLane, mrOrigin, setMrOrigin, mrDestination, setMrDestination, mrServiceLane, setMrServiceLane,
+    inquiry, sidebarOpen, mrTab, setMrTab, mrLiner, setMrLiner, mrLinerOther, setMrLinerOther, mrTradeLaneId,
+    setMrTradeLaneId, mrOrigin, setMrOrigin, mrDestination, setMrDestination, mrServiceLane, setMrServiceLane,
     mrSalesperson, setMrSalesperson, mrContainers, updateMrContainer, addMrContainer, removeMrContainer,
     mrValidFrom, setMrValidFrom, mrValidTo, setMrValidTo, mrNote, setMrNote, mrSpecialRemark, setMrSpecialRemark,
     mrFreeTime, setMrFreeTime, mrIsSold, setMrIsSold, mrVesselName, setMrVesselName, mrVoyage, setMrVoyage,
@@ -22,8 +23,8 @@ export function renderManualEntryForm(ctx: RateCheckRenderContext) {
     setMrIsCancelled, mrCancelReason, setMrCancelReason, mrCancelCharge, setMrCancelCharge,
     mrCancelChargeCurrency, setMrCancelChargeCurrency, mrCommodityType, setMrCommodityType, mrCommodityName,
     setMrCommodityName, mrSurcharges, setMrSurcharges, linkedSchedule, setLinkedSchedule, canAddEntry,
-    addEntryToBrief, preferredLinerOptions, linerItems, tradeLaneOptions, serviceLaneItems, salesContactOptions,
-    portItems,
+    addEntryToBrief, preferredLinerOptions, linerItems, tradeLaneOptions, tradeLanePlaceholder, serviceLaneItems,
+    salesContactOptions,
   } = ctx
   return (
             <div className={cn('min-w-0 flex-1', sidebarOpen && 'pr-6 max-[1360px]:pr-0')}>
@@ -112,8 +113,8 @@ export function renderManualEntryForm(ctx: RateCheckRenderContext) {
                           </>
                         )}
                       </Field>
-                      <Field label="Trade Lane">
-                        {ids => <Select {...ids} value={mrTradeLane} onChange={setMrTradeLane} options={tradeLaneOptions} />}
+                      <Field label="Trade Lane" required>
+                        {ids => <Select {...ids} value={mrTradeLaneId} onChange={setMrTradeLaneId} placeholder={tradeLanePlaceholder} options={tradeLaneOptions} />}
                       </Field>
                       <Field label="Service Lane">
                         {ids => <ComboBox {...ids} value={mrServiceLane} onChange={setMrServiceLane} items={serviceLaneItems} placeholder="Type to search..." />}
@@ -131,12 +132,12 @@ export function renderManualEntryForm(ctx: RateCheckRenderContext) {
                       <Field label="Origin" required>
                         {ids => linkedSchedule
                           ? <Input {...ids} className={READ_ONLY} value={mrOrigin} readOnly />
-                          : <ComboBox {...ids} value={mrOrigin} onChange={setMrOrigin} items={portItems} placeholder="e.g. Colombo/Sri Lanka or LKCMB" />}
+                          : <PortCombobox {...ids} value={mrOrigin} onChange={setMrOrigin} placeholder="Origin port" />}
                       </Field>
                       <Field label="Destination" required>
                         {ids => linkedSchedule
                           ? <Input {...ids} className={READ_ONLY} value={mrDestination} readOnly />
-                          : <ComboBox {...ids} value={mrDestination} onChange={setMrDestination} items={portItems} placeholder="e.g. Hamburg/Germany or DEHAM" />}
+                          : <PortCombobox {...ids} value={mrDestination} onChange={setMrDestination} placeholder="Destination port" />}
                       </Field>
                       <Field label="Free Days">
                         {ids => <Input {...ids} value={mrFreeTime} onChange={e => setMrFreeTime(e.target.value)} placeholder="e.g. 14" />}

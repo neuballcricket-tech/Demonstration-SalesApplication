@@ -1,3 +1,5 @@
+import type { LinerRecord } from '../../../types'
+
 export type ManualRateTab = 'vessel-spot' | 'fak' | 'special'
 export const MR_TAB_LABELS: Record<ManualRateTab, string> = { 'vessel-spot': 'Spot Rate', fak: 'FAK', special: 'Special Rate' }
 const MR_CONTAINER_TYPES = ['20GP', '40GP', '40HC', '20RF', '40RF', '20FR', '40FR', '20OT', '40OT'] as const
@@ -49,4 +51,42 @@ export interface ManualRateEntry {
   commodityType: string
   commodityName: string
   surcharges: { type: string; amount: string; currency: string }[]
+}
+
+/** A saved manual rate, as sent in the procurement PATCH options. */
+export interface ManualRateOption {
+  rate_type: string
+  rate_id: number
+  schedule_id?: number
+}
+
+/** The liner typed in the manual form: exact name, then name ignoring case, then SCAC. */
+export function findLiner(linerList: LinerRecord[], name: string): LinerRecord | undefined {
+  const norm = name.trim().toLowerCase()
+  return linerList.find(l => l.name === name)
+    ?? linerList.find(l => l.name.toLowerCase() === norm)
+    ?? linerList.find(l => l.scac?.toLowerCase() === norm)
+}
+
+/**
+ * Turns a rate POST into the option to send with the brief: the first positive integer id under
+ * `idKeys` in the response. On failure (or no id) it reports the error and resolves to null.
+ */
+export function toRateOption(
+  request: Promise<Record<string, unknown>>,
+  rateType: string,
+  idKeys: string[],
+  scheduleId: number | undefined,
+  onError: (message: string) => void,
+): Promise<ManualRateOption | null> {
+  return request.then(response => {
+    const rateId = idKeys.map(key => response[key]).find(
+      (value): value is number => typeof value === 'number' && Number.isInteger(value) && value > 0,
+    )
+    if (rateId == null) throw new Error('The server did not return a rate ID')
+    return { rate_type: rateType, rate_id: rateId, ...(scheduleId != null ? { schedule_id: scheduleId } : {}) }
+  }).catch((err: Error) => {
+    onError(err.message)
+    return null
+  })
 }

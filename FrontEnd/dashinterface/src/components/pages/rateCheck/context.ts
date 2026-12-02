@@ -25,8 +25,8 @@ export type RateCheckRenderContext = {
   setMrLiner: Dispatch<SetStateAction<string>>
   mrLinerOther: boolean
   setMrLinerOther: Dispatch<SetStateAction<boolean>>
-  mrTradeLane: string
-  setMrTradeLane: Dispatch<SetStateAction<string>>
+  mrTradeLaneId: string
+  setMrTradeLaneId: Dispatch<SetStateAction<string>>
   mrOrigin: string
   setMrOrigin: Dispatch<SetStateAction<string>>
   mrDestination: string
@@ -121,8 +121,8 @@ export type RateCheckRenderContext = {
   preferredLinerOptions: Option[]
   linerItems: ComboBoxItem[]
   tradeLaneOptions: Option[]
+  tradeLanePlaceholder: string
   serviceLaneItems: ComboBoxItem[]
   salesContactOptions: Option[]
-  portItems: ComboBoxItem[]
   inquiryPanel: JSX.Element
 }

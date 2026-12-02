@@ -163,7 +163,7 @@ export function renderRateBrief(ctx: RateCheckRenderContext) {
           {/* Schedule-matched rates section */}
           {aggregateBriefItems.length > 0 && <>
             <div className={BRIEF_DIVIDER} />
-            <div className={BRIEF_SECTION}>Schedule Rates ({aggregateBriefItems.length})</div>
+            <div className={BRIEF_SECTION}>Schedules ({aggregateBriefItems.length})</div>
             {aggregateBriefItems.map(item => (
               <div key={`${item.rateType}:${item.rate.rate_id}`} className={BRIEF_ITEM}>
                 <div className="text-control font-bold text-fg">

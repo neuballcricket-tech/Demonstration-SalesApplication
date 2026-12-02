@@ -4,12 +4,12 @@ import { I18nProvider } from 'react-aria-components'
 import { useState, type ComponentProps } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { RoleContext, type RoleContextValue } from '../../RoleContext'
-import type { AggregateRate, AggregateScheduleRatesResponse, Inquiry } from '../../types'
+import type { AggregateRate, AggregateScheduleRatesResponse, Inquiry, LinerRecord } from '../../types'
 import RateCheck, { SelectablePivotRateTable } from './RateCheck'
 
 const api = vi.hoisted(() => ({
   apiFetchAllRates: vi.fn(), apiGetEnrichedScheduleRates: vi.fn(), apiGetAuthEmployees: vi.fn(),
-  apiGetPorts: vi.fn(), apiGetLiners: vi.fn(), apiGetTradeLanes: vi.fn(), apiGetEmployeesDb: vi.fn(),
+  apiGetTradeLanes: vi.fn(), apiGetEmployeesDb: vi.fn(), apiValidatePort: vi.fn(),
   apiGetIncomingRateRequests: vi.fn(), apiGetAggregateScheduleRates: vi.fn(),
   apiCreateRateRequest: vi.fn(), apiAddRateRequestOption: vi.fn(), apiPatchRateRequestProc: vi.fn(),
   apiCreateVesselRate: vi.fn(), apiCreateFakRate: vi.fn(), apiCreateSpecialRate: vi.fn(),
@@ -68,9 +68,9 @@ const role = {
   canAccessPage: () => true,
 } as unknown as RoleContextValue
 
-function renderRateCheck(variant: 'procurement' | 'cs-sales') {
+function renderRateCheck(variant: 'procurement' | 'cs-sales', inq: Inquiry = inquiry) {
   const props = { onAdvanceWorkflow: vi.fn(), onLogActivity: vi.fn(), onFlash: vi.fn(), onGoBack: vi.fn(), onGoToQuotations: vi.fn() }
-  render(<RoleContext.Provider value={role}><RateCheck inquiry={inquiry} customers={[]} variant={variant} {...props} /></RoleContext.Provider>)
+  render(<RoleContext.Provider value={role}><RateCheck inquiry={inq} customers={[]} variant={variant} linerList={[]} {...props} /></RoleContext.Provider>)
   return { ...props, user: userEvent.setup() }
 }
 
@@ -80,8 +80,9 @@ beforeEach(() => {
   api.apiFetchAllRates.mockResolvedValue([])
   api.apiGetAuthEmployees.mockResolvedValue([])
   api.apiGetEnrichedScheduleRates.mockResolvedValue(AGGREGATE)
-  api.apiGetPorts.mockResolvedValue([])
-  api.apiGetLiners.mockResolvedValue([])
+  api.apiValidatePort.mockImplementation(async (q: string) => ({
+    status: 'valid', port: { port_code: q.toUpperCase(), port_name: q.toUpperCase(), country: '', country_code: '' },
+  }))
   api.apiGetTradeLanes.mockResolvedValue([])
   api.apiGetEmployeesDb.mockResolvedValue([])
   api.apiGetIncomingRateRequests.mockResolvedValue([
@@ -225,7 +226,7 @@ describe('RateCheck rate selection', () => {
     await user.click(await screen.findByRole('checkbox', { name: 'Select Tariff rates for MSC TEST-AUDIT-FIX Vessel B / 610W' }))
     await user.click(screen.getByRole('button', { name: /Review & Send/ }))
     const brief = screen.getByText('RATE BRIEF').parentElement!
-    expect(brief).toHaveTextContent('Schedule Rates (1)')
+    expect(brief).toHaveTextContent('Schedules (1)')
     expect(brief).toHaveTextContent('MSC (Tariff)')
     expect(brief).toHaveTextContent('$1,500 USD / 20GP')
 
@@ -234,6 +235,30 @@ describe('RateCheck rate selection', () => {
     expect(api.apiCreateRateRequest).toHaveBeenCalledTimes(1)
     expect(api.apiCreateRateRequest.mock.calls[0][0].selected_schedules.map((s: { vessel_name: string }) => s.vessel_name)).toEqual(['TEST-AUDIT-FIX Vessel B'])
     expect(api.apiAddRateRequestOption).toHaveBeenCalledWith(77, { request_id: 77, rate_type: 'tariff_rates', rate_id: 511, schedule_id: 9102 })
+  })
+
+  it('a multi-container inquiry lists every line, and the manual entry starts from the first line', async () => {
+    // Ruling (Task 5): Rate Check gets the first container line as `container` (master behaviour); only
+    // the header lists the other lines. The DB rate list it filters is not shown on this page.
+    const multi = {
+      ...manualInquiry,
+      containers: [
+        { quantity: 2, containerType: '40HC', destination: 'DEHAM', commodityType: '', commodityName: '' },
+        { quantity: 1, containerType: '20GP', destination: 'DEHAM', commodityType: '', commodityName: '' },
+      ],
+    } as unknown as Inquiry
+    const props = { onAdvanceWorkflow: vi.fn(), onLogActivity: vi.fn(), onFlash: vi.fn(), onGoBack: vi.fn(), onGoToQuotations: vi.fn() }
+    render(
+      <I18nProvider locale="en-GB">
+        <RoleContext.Provider value={role}>
+          <RateCheck inquiry={multi} container={multi.containers![0]} customers={[]} variant="procurement" linerList={LINERS} {...props} />
+        </RoleContext.Provider>
+      </I18nProvider>,
+    )
+    expect(screen.getAllByText(/2x 40HC, 1x 20GP/).length).toBeGreaterThan(0)
+    const user = userEvent.setup({ delay: null })
+    await user.click(await screen.findByRole('button', { name: 'Enter Rates Manually' }))
+    expect(screen.getByRole('button', { name: /Container type, row 1/ })).toHaveTextContent('40 HC')
   })
 
   it('attaching a manual rate to a schedule opens the linked manual entry form', async () => {
@@ -317,7 +342,7 @@ describe('RateCheck submit and escalation', () => {
     consoleError.mockRestore()
   })
 
-  it('a double click on Push to Sales patches the incoming request once and links the selected rates', async () => {
+  it('a double click on Push to Sales sends one PATCH of the incoming request, carrying the selected rates', async () => {
     const pending = deferred<object>()
     api.apiPatchRateRequestProc.mockReturnValue(pending.promise)
     const { user, onGoToQuotations } = renderRateCheck('procurement')
@@ -327,8 +352,12 @@ describe('RateCheck submit and escalation', () => {
     expect(api.apiPatchRateRequestProc).toHaveBeenCalledTimes(1)
     pending.resolve({})
     await waitFor(() => expect(onGoToQuotations).toHaveBeenCalledTimes(1))
-    expect(api.apiPatchRateRequestProc.mock.calls[0][0]).toBe(951)
-    expect(api.apiAddRateRequestOption).toHaveBeenCalledExactlyOnceWith(951, { request_id: 951, rate_type: 'tariff_rates', rate_id: 511, schedule_id: 9102 })
+    expect(api.apiPatchRateRequestProc).toHaveBeenCalledTimes(1)
+    const [requestId, body] = api.apiPatchRateRequestProc.mock.calls[0]
+    expect(requestId).toBe(951)
+    expect(body).toMatchObject({ is_given: true, options: [{ rate_type: 'tariff_rates', rate_id: 511, schedule_id: 9102 }] })
+    // The PATCH replaces the request's options, so none are POSTed separately
+    expect(api.apiAddRateRequestOption).not.toHaveBeenCalled()
   })
 })
 
@@ -336,27 +365,30 @@ describe('RateCheck submit and escalation', () => {
 
 const manualInquiry = { ...inquiry, preferred_liners: ['Maersk', 'MSC'], com_ids: [12] } as unknown as Inquiry
 
-async function openManualEntry(inq: Inquiry = manualInquiry) {
-  api.apiGetLiners.mockResolvedValue([
-    { lin_id: 3, name: 'Maersk', scac: 'MAEU', is_on_intra: true, has_portal: false },
-    { lin_id: 5, name: 'MSC', scac: 'MSCU', is_on_intra: true, has_portal: false },
-    { lin_id: 9, name: 'CMA CGM', scac: null, is_on_intra: false, has_portal: false },
-  ])
-  api.apiGetTradeLanes.mockResolvedValue([{ trln_id: 1, trln_name: 'Asia - North Europe' }, { trln_id: 2, trln_name: 'Asia - Mediterranean' }])
+const LINERS = [
+  { lin_id: 3, name: 'Maersk', scac: 'MAEU', is_on_intra: true, has_portal: false },
+  { lin_id: 5, name: 'MSC', scac: 'MSCU', is_on_intra: true, has_portal: false },
+  { lin_id: 9, name: 'CMA CGM', scac: null, is_on_intra: false, has_portal: false },
+] as LinerRecord[]
+
+async function openManualEntry(inq: Inquiry = manualInquiry, { pickLane = true, lanesFail = false, hasSchedules = true } = {}) {
+  if (lanesFail) api.apiGetTradeLanes.mockRejectedValue(new Error('down'))
+  else api.apiGetTradeLanes.mockResolvedValue([{ trln_id: 1, trln_name: 'Asia - North Europe' }, { trln_id: 2, trln_name: 'Asia - Mediterranean' }])
   api.apiGetEmployeesDb.mockResolvedValue([{ emp_id: 1, name: 'Alice Sales', desig: null, dept: 'sales' }])
-  api.apiGetPorts.mockResolvedValue([{ name: 'Colombo', country: 'Sri Lanka' }, { name: 'Hamburg', country: 'Germany' }])
   const props = { onAdvanceWorkflow: vi.fn(), onLogActivity: vi.fn(), onFlash: vi.fn(), onGoBack: vi.fn(), onGoToQuotations: vi.fn() }
   render(
     <I18nProvider locale="en-GB">
-      <RoleContext.Provider value={role}><RateCheck inquiry={inq} customers={[]} variant="procurement" {...props} /></RoleContext.Provider>
+      <RoleContext.Provider value={role}><RateCheck inquiry={inq} customers={[]} variant="procurement" linerList={LINERS} {...props} /></RoleContext.Provider>
     </I18nProvider>,
   )
   const user = userEvent.setup({ delay: null })
-  await screen.findAllByRole('button', { name: 'Attach manual rate to this schedule' })
-  await user.click(screen.getByRole('button', { name: 'Enter Rates Manually' }))
-  // Reference data has loaded once the trade lane list has options
-  await user.click(screen.getByRole('button', { name: /Trade Lane/ }))
-  await user.click(await screen.findByRole('option', { name: 'Asia - North Europe' }))
+  if (hasSchedules) await screen.findAllByRole('button', { name: 'Attach manual rate to this schedule' })
+  await user.click(await screen.findByRole('button', { name: 'Enter Rates Manually' }))
+  if (pickLane) {
+    // Reference data has loaded once the trade lane list has options
+    await user.click(screen.getByRole('button', { name: /Trade Lane/ }))
+    await user.click(await screen.findByRole('option', { name: 'Asia - North Europe' }))
+  }
   return { ...props, user }
 }
 
@@ -425,11 +457,13 @@ describe('RateCheck manual rate entry', () => {
     await user.type(service, 'Medit')
     await user.click(screen.getByRole('option', { name: 'Asia - Mediterranean' }))
     expect(service).toHaveValue('Asia - Mediterranean')
+    // Origin is the validated port picker: a picked port is checked with the backend, then committed
     const origin = route.getByRole('combobox', { name: 'Origin' })
     await user.clear(origin)
-    await user.type(origin, 'Colombo')
-    await user.click(screen.getByRole('option', { name: /Colombo\/Sri Lanka/ }))
-    expect(origin).toHaveValue('Colombo/Sri Lanka')
+    await user.type(origin, 'Singap')
+    await user.click(screen.getByRole('option', { name: 'SGSIN' }))
+    await waitFor(() => expect(origin).toHaveValue('SGSIN'))
+    expect(api.apiValidatePort).toHaveBeenCalledWith('SGSIN')
     await user.type(route.getByRole('textbox', { name: 'Free Days' }), '14')
 
     await fillVesselMinimum(user)
@@ -437,11 +471,11 @@ describe('RateCheck manual rate entry', () => {
     await user.click(add)
     await waitFor(() => expect(api.apiCreateVesselRate).toHaveBeenCalledTimes(1))
     expect(api.apiCreateVesselRate.mock.calls[0][0]).toMatchObject({
-      inq_id: 4, lin_id: 3, origin: 'Colombo/Sri Lanka', destination: 'DEHAM', tr_ln_id: 1, free_days: '14',
+      inq_id: 4, lin_id: 3, origin: 'SGSIN', destination: 'DEHAM', tr_ln_id: 1, free_days: '14',
     })
     // The rate fields reset; carrier and route stay
     expect(screen.getByRole('textbox', { name: 'Vessel Name' })).toHaveValue('')
-    expect(origin).toHaveValue('Colombo/Sri Lanka')
+    expect(origin).toHaveValue('SGSIN')
   })
 
   it('vessel: the DatePicker and TimeField values reach the vessel rate payload', async () => {
@@ -534,20 +568,104 @@ describe('RateCheck manual rate entry', () => {
     expect(screen.getByText('Added Manual Rates (2)')).toBeInTheDocument()
   })
 
-  it('lets the trade lane be cleared again, which blocks Add to brief with the trade lane message', async () => {
-    const { user, onFlash } = await openManualEntry()
-    expect(screen.getByRole('button', { name: / Trade Lane$/ })).toHaveTextContent('Asia - North Europe')
-    await pick(user, / Trade Lane$/, 'Select trade lane')
-    expect(screen.getByRole('button', { name: / Trade Lane$/ })).toHaveTextContent('Select trade lane')
+  it('needs a trade lane, and says when the lanes could not be loaded', async () => {
+    const { user } = await openManualEntry(manualInquiry, { pickLane: false, lanesFail: true })
+    const lane = screen.getByRole('button', { name: / Trade Lane$/ })
+    await waitFor(() => expect(lane).toHaveTextContent('Could not load trade lanes'))
+    expect(lane).toHaveAccessibleDescription('Required')
 
     await user.click(within(screen.getByRole('group', { name: 'Rate type' })).getByRole('button', { name: 'FAK' }))
     await pick(user, / Liner$/, 'MSC – MSCU')
     await typeDate(user, 'Valid From', '01122026')
     await typeDate(user, 'Valid To', '31122026')
     await user.type(screen.getByRole('spinbutton', { name: 'Rate, row 1' }), '1500')
+    expect(screen.getByRole('button', { name: 'Add to brief' })).toBeDisabled()
+  })
+
+  it('matches a typed liner by name or SCAC ignoring case, and refuses an unknown liner', async () => {
+    const { user, onFlash } = await openManualEntry()
+    const tabs = within(screen.getByRole('group', { name: 'Rate type' }))
+    await user.click(tabs.getByRole('button', { name: 'FAK' }))
+    await pick(user, / Liner$/, 'Other')
+    await user.type(screen.getByRole('combobox', { name: 'Liner' }), 'mscu')
+    await user.keyboard('{Escape}')
+    await typeDate(user, 'Valid From', '01122026')
+    await typeDate(user, 'Valid To', '31122026')
+    await user.type(screen.getByRole('spinbutton', { name: 'Rate, row 1' }), '1500')
     await user.click(screen.getByRole('button', { name: 'Add to brief' }))
-    expect(onFlash).toHaveBeenCalledWith('Select a trade lane before adding this rate.')
-    expect(api.apiCreateFakRate).not.toHaveBeenCalled()
+    await waitFor(() => expect(api.apiCreateFakRate).toHaveBeenCalledTimes(1))
+    expect(api.apiCreateFakRate.mock.calls[0][0]).toMatchObject({ lin_id: 5 })
+
+    // A spot rate takes any liner text, but cannot be saved without a known liner
+    await user.click(tabs.getByRole('button', { name: 'Spot Rate' }))
+    const liner = screen.getByRole('combobox', { name: 'Liner' })
+    await user.clear(liner)
+    await user.type(liner, 'Unknown Line')
+    await user.keyboard('{Escape}')
+    await fillVesselMinimum(user)
+    await user.click(screen.getByRole('button', { name: 'Add to brief' }))
+    expect(onFlash).toHaveBeenCalledWith('Liner "Unknown Line" not found in liner list - cannot save rate')
+    expect(api.apiCreateVesselRate).not.toHaveBeenCalled()
+    expect(screen.getByText('Added Manual Rates (1)')).toBeInTheDocument()
+  })
+
+  it('sends the saved manual rate ids (sr_id for a spot rate) with the brief in one PATCH', async () => {
+    api.apiCreateVesselRate.mockResolvedValue({ sr_id: 7001 })
+    const { user, onGoToQuotations } = await openManualEntry()
+    await user.click(screen.getByRole('button', { name: 'Maersk' }))
+    await fillVesselMinimum(user)
+    await user.click(screen.getByRole('button', { name: 'Add to brief' }))
+    await waitFor(() => expect(api.apiCreateVesselRate).toHaveBeenCalledTimes(1))
+    await user.click(screen.getByRole('button', { name: /Review/ }))
+    await user.click(screen.getByRole('button', { name: 'Push to Sales (1 rate)' }))
+    await waitFor(() => expect(onGoToQuotations).toHaveBeenCalledTimes(1))
+    expect(api.apiPatchRateRequestProc).toHaveBeenCalledTimes(1)
+    expect(api.apiPatchRateRequestProc.mock.calls[0][0]).toBe(951)
+    expect(api.apiPatchRateRequestProc.mock.calls[0][1].options).toEqual([{ rate_type: 'vessel_by_vessel_rate', rate_id: 7001 }])
+    expect(api.apiAddRateRequestOption).not.toHaveBeenCalled()
+  })
+
+  it('with no incoming request, the brief creates one, and a retry after a failed PATCH reuses it', async () => {
+    api.apiGetIncomingRateRequests.mockResolvedValue([])
+    api.apiCreateRateRequest.mockResolvedValue({ request_id: 88 })
+    api.apiPatchRateRequestProc.mockRejectedValueOnce(new Error('Server busy'))
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { user, onFlash, onGoToQuotations } = await openManualEntry(manualInquiry, { hasSchedules: false })
+    await user.click(screen.getByRole('button', { name: 'Maersk' }))
+    await fillVesselMinimum(user)
+    await user.click(screen.getByRole('button', { name: 'Add to brief' }))
+    await waitFor(() => expect(api.apiCreateVesselRate).toHaveBeenCalledTimes(1))
+    await user.click(screen.getByRole('button', { name: /Review/ }))
+    const push = screen.getByRole('button', { name: 'Push to Sales (1 rate)' })
+    await user.click(push)
+    await waitFor(() => expect(onFlash).toHaveBeenCalledWith('Could not send the rate brief: Server busy'))
+    expect(api.apiCreateRateRequest).toHaveBeenCalledTimes(1)
+    expect(api.apiCreateRateRequest.mock.calls[0][0]).toMatchObject({ inq_id: 4, is_given: false, selected_schedules: [] })
+    expect(onGoToQuotations).not.toHaveBeenCalled()
+
+    await user.click(push)
+    await waitFor(() => expect(onGoToQuotations).toHaveBeenCalledTimes(1))
+    expect(api.apiCreateRateRequest).toHaveBeenCalledTimes(1)
+    expect(api.apiPatchRateRequestProc.mock.calls.map(c => c[0])).toEqual([88, 88])
+    expect(api.apiPatchRateRequestProc.mock.calls[1][1].options).toEqual([{ rate_type: 'vessel_by_vessel_rate', rate_id: 7001 }])
+    consoleError.mockRestore()
+  })
+
+  it('will not send the brief while a manual rate failed to save', async () => {
+    api.apiCreateFakRate.mockRejectedValue(new Error('Rate exists'))
+    const { user, onFlash, onGoToQuotations } = await openManualEntry()
+    await user.click(within(screen.getByRole('group', { name: 'Rate type' })).getByRole('button', { name: 'FAK' }))
+    await pick(user, / Liner$/, 'MSC – MSCU')
+    await typeDate(user, 'Valid From', '01122026')
+    await typeDate(user, 'Valid To', '31122026')
+    await user.type(screen.getByRole('spinbutton', { name: 'Rate, row 1' }), '1500')
+    await user.click(screen.getByRole('button', { name: 'Add to brief' }))
+    await waitFor(() => expect(onFlash).toHaveBeenCalledWith('ERROR saving FAK rate: Rate exists'))
+    await user.click(screen.getByRole('button', { name: /Review/ }))
+    await user.click(screen.getByRole('button', { name: 'Push to Sales (1 rate)' }))
+    await waitFor(() => expect(onFlash).toHaveBeenCalledWith('One or more manual rates could not be saved. Remove the affected entry and add it again before sending.'))
+    expect(api.apiPatchRateRequestProc).not.toHaveBeenCalled()
+    expect(onGoToQuotations).not.toHaveBeenCalled()
   })
 
   it('switches the liner to a free-text search with Other and back to the preferred list', async () => {

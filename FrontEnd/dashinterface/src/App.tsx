@@ -1299,6 +1299,7 @@ export default function App() {
             inquiry={rateCheckContext.inquiry}
             container={rateCheckContext.container}
             customers={customers}
+            linerList={linerList}
             variant={rateCheckContext.variant}
             onAdvanceWorkflow={advanceWorkflow}
             onLogActivity={logActivity}
