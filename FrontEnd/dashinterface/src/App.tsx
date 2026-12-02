@@ -291,15 +291,18 @@ function applyReleaseOrder(
 
 /**
  * Loads the made and reviewed booking queues plus the pending release orders and merges them by
- * booking_id onto the previous list. Rejects only when all three requests fail.
+ * booking_id onto the previous list, with the names of the queues that failed. Rejects only when all
+ * three requests fail.
  */
-async function fetchWorkspaceBookings(clients: ClientRecord[], liners: LinerRecord[], previous: Booking[] = []): Promise<Booking[]> {
+async function fetchWorkspaceBookings(clients: ClientRecord[], liners: LinerRecord[], previous: Booking[] = []): Promise<{ bookings: Booking[]; failed: string[] }> {
   const [made, reviewed, orders] = await Promise.allSettled([
     apiGetBookingRequests(), apiGetReviewedBookingRequests(), apiFetchPendingReleaseOrders(),
   ])
   if ([made, reviewed, orders].every(result => result.status === 'rejected')) {
     throw new Error('Booking queues could not be loaded')
   }
+  const failed = ([[made, 'new booking requests'], [reviewed, 'reviewed bookings'], [orders, 'release orders']] as const)
+    .filter(([result]) => result.status === 'rejected').map(([, label]) => label)
 
   const previousById = new Map(previous.map(booking => [booking.booking_id, booking]))
   const byId = new Map<number, Booking>()
@@ -353,8 +356,18 @@ async function fetchWorkspaceBookings(clients: ClientRecord[], liners: LinerReco
       byId.set(order.booking_id, applyReleaseOrder(booking, order))
     }
   }
-  return [...byId.values()]
+  return { bookings: [...byId.values()], failed }
 }
+
+/** Rejection handler for a load: logs the failure and gives its label. */
+const loadFailed = (caller: string, label: string) => (err: unknown): string[] => {
+  console.warn(`[${caller}] Could not load ${label}:`, err)
+  return [label]
+}
+
+/** Resolves to [] when the load succeeds, or to [label] after logging the failure. */
+const tryLoad = (caller: string, label: string, load: Promise<unknown>): Promise<string[]> =>
+  load.then(() => [], loadFailed(caller, label))
 
 export default function App() {
   // Valid employee IDs the backend accepts - stale sessionStorage values must be rejected
@@ -376,7 +389,7 @@ export default function App() {
 
   const loadAppData = () => {
     // Load clients + liners in parallel, then use both to map booking records
-    Promise.all([apiGetClientsDb(), apiGetLiners()])
+    const clientsAndBookings = Promise.all([apiGetClientsDb(), apiGetLiners()])
       .then(([cl, liners]) => {
         setClientList(cl)
         setLinerList(liners)
@@ -393,42 +406,48 @@ export default function App() {
           kyc_status:    r.kyc_completed ? 'approved' as const : 'not_started' as const,
         })))
 
-        fetchWorkspaceBookings(cl, liners)
-          .then(setBookings)
-          .catch(err => console.warn('[loadAppData] Could not load bookings:', err))
-      })
-      .catch(() => console.warn('[loadAppData] Could not load client/liner list'))
+        return fetchWorkspaceBookings(cl, liners).then(
+          ({ bookings, failed }) => { setBookings(bookings); return failed },
+          loadFailed('loadAppData', 'bookings'),
+        )
+      }, loadFailed('loadAppData', 'clients and carriers'))
 
-    apiGetKycPendingClients()
-      .then(setKycPendingClients)
-      .catch(() => console.warn('[loadAppData] Could not load KYC pending clients'))
-    apiGetKycRequests()
-      .then(setKycRequests)
-      .catch(() => console.warn('[loadAppData] Could not load KYC requests'))
-    apiFetchAllInquiries()
-      .then(rows => setInquiries(mapInquiryRows(rows)))
-      .catch(() => console.warn('[loadAppData] Could not load inquiries'))
-      .finally(() => setInitState('ready'))
+    const inquiriesLoad = tryLoad('loadAppData', 'inquiries', apiFetchAllInquiries().then(rows => setInquiries(mapInquiryRows(rows))))
+    void inquiriesLoad.then(() => setInitState('ready'))
 
-    // Workspace lists - fetched here (after apiSwitchUser) so the backend has the user context for
-    // employee-scoped endpoints
-    loadWorkspaceLists('loadAppData')
+    reportLoadFailures([
+      clientsAndBookings,
+      tryLoad('loadAppData', 'the KYC queue', apiGetKycPendingClients().then(setKycPendingClients)),
+      tryLoad('loadAppData', 'KYC requests', apiGetKycRequests().then(setKycRequests)),
+      inquiriesLoad,
+      // Workspace lists - fetched here (after apiSwitchUser) so the backend has the user context for
+      // employee-scoped endpoints
+      loadWorkspaceLists('loadAppData', false),
+    ], loadAppData)
+  }
+
+  // A failed load must not look like an empty list (APP-05): once the loads settle, one error toast
+  // names what failed and offers Retry.
+  const reportLoadFailures = (loads: Promise<string[]>[], retry: () => void) => {
+    void Promise.all(loads).then(results => {
+      const failed = results.flat()
+      if (failed.length === 0) return
+      flash(failed.length > 3 ? 'Could not load data from the server' : `Could not load ${failed.join(', ')} from the server`,
+        { label: 'Retry', onClick: retry })
+    })
   }
 
   // Completed rate requests and quotations for the Workspace steps. App keeps them, so they survive leaving Workspace.
-  const loadWorkspaceLists = (caller: string) => {
-    apiFetchCompletedRateRequests()
-      .then(res => setCompletedRateRequests(res.requests))
-      .catch(() => console.warn(`[${caller}] Could not load completed rate requests`))
-    apiGetUnsentQuotations()
-      .then(setUnsentQuotations)
-      .catch(() => console.warn(`[${caller}] Could not load unsent quotations`))
-    apiGetSentQuotations()
-      .then(setSentQuotations)
-      .catch(() => console.warn(`[${caller}] Could not load sent quotations`))
-    apiGetAcceptedQuotations()
-      .then(setAcceptedQuotations)
-      .catch(() => console.warn(`[${caller}] Could not load accepted quotations`))
+  // Resolves to the names of the lists that failed; reports them itself unless the caller does.
+  const loadWorkspaceLists = (caller: string, report = true): Promise<string[]> => {
+    const failed = Promise.all([
+      tryLoad(caller, 'completed rate requests', apiFetchCompletedRateRequests().then(res => setCompletedRateRequests(res.requests))),
+      tryLoad(caller, 'unsent quotations', apiGetUnsentQuotations().then(setUnsentQuotations)),
+      tryLoad(caller, 'sent quotations', apiGetSentQuotations().then(setSentQuotations)),
+      tryLoad(caller, 'accepted quotations', apiGetAcceptedQuotations().then(setAcceptedQuotations)),
+    ]).then(results => results.flat())
+    if (report) reportLoadFailures([failed], () => { void loadWorkspaceLists(caller) })
+    return failed
   }
 
   const handleLogin = (empId: number) => {
@@ -575,20 +594,18 @@ export default function App() {
       .then(() => loadAppData())
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const refreshBookings = () => {
-    void fetchWorkspaceBookings(clientList, linerList, bookings)
-      .then(setBookings)
-      .catch(err => console.warn('[refreshData] Failed to fetch bookings:', err))
-  }
+  const refreshBookings = (): Promise<string[]> =>
+    fetchWorkspaceBookings(clientList, linerList, bookings).then(
+      ({ bookings: loaded, failed }) => { setBookings(loaded); return failed },
+      loadFailed('refreshData', 'bookings'),
+    )
 
   const refreshData = () => {
-    apiFetchAllInquiries()
-      .then(rows => setInquiries(mapInquiryRows(rows)))
-      .catch(() => console.warn('[refreshData] Failed to fetch inquiries'))
-
-    refreshBookings()
-
-    loadWorkspaceLists('refreshData')
+    reportLoadFailures([
+      tryLoad('refreshData', 'inquiries', apiFetchAllInquiries().then(rows => setInquiries(mapInquiryRows(rows)))),
+      refreshBookings(),
+      loadWorkspaceLists('refreshData', false),
+    ], refreshData)
   }
 
   const handlePatchInquiry = (

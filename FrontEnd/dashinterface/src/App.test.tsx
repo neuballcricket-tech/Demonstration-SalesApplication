@@ -459,6 +459,8 @@ describe('App booking queues and saves', () => {
     const { unmount } = renderApp()
     const [reviewed] = await shownBookings(2)
     expect(reviewed.id).toBe('BKG-2')
+    // The failed queue is named, so an empty step does not read as "nothing to do"
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load new booking requests from the server')
     unmount()
 
     body['GET /booking-requests/reviewed'] = new Response('{}', { status: 500 })
@@ -830,5 +832,53 @@ describe('App customer updates', () => {
     await waitFor(() => expect(screen.getByTestId('customer-save')).toHaveTextContent('not saved'))
     expect(screen.getByRole('alert')).toHaveTextContent('Could not update customer Acme: Client not found')
     expect(screen.getByTestId('customers')).toHaveTextContent('Acme: - Regular')
+  })
+})
+
+describe('App load failures', () => {
+  let failing: Set<string>
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    failing = new Set(['/inquiries/inquiries', '/quotations/sent'])
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const path = new URL(url, 'http://localhost').pathname.replace(/^\/api/, '')
+      if (failing.has(path)) return new Response('{"detail":"warming up"}', { status: 503, headers: { 'Content-Type': 'application/json' } })
+      const body = path === '/inquiries/inquiries'
+        ? [{ inq_id: 1, cli_id: 1, name: 'Client 1', origin: 'LKCMB', destination: 'DEHAM', workflow_stage: 'rate_check_in_progress' }]
+        : path.endsWith('/completed-for-quoting') ? { requests: [] } : []
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    sessionStorage.setItem('loggedInEmployeeId', '9')
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    sessionStorage.clear()
+  })
+
+  it('names the lists that failed in one error with Retry, and Retry loads them again', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderApp()
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Could not load inquiries, sent quotations from the server')
+    expect(screen.getByTestId('stages')).toBeEmptyDOMElement()
+
+    failing.clear()
+    await user.click(within(alert).getByRole('button', { name: /Retry/ }))
+    await waitFor(() => expect(screen.getByTestId('stages')).toHaveTextContent('rate-check'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('reports a failed Workspace list refresh too', async () => {
+    failing = new Set()
+    const user = userEvent.setup({ delay: null })
+    renderApp()
+    await screen.findByText('Step: first')
+    await waitFor(() => expect(screen.getByTestId('stages')).toHaveTextContent('rate-check'))
+    failing = new Set(['/quotations/accepted'])
+    await user.click(screen.getByRole('button', { name: 'Check rates' }))
+    await user.click(await screen.findByRole('button', { name: 'Proceed' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load accepted quotations from the server')
   })
 })
