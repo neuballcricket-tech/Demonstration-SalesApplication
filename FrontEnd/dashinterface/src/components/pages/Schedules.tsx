@@ -428,7 +428,8 @@ export default function Schedules({ onFlash }: SchedulesProps) {
 
   // ── Shared: liner list ──
   const [linerList, setLinerList] = useState<LinerRecord[]>([])
-  useEffect(() => { apiGetLiners().then(setLinerList).catch(() => {}) }, [])
+  const [linersLoaded, setLinersLoaded] = useState(false)
+  useEffect(() => { apiGetLiners().then(l => { setLinerList(l); setLinersLoaded(true) }).catch(() => {}) }, [])
 
   // ====================================================================
   // TAB 1 - Schedules (enriched schedule rates)
@@ -637,10 +638,9 @@ export default function Schedules({ onFlash }: SchedulesProps) {
           <Field
             label="Carriers"
             required
-            hint={scacSuggestions.length === 0
-              ? undefined
-              : `Select one or more carriers to search their schedules.${selectedScacs.length > 0 ? ` SCACs: ${selectedScacs.join(', ')}` : ''}`}
-            error={scacSuggestions.length === 0 ? 'No liners with SCAC codes found. Populate SCAC codes in the liners table.' : undefined}
+            hint={scacSuggestions.length > 0
+              ? `Select one or more carriers to search their schedules.${selectedScacs.length > 0 ? ` SCACs: ${selectedScacs.join(', ')}` : ''}`
+              : linersLoaded ? 'No liners with SCAC codes found. Populate SCAC codes in the liners table.' : undefined}
           >
             {ids => (
               <TagInput

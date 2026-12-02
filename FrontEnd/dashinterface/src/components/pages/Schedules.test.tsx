@@ -278,13 +278,27 @@ describe('Search Schedules tab', () => {
     expect(carriers).toHaveAccessibleDescription('Select one or more carriers to search their schedules. SCACs: MSCU, CMDU')
   })
 
-  it('warns when no liner has a SCAC code', async () => {
-    api.apiGetLiners.mockResolvedValueOnce([{ lin_id: 3, name: 'Maersk', scac: null, is_on_intra: true, has_portal: false }])
+  it('warns when no liner has a SCAC code, only once the liners have loaded, and without marking the field invalid', async () => {
+    let resolveLiners!: (v: unknown[]) => void
+    api.apiGetLiners.mockReturnValueOnce(new Promise(resolve => { resolveLiners = resolve }))
+    const { user } = renderPage()
+    await user.click(screen.getAllByRole('button', { name: 'Search Schedules' })[0])
+    const carriers = screen.getByRole('combobox', { name: /Carriers/ })
+    expect(carriers).not.toHaveAccessibleDescription()
+    expect(screen.queryByText(/No liners with SCAC codes/)).not.toBeInTheDocument()
+
+    resolveLiners([{ lin_id: 3, name: 'Maersk', scac: null, is_on_intra: true, has_portal: false }])
+    await waitFor(() => expect(carriers)
+      .toHaveAccessibleDescription('No liners with SCAC codes found. Populate SCAC codes in the liners table.'))
+    expect(carriers).not.toBeInvalid()
+  })
+
+  it('does not warn about missing SCAC codes when loading the liners fails', async () => {
+    api.apiGetLiners.mockRejectedValueOnce(new Error('down'))
     const { user } = renderPage()
     await user.click(screen.getAllByRole('button', { name: 'Search Schedules' })[0])
     await waitFor(() => expect(api.apiGetLiners).toHaveBeenCalled())
-    expect(screen.getByRole('combobox', { name: /Carriers/ }))
-      .toHaveAccessibleDescription('No liners with SCAC codes found. Populate SCAC codes in the liners table.')
+    expect(screen.queryByText(/No liners with SCAC codes/)).not.toBeInTheDocument()
   })
 })
 
@@ -335,10 +349,10 @@ describe('Search Schedules results', () => {
 
   it('inputs, edits and deletes an adhoc rate for a row', async () => {
     const { user, onFlash } = await searchResults()
-    expect(within(row(CMA)).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+    expect(within(row(CMA)).queryByRole('button', { name: `Delete rate for ${CMA}` })).not.toBeInTheDocument()
 
     // Input from the keyboard; the dialog describes the schedule
-    const input = within(row(CMA)).getByRole('button', { name: 'Input Rate' })
+    const input = within(row(CMA)).getByRole('button', { name: `Input Rate for ${CMA}` })
     input.focus()
     await user.keyboard('{Enter}')
     const dialog = await screen.findByRole('dialog', { name: 'Input Adhoc Rate' })
@@ -374,7 +388,7 @@ describe('Search Schedules results', () => {
     expect(within(row(MSC)).queryByText(/^\$/)).not.toBeInTheDocument()
 
     // Edit: the form is pre-filled and saves with PATCH
-    await user.click(within(row(CMA)).getByRole('button', { name: 'Edit Rate' }))
+    await user.click(within(row(CMA)).getByRole('button', { name: `Edit Rate for ${CMA}` }))
     const edit = await screen.findByRole('dialog', { name: 'Edit Adhoc Rate' })
     const rateInput = within(edit).getByRole('spinbutton', { name: /Rate \(USD\)/ })
     expect(rateInput).toHaveValue(1200)
@@ -390,20 +404,74 @@ describe('Search Schedules results', () => {
 
     // A failed delete keeps the rate; a successful one clears it
     api.apiDeleteAdhocRate.mockRejectedValueOnce(new Error('down'))
-    await user.click(within(row(CMA)).getByRole('button', { name: 'Delete' }))
+    const del = () => within(row(CMA)).getByRole('button', { name: `Delete rate for ${CMA}` })
+    await user.click(del())
+    expect(api.apiDeleteAdhocRate).not.toHaveBeenCalled()
+    await user.click(within(row(CMA)).getByRole('button', { name: 'Confirm delete' }))
     await waitFor(() => expect(onFlash).toHaveBeenCalledWith('Failed to delete adhoc rate'))
     expect(within(row(CMA)).getByText('$1,150.5')).toBeInTheDocument()
-    await user.click(within(row(CMA)).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(del()).toHaveFocus())
+    await user.click(del())
+    await user.click(within(row(CMA)).getByRole('button', { name: 'Confirm delete' }))
+    expect(api.apiDeleteAdhocRate).toHaveBeenCalledTimes(2)
     expect(api.apiDeleteAdhocRate).toHaveBeenLastCalledWith(77)
     await waitFor(() => expect(onFlash).toHaveBeenCalledWith('Adhoc rate deleted'))
-    expect(within(row(CMA)).getByRole('button', { name: 'Input Rate' })).toBeInTheDocument()
-    expect(within(row(CMA)).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+    const inputRate = within(row(CMA)).getByRole('button', { name: `Input Rate for ${CMA}` })
+    expect(inputRate).toBeInTheDocument()
+    // The Delete button is gone, so focus moves to the row's Input Rate button
+    expect(inputRate).toHaveFocus()
+    expect(within(row(CMA)).queryByRole('button', { name: `Delete rate for ${CMA}` })).not.toBeInTheDocument()
+  }, 20000)
+
+  it('asks before deleting an adhoc rate: cancel and Escape return to the Delete button without calling the API', async () => {
+    const { user } = await searchResults()
+    await user.click(within(row(CMA)).getByRole('button', { name: `Input Rate for ${CMA}` }))
+    const dialog = await screen.findByRole('dialog', { name: 'Input Adhoc Rate' })
+    await user.type(within(dialog).getByRole('spinbutton', { name: /Rate \(USD\)/ }), '800')
+    await user.click(within(within(dialog).getByRole('group', { name: /Valid From/ })).getAllByRole('spinbutton')[0])
+    await user.keyboard('01122026')
+    await user.click(within(within(dialog).getByRole('group', { name: /Valid To/ })).getAllByRole('spinbutton')[0])
+    await user.keyboard('31122026')
+    await user.click(within(dialog).getByRole('button', { name: 'Save Rate' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    const del = () => within(row(CMA)).getByRole('button', { name: `Delete rate for ${CMA}` })
+    await user.click(del())
+    expect(within(row(CMA)).getByText('Delete?')).toBeInTheDocument()
+    expect(within(row(CMA)).queryByRole('button', { name: `Delete rate for ${CMA}` })).not.toBeInTheDocument()
+    await user.click(within(row(CMA)).getByRole('button', { name: 'Cancel' }))
+    expect(del()).toHaveFocus()
+
+    await user.click(del())
+    await user.keyboard('{Escape}')
+    expect(del()).toHaveFocus()
+    expect(within(row(CMA)).queryByText('Delete?')).not.toBeInTheDocument()
+    expect(api.apiDeleteAdhocRate).not.toHaveBeenCalled()
+  }, 20000)
+
+  it('creates the adhoc rate once when Save Rate is pressed twice quickly', async () => {
+    let finish!: (v: { adhoc_id: number }) => void
+    api.apiCreateAdhocRate.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const { user } = await searchResults()
+    await user.click(within(row(MSC)).getByRole('button', { name: `Input Rate for ${MSC}` }))
+    const dialog = await screen.findByRole('dialog', { name: 'Input Adhoc Rate' })
+    await user.type(within(dialog).getByRole('spinbutton', { name: /Rate \(USD\)/ }), '900')
+    await user.click(within(within(dialog).getByRole('group', { name: /Valid From/ })).getAllByRole('spinbutton')[0])
+    await user.keyboard('01122026')
+    await user.click(within(within(dialog).getByRole('group', { name: /Valid To/ })).getAllByRole('spinbutton')[0])
+    await user.keyboard('31122026')
+    const saveRate = within(dialog).getByRole('button', { name: 'Save Rate' })
+    await user.dblClick(saveRate)
+    expect(api.apiCreateAdhocRate).toHaveBeenCalledTimes(1)
+    finish({ adhoc_id: 5 })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(api.apiCreateAdhocRate).toHaveBeenCalledTimes(1)
   }, 20000)
 
   it('keeps the dialog open and flashes when saving the adhoc rate fails, and Escape returns focus to the row', async () => {
     api.apiCreateAdhocRate.mockRejectedValueOnce(new Error('down'))
     const { user, onFlash } = await searchResults()
-    const input = within(row(MSC)).getByRole('button', { name: 'Input Rate' })
+    const input = within(row(MSC)).getByRole('button', { name: `Input Rate for ${MSC}` })
     await user.click(input)
     const dialog = await screen.findByRole('dialog', { name: 'Input Adhoc Rate' })
     await user.type(within(dialog).getByRole('spinbutton', { name: /Rate \(USD\)/ }), '900')
