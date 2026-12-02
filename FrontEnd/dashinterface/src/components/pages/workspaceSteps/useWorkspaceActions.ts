@@ -29,7 +29,7 @@ import { buildRateSection, buildQuotationHtml, generateQuotationPdfBlob, generat
 import { NVOCC_LINES } from './constants'
 import { EXPECTED_HAULAGE, expectedPaymentUnloc, routeFromForm, formatTemperature } from './inttraValidation'
 
-export const INTTRA_FORWARDER = {
+export const INTTRA_CLS_COMPANY = {
   name: import.meta.env.VITE_INTTRA_FORWARDER_NAME,
   companyId: import.meta.env.VITE_INTTRA_FORWARDER_COMPANY_ID,
 }
@@ -501,7 +501,7 @@ export interface UseWorkspaceActionsParams {
   onConfirmBooking: (bookingId: string, vesselName: string, voyageNumber: string, skipApi?: boolean) => Promise<void>
   onMarkRaAssigned: (bookingId: string, raNumber: string, vessel: string, carrier: string) => Promise<void>
   onRevertBookingRequest: (bookingId: string) => void
-  onAttachReleaseOrder: (bookingId: string, fields: ReleaseOrderFields) => Promise<void>
+  onAttachReleaseOrder: (booking: Booking, fields: ReleaseOrderFields) => Promise<void>
   onReleaseBooking: (bookingId: string, note: string) => Promise<void>
   onAcknowledgeProcurement: (bookingId: string) => void
   onCreateBooking: (payload: {
@@ -1068,14 +1068,14 @@ CLSynergy (Pvt) Ltd`
           // 0: Carrier
           party_0_role: 'Carrier', party_0_name: cbLiner?.name ?? cbBkg.shipping_line, party_0_inttraId: '', party_0_alias: carrierScac, party_0_address: '', party_0_city: '', party_0_country: '', party_0_chargeCount: '0',
           // 1: Booker
-          party_1_role: 'Booker', party_1_name: 'CL SYNERGY LIMITED', party_1_inttraId: '', party_1_alias: '', party_1_address: '', party_1_city: '', party_1_country: '', party_1_chargeCount: '0',
+          party_1_role: 'Booker', party_1_name: INTTRA_CLS_COMPANY.name, party_1_inttraId: INTTRA_CLS_COMPANY.companyId, party_1_alias: '', party_1_address: '', party_1_city: '', party_1_country: '', party_1_chargeCount: '0',
           // 2: Shipper (with freight charge)
           party_2_role: 'Shipper', party_2_name: cbBkg.customer_name || '', party_2_inttraId: '', party_2_alias: '', party_2_address: '', party_2_city: '', party_2_country: '',
           party_2_chargeCount: '1', party_2_charge_0_type: 'OceanFreight', party_2_charge_0_term: 'Prepaid',
           // 3: Consignee
           party_3_role: 'Consignee', party_3_name: '', party_3_inttraId: '', party_3_alias: '', party_3_address: '', party_3_city: '', party_3_country: '', party_3_chargeCount: '0',
           // 4: Forwarder
-          party_4_role: 'Forwarder', party_4_name: INTTRA_FORWARDER.name, party_4_inttraId: INTTRA_FORWARDER.companyId, party_4_alias: '', party_4_address: '', party_4_city: '', party_4_country: '', party_4_chargeCount: '0',
+          party_4_role: 'Forwarder', party_4_name: INTTRA_CLS_COMPANY.name, party_4_inttraId: INTTRA_CLS_COMPANY.companyId, party_4_alias: '', party_4_address: '', party_4_city: '', party_4_country: '', party_4_chargeCount: '0',
           // --- Dynamic References (indexed) ---
           refCount: '1',
           ref_0_type: 'ContractNumber', ref_0_value: cbBkg.contract_no || cbBkg.ra_number || '',
@@ -2135,7 +2135,7 @@ CLSynergy (Pvt) Ltd`
         const roBkg = (actionModal?.sourceData?.booking ?? selectedItem?.sourceData?.booking) as Booking
         if (!roBkg) break
         try {
-          await onAttachReleaseOrder(roBkg.id, roFields)
+          await onAttachReleaseOrder(roBkg, roFields)
         } catch (err) {
           onFlash(`Could not save release order: ${err instanceof Error ? err.message : String(err)}`)
           return
