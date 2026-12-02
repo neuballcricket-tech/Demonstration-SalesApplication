@@ -1,4 +1,4 @@
-import type { Customer, CustomerTier, PaymentTerms, KycStatus, ContactPersonRecord, ClientRecord } from '../types'
+import type { Customer, CustomerTier, PaymentTerms, ContactPersonRecord, ClientRecord } from '../types'
 import { get, post, patch } from './client'
 
 // ---------------------------------------------------------------------------
@@ -19,22 +19,19 @@ export function apiCreateCustomer(data: {
   return post<Customer>('/customers', data)
 }
 
-export function apiUpdateCustomer(name: string, patch_data: {
-  tier?: CustomerTier
-  payment_terms?: PaymentTerms
-  location?: string
-  blacklisted?: boolean
-  credit_hold?: boolean
-  min_margin_pct?: number
-  notes?: string
-  kyc_status?: KycStatus
-  contact_email?: string
-  contact_phone?: string
-  contact_person?: string
-  customer_type?: string
-  assigned_salesperson_id?: number
-}): Promise<{ success: boolean }> {
-  return patch<{ success: boolean }>(`/customers/${encodeURIComponent(name)}`, patch_data)
+/** The client fields the backend stores (PATCH /clients/clients/{cli_id}, all optional). */
+export interface ClientPatch {
+  name?: string
+  vat_no?: string
+  tin?: string
+  kyc_completed?: boolean
+  addr_street_ln?: string
+  addr_city?: string
+  client_type?: string
+}
+
+export function apiUpdateClient(cliId: number, data: ClientPatch): Promise<Record<string, unknown>> {
+  return patch<Record<string, unknown>>(`/clients/clients/${cliId}`, data)
 }
 
 // ---------------------------------------------------------------------------

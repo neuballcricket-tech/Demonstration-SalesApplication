@@ -28,7 +28,7 @@ const INQUIRIES = [
 ] as Inquiry[]
 
 function renderPage(customers = CUSTOMERS) {
-  const onUpdateCustomer = vi.fn()
+  const onUpdateCustomer = vi.fn().mockResolvedValue(undefined)
   const onFlash = vi.fn()
   render(
     <I18nProvider locale="en-GB">
@@ -140,7 +140,7 @@ describe('Customer edit dialog', () => {
       customer_type: 'Shipper',
       assigned_salesperson_id: 8,
     })
-    expect(onFlash).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(onFlash).toHaveBeenCalledTimes(1))
     expect(onFlash).toHaveBeenCalledWith('Updated customer Acme Exports Ltd')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
@@ -185,6 +185,17 @@ describe('Customer edit dialog', () => {
     dialog = await screen.findByRole('dialog', { name: 'Edit Customer' })
     await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
     expect(onUpdateCustomer).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows no Updated message when the save fails (App shows the error)', async () => {
+    const { user, onUpdateCustomer, onFlash } = renderPage()
+    onUpdateCustomer.mockRejectedValueOnce(new Error('down'))
+    await user.click(screen.getByRole('button', { name: 'Edit customer Acme Exports Ltd' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Customer' })
+    await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
+    await waitFor(() => expect(onUpdateCustomer).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(onFlash).not.toHaveBeenCalled()
   })
 
   it('two presses that land before the dialog unmounts still send one update', async () => {

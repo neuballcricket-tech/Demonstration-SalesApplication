@@ -1,5 +1,5 @@
-import type { Inquiry, Customer, Task, MissingItem, Followup, Quote, Shipment, Employee, Booking, QuoteStatus, QuoteLine, ActivityEntry, TrackingContainer } from '../types'
-import { get, post, patch } from './client'
+import type { Inquiry, Customer, Task, MissingItem, Followup, Quote, Shipment, Employee, Booking, ActivityEntry, TrackingContainer } from '../types'
+import { get, post } from './client'
 
 // ---------------------------------------------------------------------------
 // Dashboard bulk load
@@ -33,44 +33,6 @@ export function apiCreateFollowup(data: {
   employee_id?: number
 }): Promise<Followup> {
   return post<Followup>('/followups', data)
-}
-
-// ---------------------------------------------------------------------------
-// Quotes
-// ---------------------------------------------------------------------------
-
-export function apiCreateQuote(data: {
-  customer_name: string
-  origin?: string
-  destination?: string
-  quote_type?: string
-  margin_pct?: number
-  created_by?: number
-  inquiry_id?: string
-  lines?: QuoteLine[]
-}): Promise<Quote> {
-  return post<Quote>('/quotes', data)
-}
-
-export function apiSetQuoteStatus(quoteId: string, status: QuoteStatus): Promise<{ success: boolean }> {
-  return patch<{ success: boolean }>(`/quotes/${encodeURIComponent(quoteId)}/status`, { status })
-}
-
-// ---------------------------------------------------------------------------
-// Tasks
-// ---------------------------------------------------------------------------
-
-export function apiCreateTask(data: {
-  customer_name: string
-  task?: string
-  due_date?: string
-  employee_id?: number
-}): Promise<Task> {
-  return post<Task>('/tasks', data)
-}
-
-export function apiCompleteTask(feId: string): Promise<{ success: boolean }> {
-  return patch<{ success: boolean }>(`/tasks/${encodeURIComponent(feId)}/complete`)
 }
 
 // ---------------------------------------------------------------------------

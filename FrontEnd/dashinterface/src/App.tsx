@@ -22,14 +22,12 @@ import { RoleContext, type RoleContextValue } from './RoleContext'
 // Mock data removed - all state is now driven by the backend API
 import {
   apiCreateFollowup,
-  apiCreateQuote, apiSetQuoteStatus,
-  apiCreateTask, apiCompleteTask,
   apiCreateInquiry, apiCreateInquiryOldNew, apiCreateInquiryOldOld, apiFetchAllInquiries,
   apiGetClientsDb, apiGetKycPendingClients, type KycPendingClient,
   apiGetKycRequests, type KycRequestRecord,
   type InquiryRow,
   apiCreateActivity,
-  apiUpdateCustomer, apiAdvanceWorkflow, apiGetInquiry,
+  apiUpdateClient, apiAdvanceWorkflow, apiGetInquiry,
   apiPatchInquiry, apiPatchCommodity, apiPatchContainer, apiDeleteInquiry,
   BE_STAGE_TO_FE,
   apiSwitchUser,
@@ -683,38 +681,25 @@ export default function App() {
   }
 
   // Adds a quote and auto-routes to 'Awaiting Approval' when margin is under
-  // the customer's min_margin_pct floor.
+  // the customer's min_margin_pct floor. Kept in this session only: the backend has no /quotes route
+  // (workflow quotations go through POST /quotations/ in Workspace).
   const addQuote = (q: Omit<Quote, 'id' | 'created_at' | 'status' | 'approval_reason'>): Quote => {
     const cust = customers.find(c => c.name.toLowerCase() === q.customer_name.toLowerCase())
     const needsApproval = !!cust && q.margin_pct < cust.min_margin_pct
-    const tempId = `QUO-${uuid()}`
     const newQ: Quote = {
       ...q,
-      id: tempId,
+      id: `QUO-${uuid()}`,
       created_at: nowStamp(),
       status: needsApproval ? 'Awaiting Approval' : 'Draft',
       approval_reason: needsApproval ? `margin ${q.margin_pct}% < min ${cust!.min_margin_pct}%` : undefined,
     }
     setQuotes(prev => [newQ, ...prev])
     flash(needsApproval ? `Quote pending approval (${cust!.name} floor ${cust!.min_margin_pct}%)` : `Quote saved as ${newQ.status}`)
-    apiCreateQuote({
-      customer_name: q.customer_name,
-      origin: q.origin,
-      destination: q.destination,
-      quote_type: q.quote_type,
-      margin_pct: q.margin_pct,
-      created_by: q.created_by,
-      inquiry_id: q.inquiry_id,
-      lines: q.lines,
-    }).then(created => {
-      setQuotes(prev => prev.map(x => x.id === tempId ? created : x))
-    }).catch(err => console.error('Create quote failed:', err))
     return newQ
   }
 
   const setQuoteStatus = (id: string, status: QuoteStatus) => {
     setQuotes(prev => prev.map(q => q.id === id ? { ...q, status } : q))
-    apiSetQuoteStatus(id, status).catch(err => console.error('Set quote status failed:', err))
     const q = quotes.find(x => x.id === id)
     if (status === 'Sent' && q) {
       // Advance the linked inquiry to quotation-sent stage
@@ -762,6 +747,7 @@ export default function App() {
     }))
   }
 
+  // Tasks are kept in this session only: the backend has no /tasks route
   const addTask = (customerName: string, taskText: string, dueDate: string, employeeId: number) => {
     const newTask: Task = {
       id: `TSK-${uuid()}`,
@@ -773,19 +759,10 @@ export default function App() {
     }
     setTasks(prev => [newTask, ...prev])
     flash(`Task added for ${customerName}`)
-    apiCreateTask({
-      customer_name: customerName,
-      task: taskText,
-      due_date: dueDate,
-      employee_id: BACKEND_ACTOR_ID,
-    }).then(created => {
-      setTasks(prev => prev.map(t => t.id === newTask.id ? created : t))
-    }).catch(err => console.error('Create task failed:', err))
   }
 
   const completeTask = (id: string) => {
     setTasks(prev => prev.map(t => (t.id === id ? { ...t, status: 'completed' } : t)))
-    apiCompleteTask(id).catch(err => console.error('Complete task failed:', err))
   }
 
   // ---- Workspace handlers ----
@@ -1203,20 +1180,30 @@ export default function App() {
     })
   }
 
-  const updateCustomer = (customerName: string, patch: Partial<Omit<Customer, 'id'>>) => {
+  // Of the edited fields only the location has a backend client field (addr_city), saved with
+  // PATCH /clients/clients/{cli_id}; the rest stay in this session. Resolves once saved; on failure
+  // the edit is undone, the error shown, and the promise rejects.
+  const updateCustomer = (customerName: string, patch: Partial<Omit<Customer, 'id'>>): Promise<void> => {
+    const before = customers.find(c => c.name === customerName)
+    if (!before) return Promise.resolve()
     setCustomers(prev => prev.map(c =>
       c.name === customerName ? { ...c, ...patch } : c
     ))
-    apiUpdateCustomer(customerName, patch)
-      .catch(err => console.error('Update customer failed:', err))
+    const location = patch.location?.trim()
+    const cliId = Number(before.id)
+    if (!location || location === before.location || !Number.isInteger(cliId) || cliId <= 0) return Promise.resolve()
+    return apiUpdateClient(cliId, { addr_city: location }).then(() => {}, (err: Error) => {
+      setCustomers(prev => prev.map(c => c.name === customerName ? before : c))
+      flash(`Could not update customer ${customerName}: ${err.message}`)
+      throw err
+    })
   }
 
+  // Local only: the KYC steps already saved the KYC stage on the backend
   const updateCustomerKyc = (customerName: string, kycStatus: 'not_started' | 'pending_customer' | 'approved') => {
     setCustomers(prev => prev.map(c =>
       c.name === customerName ? { ...c, kyc_status: kycStatus } : c
     ))
-    apiUpdateCustomer(customerName, { kyc_status: kycStatus })
-      .catch(err => console.error('Update customer KYC failed:', err))
   }
 
   const autoAdvanceForCustomer = (customerName: string, targetStage: WorkflowStage) => {

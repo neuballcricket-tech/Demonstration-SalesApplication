@@ -17,7 +17,8 @@ const CTYPE_TONE: Record<CustomerType, Tone> = {
 interface CustomersProps {
   inquiries: Inquiry[]
   customers: Customer[]
-  onUpdateCustomer: (customerName: string, patch: Partial<Omit<Customer, 'id'>>) => void
+  /** Resolves once saved; rejects after App has shown the error */
+  onUpdateCustomer: (customerName: string, patch: Partial<Omit<Customer, 'id'>>) => Promise<void>
   onFlash: (msg: string) => void
 }
 
@@ -192,7 +193,7 @@ export default function Customers({ inquiries, customers, onUpdateCustomer, onFl
       {editingCustomer && (
         <CustomerEditModal
           customer={editingCustomer}
-          onSave={(name, patch) => { onUpdateCustomer(name, patch); onFlash(`Updated customer ${name}`) }}
+          onSave={(name, patch) => { onUpdateCustomer(name, patch).then(() => onFlash(`Updated customer ${name}`), () => {}) }}
           onClose={() => setEditingCustomer(null)}
         />
       )}

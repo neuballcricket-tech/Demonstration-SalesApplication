@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useState } from 'react'
 import App from './App'
 import { renderWithRouter } from './test/router'
 import type { Booking, Inquiry } from './types'
@@ -96,7 +97,25 @@ vi.mock('./components/pages/Schedules', () => ({
 }))
 vi.mock('./components/pages/Customers', async () => {
   await customersFile.arrived
-  return { default: () => <p>Customers page</p> }
+  interface Props {
+    customers: { name: string; location: string; tier: string }[]
+    onUpdateCustomer: (name: string, patch: object) => Promise<void>
+  }
+  return {
+    default: function Customers({ customers, onUpdateCustomer }: Props) {
+      const [saved, setSaved] = useState('')
+      const save = (patch: object) => onUpdateCustomer('Acme', patch).then(() => setSaved('saved'), () => setSaved('not saved'))
+      return (
+        <>
+          <p>Customers page</p>
+          <p data-testid="customers">{customers.map(c => `${c.name}: ${c.location || '-'} ${c.tier}`).join('; ')}</p>
+          <button onClick={() => save({ location: 'Colombo, LK' })}>Move Acme</button>
+          <button onClick={() => save({ location: '', tier: 'Key Account' })}>Make Acme key account</button>
+          <p data-testid="customer-save">{saved}</p>
+        </>
+      )
+    },
+  }
 })
 vi.mock('./components/pages/Dashboard', () => { throw new Error('file not found') })
 vi.mock('./components/pages/Quotations', () => ({ default: () => <p>Quotations page</p> }))
@@ -755,5 +774,61 @@ describe('App routes', () => {
     expect(address()).toHaveTextContent('/rate-check?inq=2&variant=cs-sales')
     expect(await screen.findByText('No rate check is open')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Proceed' })).not.toBeInTheDocument()
+  })
+})
+
+describe('App customer updates', () => {
+  let calls: Array<{ method: string; path: string; body: unknown }>
+  let patchResponse: () => Response
+  beforeEach(() => {
+    customersFile.arrive()
+    calls = []
+    patchResponse = () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET'
+      const path = new URL(url, 'http://localhost').pathname.replace(/^\/api/, '')
+      calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined })
+      if (method === 'PATCH') return patchResponse()
+      const body = path === '/clients/clients' ? [{ cli_id: 3, name: 'Acme', vat_no: null, credit_limit: null, kyc_completed: false, city: null }] : []
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    sessionStorage.setItem('loggedInEmployeeId', '9')
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    sessionStorage.clear()
+  })
+  const openCustomers = async () => {
+    const user = userEvent.setup({ delay: null })
+    renderApp()
+    await screen.findByText('Step: first')
+    await user.click(screen.getByRole('link', { name: 'Customers' }))
+    await waitFor(() => expect(screen.getByTestId('customers')).toHaveTextContent('Acme: - Regular'))
+    return user
+  }
+
+  it('saves a new location to the backend client by id, and keeps fields without a backend column local', async () => {
+    const user = await openCustomers()
+    await user.click(screen.getByRole('button', { name: 'Move Acme' }))
+    await waitFor(() => expect(screen.getByTestId('customer-save')).toHaveTextContent('saved'))
+    expect(calls.filter(c => c.method === 'PATCH')).toEqual([{ method: 'PATCH', path: '/clients/clients/3', body: { addr_city: 'Colombo, LK' } }])
+    expect(calls.some(c => c.path.startsWith('/customers'))).toBe(false)
+    expect(screen.getByTestId('customers')).toHaveTextContent('Acme: Colombo, LK Regular')
+
+    calls.length = 0
+    await user.click(screen.getByRole('button', { name: 'Make Acme key account' }))
+    await waitFor(() => expect(screen.getByTestId('customers')).toHaveTextContent('Key Account'))
+    expect(calls.filter(c => c.method !== 'GET')).toEqual([])
+  })
+
+  it('undoes the edit and shows an error when the backend refuses it, so no Updated message follows', async () => {
+    patchResponse = () => new Response('{"detail":"Client not found"}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+    const user = await openCustomers()
+    await user.click(screen.getByRole('button', { name: 'Move Acme' }))
+    await waitFor(() => expect(screen.getByTestId('customer-save')).toHaveTextContent('not saved'))
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not update customer Acme: Client not found')
+    expect(screen.getByTestId('customers')).toHaveTextContent('Acme: - Regular')
   })
 })

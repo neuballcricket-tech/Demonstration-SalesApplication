@@ -23,7 +23,8 @@ interface InquiryListProps {
   linerList: LinerRecord[]
   onCompleteById: (id: string) => void
   onAdvanceWorkflow: (inquiryId: string, nextStage: WorkflowStage, skipApi?: boolean) => void
-  onUpdateCustomer: (customerName: string, patch: Partial<Omit<Customer, 'id'>>) => void
+  /** Resolves once saved; rejects after App has shown the error */
+  onUpdateCustomer: (customerName: string, patch: Partial<Omit<Customer, 'id'>>) => Promise<void>
   onAddFollowup: (customerName: string, note: string, completionFlag: boolean, employeeId?: number) => void
   onFlash: (msg: string) => void
   onPatchInquiry: (
@@ -983,7 +984,7 @@ export default function InquiryList({ inquiries, followups, customers, quotes, l
       {editingCustomer && (
         <CustomerEditModal
           customer={editingCustomer}
-          onSave={(name, patch) => { onUpdateCustomer(name, patch); onFlash(`Updated customer ${name}`) }}
+          onSave={(name, patch) => { onUpdateCustomer(name, patch).then(() => onFlash(`Updated customer ${name}`), () => {}) }}
           onClose={() => setEditingCustomer(null)}
         />
       )}
