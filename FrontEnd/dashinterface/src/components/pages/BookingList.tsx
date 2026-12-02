@@ -5,21 +5,15 @@ import {
   type Booking, type ActivityEntry,
 } from '../../types'
 import { useRole } from '../../RoleContext'
-import { Badge, Button, DatePicker, EmptyState, Field, Input, Modal, Select, Tooltip, type BadgeProps, type Option } from '../ui'
+import { Badge, Button, DatePicker, EmptyState, Field, Input, Modal, Select, Tooltip, type Option } from '../ui'
 import { labelClass } from '../ui/controlStyles'
 import { cn } from '../../lib/cn'
+import { STATUS_TONE } from './bookingList/bookingStatus'
+import { InttraBookings } from './bookingList/InttraBookings'
 
 interface BookingListProps {
   bookings: Booking[]
   activityLog: ActivityEntry[]
-}
-
-const STATUS_TONE: Record<string, BadgeProps['tone']> = {
-  'Pending Liner':   'warning',
-  'RA Assigned':     'info',
-  'Liner Confirmed': 'success',
-  'Released':        'orange',
-  'Cancelled':       'danger',
 }
 
 const STATUS_FILTER_OPTIONS: Option[] = [
@@ -205,6 +199,8 @@ export default function BookingList({ bookings, activityLog }: BookingListProps)
           </tbody>
         </table>
       </div>
+
+      <InttraBookings />
 
       {/* View modal */}
       {viewing && (
