@@ -39,10 +39,11 @@ export function minorDigits(currency: string | null | undefined): number {
   return code ? formatter(code).resolvedOptions().maximumFractionDigits ?? 2 : 2
 }
 
-/** Rounds half away from zero, after trimming float noise (1.005 * 100 is 100.49999999999999). Never -0. */
+/** Rounds half away from zero, after trimming float noise (1.005 * 100 is 100.49999999999999). Never -0; NaN stays NaN. */
 function roundHalfAway(value: number): number {
   const clean = Number(value.toPrecision(15))
-  return Math.sign(clean) * Math.round(Math.abs(clean)) || 0
+  const rounded = Math.sign(clean) * Math.round(Math.abs(clean))
+  return rounded === 0 ? 0 : rounded
 }
 
 /** The amount as an integer count of the currency's minor unit (USD 12.34 -> 1234, JPY 1234.5 -> 1235). */

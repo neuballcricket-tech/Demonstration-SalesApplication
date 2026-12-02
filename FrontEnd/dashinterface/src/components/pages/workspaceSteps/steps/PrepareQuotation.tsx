@@ -8,7 +8,7 @@ import { labelClass } from "../../../ui/controlStyles"
 import { cn } from "../../../../lib/cn"
 import { formatMoney, roundMoney } from "../../../../lib/money"
 import { StepHeader, SummaryRow } from "../shared/components"
-import { PQ_GRID } from "../shared/styles"
+import { PQ_GRID, PQ_ROW } from "../shared/styles"
 import type { StepContext } from "./context"
 
 export function renderPrepareQuotationStep(stepCtx: StepContext, actionModal: WorkspaceItem): ReactNode {
@@ -57,146 +57,148 @@ export function renderPrepareQuotationStep(stepCtx: StepContext, actionModal: Wo
         </div>
 
         <div className="overflow-x-auto">
-          {/* Rate options table header */}
-          {pqOptions.length > 0 && (
-            <div className={cn(PQ_GRID, 'border-b border-line-soft bg-canvas text-label font-bold text-fg-muted')}>
-              <div className="px-1 py-1.5"></div>
-              <div className="border-r border-line-soft px-2 py-1.5">LINER / VESSEL</div>
-              <div className="border-r border-line-soft px-2 py-1.5 text-center">SCHEDULE</div>
-              <div className="border-r border-line-soft px-2 py-1.5 text-center">CONTAINER TYPE</div>
-              <div className="border-r border-line-soft px-2 py-1.5 text-right">RATE</div>
-              <div className="border-r border-line-soft px-2 py-1.5 text-center">MARGIN</div>
-              <div className="border-r border-line-soft px-2 py-1.5 text-right">FINAL</div>
-              <div className="px-2 py-1.5">REMARK</div>
-            </div>
-          )}
-
-          {/* Rate option rows */}
-          {pqOptions.map((opt, idx) => {
-            const r = opt.rate!
-            const isSelected = selectedRateOptionIds.has(opt.option_id)
-            const isBest = bestRateOptionId === opt.option_id
-            const ovr = optionOverrides[opt.option_id] ?? { margin: 0, isPercentage: true, remark: '' }
-            const baseRate = r.rate ?? 0
-            const currency = r.currency ?? 'USD'
-            const finalAmt = computeFinal(opt.option_id, baseRate)
-            const linerName = r.lin_id ? (linerList.find(l => l.lin_id === r.lin_id)?.name ?? `Liner #${r.lin_id}`) : opt.rate_type.replace(/_/g, ' ')
-            const typeLabel = opt.rate_type.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
-            const isLast = idx === pqOptions.length - 1
-            const fmtShort = (d: string | null | undefined) => d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : null
-            const vesselLabel = opt.vessel_name || r.vessel_name || null
-            const voyageLabel = opt.voyage_number || null
-            const optionName = `${linerName}${vesselLabel ? ` ${vesselLabel}` : ''}${voyageLabel ? ` / ${voyageLabel}` : ''}`
-            const marginInvalid = isSelected && ovr.margin <= 0
-            const markupLabel = ovr.isPercentage ? 'Percentage markup' : 'Flat amount markup'
-            // A disabled button can't be focused or hovered, so it gets no tooltip.
-            const markupButton = (
-              <Button className={cn('w-8 px-0', ovr.isPercentage ? 'text-primary' : 'text-fg-muted')}
-                onClick={() => setOptionOverrides(prev => ({ ...prev, [opt.option_id]: { ...ovr, isPercentage: !ovr.isPercentage } }))}
-                disabled={!isSelected}>
-                {ovr.isPercentage ? '%' : '$'}
-              </Button>
-            )
-
-            return (
-              <div key={opt.option_id} className={cn(PQ_GRID, !isLast && 'border-b border-line-soft', !isSelected && 'opacity-40', isBest && 'bg-success-bg')}>
-                {/* Checkbox + best star */}
-                <div className="flex items-center justify-center gap-1 px-1 py-1.5">
-                  <Checkbox checked={isSelected} aria-label={`Include ${optionName}`}
-                    onChange={() => {
-                      setSelectedRateOptionIds(prev => {
-                        const next = new Set(prev)
-                        if (next.has(opt.option_id)) next.delete(opt.option_id)
-                        else next.add(opt.option_id)
-                        return next
-                      })
-                    }}
-                  />
-                  <Tooltip content={isBest ? 'Best rate' : 'Mark as best'}>
-                    <button type="button" aria-label={`Best rate: ${optionName}`} aria-pressed={isBest}
-                      onClick={() => setBestRateOptionId(isBest ? null : opt.option_id)}
-                      className={cn('border-none bg-transparent p-0 text-body leading-none', isBest ? 'text-warning' : 'text-fg-muted')}>
-                      {isBest ? '★' : '☆'}
-                    </button>
-                  </Tooltip>
-                </div>
-
-                {/* Liner / Vessel info */}
-                <div className="flex flex-col justify-center gap-px border-r border-line-soft px-2 py-1.5">
-                  <span className="text-control font-semibold text-fg">{linerName}</span>
-                  {vesselLabel && <span className="text-label text-fg-label">{vesselLabel}{voyageLabel ? ` / ${voyageLabel}` : ''}</span>}
-                  <span className="text-label text-fg-muted">{typeLabel}{opt.service_name ? ` · ${opt.service_name}` : ''}</span>
-                </div>
-
-                {/* Schedule - ETD / ETA / Cutoff */}
-                <div className="flex flex-col justify-center gap-px border-r border-line-soft px-2 py-1.5 text-label">
-                  {(opt.etd_pol || opt.eta_pod) ? (<>
-                    {opt.etd_pol && <div className="text-fg-label">ETD {fmtShort(opt.etd_pol)}</div>}
-                    {opt.eta_pod && <div className="text-fg-label">ETA {fmtShort(opt.eta_pod)}</div>}
-                    {opt.bk_cutoff && <div className="text-warning">Cut {fmtShort(opt.bk_cutoff)}</div>}
-                  </>) : (
-                    <span className="text-fg-muted">{r.transit ? `${r.transit}d transit` : '-'}</span>
-                  )}
-                </div>
-
-                {/* Container type */}
-                <div className="flex items-center justify-center border-r border-line-soft px-2 py-1.5 text-control text-fg">
-                  {r.container_type || '-'}
-                </div>
-
-                {/* Base rate */}
-                <div className="flex items-center justify-end border-r border-line-soft px-2 py-1.5 text-control font-semibold text-fg">
-                  {formatMoney(baseRate, currency)}
-                </div>
-
-                {/* Margin input + toggle */}
-                <div className="flex items-center gap-1 border-r border-line-soft px-1 py-1">
-                  <NumberInput step="any" aria-label={`Margin: ${optionName}`}
-                    className={cn('w-12 text-right', marginInvalid && 'bg-danger-bg')}
-                    aria-invalid={marginInvalid || undefined}
-                    value={ovr.margin}
-                    onChange={e => {
-                      const val = parseFloat(e.target.value) || 0
-                      setOptionOverrides(prev => ({ ...prev, [opt.option_id]: { ...ovr, margin: val } }))
-                    }}
-                    disabled={!isSelected}
-                  />
-                  {isSelected ? <Tooltip content={markupLabel}>{markupButton}</Tooltip> : markupButton}
-                </div>
-
-                {/* Final amount - typing it sets the margin that gives this amount */}
-                <div className="flex items-center border-r border-line-soft px-1 py-1">
-                  <NumberInput step="0.01" aria-label={`Final amount: ${optionName}`}
-                    className={cn('text-right font-bold', isBest ? 'text-success' : 'text-fg')}
-                    value={finalAmountDraft?.optionId === opt.option_id ? finalAmountDraft.value : roundMoney(finalAmt, currency)}
-                    onChange={e => {
-                      const { value, valueAsNumber } = e.currentTarget
-                      setFinalAmountDraft({ optionId: opt.option_id, value })
-                      if (!Number.isFinite(valueAsNumber)) return
-
-                      const final = roundMoney(valueAsNumber, currency)
-                      const isPercentage = ovr.isPercentage && baseRate !== 0
-                      const difference = final - baseRate
-                      const margin = isPercentage ? Number((difference / baseRate * 100).toPrecision(14)) : difference
-                      setOptionOverrides(prev => ({ ...prev, [opt.option_id]: { ...ovr, margin, isPercentage } }))
-                    }}
-                    onBlur={() => setFinalAmountDraft(null)}
-                    disabled={!isSelected}
-                  />
-                </div>
-
-                {/* Remark input */}
-                <div className="flex items-center px-2 py-1">
-                  <Input aria-label={`Remark: ${optionName}`}
-                    value={ovr.remark}
-                    onChange={e => setOptionOverrides(prev => ({ ...prev, [opt.option_id]: { ...ovr, remark: e.target.value } }))}
-                    placeholder="Add remark…"
-                    disabled={!isSelected}
-                  />
-                </div>
+          <div className={PQ_GRID}>
+            {/* Rate options table header */}
+            {pqOptions.length > 0 && (
+              <div className={cn(PQ_ROW, 'border-b border-line-soft bg-canvas text-label font-bold text-fg-muted')}>
+                <div className="px-1 py-1.5"></div>
+                <div className="border-r border-line-soft px-2 py-1.5">LINER / VESSEL</div>
+                <div className="border-r border-line-soft px-2 py-1.5 text-center">SCHEDULE</div>
+                <div className="border-r border-line-soft px-2 py-1.5 text-center">CONTAINER TYPE</div>
+                <div className="border-r border-line-soft px-2 py-1.5 text-right">RATE</div>
+                <div className="border-r border-line-soft px-2 py-1.5 text-center">MARGIN</div>
+                <div className="border-r border-line-soft px-2 py-1.5 text-right">FINAL</div>
+                <div className="px-2 py-1.5">REMARK</div>
               </div>
-            )
-          })}
+            )}
+
+            {/* Rate option rows */}
+            {pqOptions.map((opt, idx) => {
+              const r = opt.rate!
+              const isSelected = selectedRateOptionIds.has(opt.option_id)
+              const isBest = bestRateOptionId === opt.option_id
+              const ovr = optionOverrides[opt.option_id] ?? { margin: 0, isPercentage: true, remark: '' }
+              const baseRate = r.rate ?? 0
+              const currency = r.currency ?? 'USD'
+              const finalAmt = computeFinal(opt.option_id, baseRate)
+              const linerName = r.lin_id ? (linerList.find(l => l.lin_id === r.lin_id)?.name ?? `Liner #${r.lin_id}`) : opt.rate_type.replace(/_/g, ' ')
+              const typeLabel = opt.rate_type.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+              const isLast = idx === pqOptions.length - 1
+              const fmtShort = (d: string | null | undefined) => d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : null
+              const vesselLabel = opt.vessel_name || r.vessel_name || null
+              const voyageLabel = opt.voyage_number || null
+              const optionName = `${linerName}${vesselLabel ? ` ${vesselLabel}` : ''}${voyageLabel ? ` / ${voyageLabel}` : ''}`
+              const marginInvalid = isSelected && ovr.margin <= 0
+              const markupLabel = ovr.isPercentage ? 'Percentage markup' : 'Flat amount markup'
+              // A disabled button can't be focused or hovered, so it gets no tooltip.
+              const markupButton = (
+                <Button className={cn('w-8 px-0', ovr.isPercentage ? 'text-primary' : 'text-fg-muted')}
+                  onClick={() => setOptionOverrides(prev => ({ ...prev, [opt.option_id]: { ...ovr, isPercentage: !ovr.isPercentage } }))}
+                  disabled={!isSelected}>
+                  {ovr.isPercentage ? '%' : '$'}
+                </Button>
+              )
+
+              return (
+                <div key={opt.option_id} className={cn(PQ_ROW, !isLast && 'border-b border-line-soft', !isSelected && 'opacity-40', isBest && 'bg-success-bg')}>
+                  {/* Checkbox + best star */}
+                  <div className="flex items-center justify-center gap-1 px-1 py-1.5">
+                    <Checkbox checked={isSelected} aria-label={`Include ${optionName}`}
+                      onChange={() => {
+                        setSelectedRateOptionIds(prev => {
+                          const next = new Set(prev)
+                          if (next.has(opt.option_id)) next.delete(opt.option_id)
+                          else next.add(opt.option_id)
+                          return next
+                        })
+                      }}
+                    />
+                    <Tooltip content={isBest ? 'Best rate' : 'Mark as best'}>
+                      <button type="button" aria-label={`Best rate: ${optionName}`} aria-pressed={isBest}
+                        onClick={() => setBestRateOptionId(isBest ? null : opt.option_id)}
+                        className={cn('border-none bg-transparent p-0 text-body leading-none', isBest ? 'text-warning' : 'text-fg-muted')}>
+                        {isBest ? '★' : '☆'}
+                      </button>
+                    </Tooltip>
+                  </div>
+
+                  {/* Liner / Vessel info */}
+                  <div className="flex flex-col justify-center gap-px border-r border-line-soft px-2 py-1.5">
+                    <span className="text-control font-semibold text-fg">{linerName}</span>
+                    {vesselLabel && <span className="text-label text-fg-label">{vesselLabel}{voyageLabel ? ` / ${voyageLabel}` : ''}</span>}
+                    <span className="text-label text-fg-muted">{typeLabel}{opt.service_name ? ` · ${opt.service_name}` : ''}</span>
+                  </div>
+
+                  {/* Schedule - ETD / ETA / Cutoff */}
+                  <div className="flex flex-col justify-center gap-px border-r border-line-soft px-2 py-1.5 text-label">
+                    {(opt.etd_pol || opt.eta_pod) ? (<>
+                      {opt.etd_pol && <div className="text-fg-label">ETD {fmtShort(opt.etd_pol)}</div>}
+                      {opt.eta_pod && <div className="text-fg-label">ETA {fmtShort(opt.eta_pod)}</div>}
+                      {opt.bk_cutoff && <div className="text-warning">Cut {fmtShort(opt.bk_cutoff)}</div>}
+                    </>) : (
+                      <span className="text-fg-muted">{r.transit ? `${r.transit}d transit` : '-'}</span>
+                    )}
+                  </div>
+
+                  {/* Container type */}
+                  <div className="flex items-center justify-center border-r border-line-soft px-2 py-1.5 text-control text-fg">
+                    {r.container_type || '-'}
+                  </div>
+
+                  {/* Base rate */}
+                  <div className="flex items-center justify-end border-r border-line-soft px-2 py-1.5 text-control font-semibold whitespace-nowrap text-fg">
+                    {formatMoney(baseRate, currency)}
+                  </div>
+
+                  {/* Margin input + toggle */}
+                  <div className="flex items-center gap-1 border-r border-line-soft px-1 py-1">
+                    <NumberInput step="any" aria-label={`Margin: ${optionName}`}
+                      className={cn('w-12 text-right', marginInvalid && 'bg-danger-bg')}
+                      aria-invalid={marginInvalid || undefined}
+                      value={ovr.margin}
+                      onChange={e => {
+                        const val = parseFloat(e.target.value) || 0
+                        setOptionOverrides(prev => ({ ...prev, [opt.option_id]: { ...ovr, margin: val } }))
+                      }}
+                      disabled={!isSelected}
+                    />
+                    {isSelected ? <Tooltip content={markupLabel}>{markupButton}</Tooltip> : markupButton}
+                  </div>
+
+                  {/* Final amount - typing it sets the margin that gives this amount */}
+                  <div className="flex items-center border-r border-line-soft px-1 py-1">
+                    <NumberInput step="0.01" aria-label={`Final amount: ${optionName}`}
+                      className={cn('text-right font-bold', isBest ? 'text-success' : 'text-fg')}
+                      value={finalAmountDraft?.optionId === opt.option_id ? finalAmountDraft.value : roundMoney(finalAmt, currency)}
+                      onChange={e => {
+                        const { value, valueAsNumber } = e.currentTarget
+                        setFinalAmountDraft({ optionId: opt.option_id, value })
+                        if (!Number.isFinite(valueAsNumber)) return
+
+                        const final = roundMoney(valueAsNumber, currency)
+                        const isPercentage = ovr.isPercentage && baseRate !== 0
+                        const difference = final - baseRate
+                        const margin = isPercentage ? Number((difference / baseRate * 100).toPrecision(14)) : difference
+                        setOptionOverrides(prev => ({ ...prev, [opt.option_id]: { ...ovr, margin, isPercentage } }))
+                      }}
+                      onBlur={() => setFinalAmountDraft(null)}
+                      disabled={!isSelected}
+                    />
+                  </div>
+
+                  {/* Remark input */}
+                  <div className="flex items-center px-2 py-1">
+                    <Input aria-label={`Remark: ${optionName}`}
+                      value={ovr.remark}
+                      onChange={e => setOptionOverrides(prev => ({ ...prev, [opt.option_id]: { ...ovr, remark: e.target.value } }))}
+                      placeholder="Add remark…"
+                      disabled={!isSelected}
+                    />
+                  </div>
+                </div>
+              )
+            })}
+          </div>
         </div>
 
         {pqOptions.length === 0 && (

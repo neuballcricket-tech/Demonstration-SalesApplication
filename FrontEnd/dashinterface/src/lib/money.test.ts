@@ -46,6 +46,13 @@ describe('formatMoney', () => {
     expect(formatMoney(1, 'USD')).not.toMatch(/[\u00a0\u202f]/)
     expect(formatMoney(Number.NaN, 'USD')).toBe('-')
   })
+
+  it('keeps NaN as NaN, but never -0', () => {
+    expect(toMinor(Number.NaN, 'USD')).toBeNaN()
+    expect(Object.is(toMinor(-0, 'USD'), 0)).toBe(true)
+    expect(Object.is(toMinor(-0.4, 'JPY'), 0)).toBe(true)
+    expect(Object.is(toMinor(0, 'USD'), 0)).toBe(true)
+  })
 })
 
 describe('minor units', () => {
@@ -71,6 +78,14 @@ describe('minor units', () => {
 describe('sums', () => {
   it('adds in minor units, so 0.1 + 0.2 is exactly 0.3', () => {
     expect(sumMoney([{ amount: 0.1, currency: 'USD' }, { amount: 0.2, currency: 'USD' }])).toEqual({ amount: 0.3, currency: 'USD' })
+  })
+
+  it('gives a NaN total when an amount is not a number, instead of counting it as 0', () => {
+    const [total] = sumByCurrency([{ amount: 100, currency: 'USD' }, { amount: Number.NaN, currency: 'USD' }])
+    expect(total.amount).toBeNaN()
+    expect(formatMoney(total.amount, total.currency)).toBe('-')
+    // other currencies are not affected
+    expect(sumByCurrency([{ amount: Number.NaN, currency: 'USD' }, { amount: 5, currency: 'EUR' }])[1]).toEqual({ amount: 5, currency: 'EUR' })
   })
 
   it('refuses to add across currencies, and has no total for nothing', () => {
@@ -144,6 +159,12 @@ describe('quoteTotals', () => {
   it('has no float drift on cents', () => {
     expect(quoteTotals([{ base_rate_usd: 0.1, destination_charges_usd: 0.2 }], 0)).toEqual({ currency: 'USD', cost: 0.3, sell: 0.3 })
     expect(quoteTotals([{ base_rate_usd: 10.05, destination_charges_usd: 0 }], 10)).toEqual({ currency: 'USD', cost: 10.05, sell: 11.06 })
+  })
+
+  it('gives NaN totals when a line amount is not a number, instead of counting it as 0', () => {
+    const { cost, sell } = quoteTotals([{ base_rate_usd: 100, destination_charges_usd: Number.NaN }], 5)
+    expect(cost).toBeNaN()
+    expect(sell).toBeNaN()
   })
 
   it('is zero for no lines', () => {
