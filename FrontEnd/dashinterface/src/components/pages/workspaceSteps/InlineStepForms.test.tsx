@@ -1062,7 +1062,8 @@ describe('InlineStepForms confirm-liner-booking booking method', () => {
       validationLoading: true,
     }))
     expect(screen.getByText('Validation Errors').parentElement).toHaveTextContent('refCountContract unknown[Backend]')
-    expect(screen.getByRole('status')).toHaveTextContent('Validating with backend...')
+    // Port fields have their own status regions too
+    expect(screen.getAllByRole('status').some(s => s.textContent?.includes('Validating with backend...'))).toBe(true)
     expect(screen.getByRole('button', { name: 'Submit INTTRA Booking' })).toBeDisabled()
   })
 

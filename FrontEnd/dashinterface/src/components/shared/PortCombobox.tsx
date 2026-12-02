@@ -181,7 +181,7 @@ function CreatePortDialog({ initial, onClose, onCreated }: {
     >
       <form id={formId} onSubmit={submit} className="flex flex-col gap-3">
         {PORT_FIELDS.map(([field, label]) => (
-          <Field key={field} label={label} required>
+          <Field key={field} label={label} required hint={field === 'unlocode' ? '5 characters, e.g. LKCMB' : undefined}>
             {ids => (
               <Input
                 {...ids}
@@ -265,15 +265,23 @@ export default function PortCombobox({ value, onChange, placeholder, id, 'aria-l
   const latestOnChange = useRef(onChange)
   // The text as of the latest edit (the ComboBox may report the same pick twice in one event)
   const textRef = useRef(value)
+  // Set while focus is inside the field (input or its message buttons)
+  const isFocusedRef = useRef(false)
+  // Set when this component just cleared the parent value: a parent that falls back to a default
+  // (value={own || fallback}) then hands the default back, which is not an outside change
+  const clearedByUsRef = useRef(false)
   const wrapperRef = useRef<HTMLDivElement>(null)
   const messageId = useId()
 
   useEffect(() => { latestOnChange.current = onChange }, [onChange])
   useEffect(() => () => { sequence.current++ }, [])
 
-  // An outside change (form reset, prefill) replaces the text and cancels any check in flight
+  // An outside change (form reset, prefill) replaces the text and cancels any check in flight.
+  // Ignored while the user is in the field, and right after our own clear (a parent's fallback value).
   useEffect(() => {
-    if (value === committedValue.current) return
+    const clearedByUs = clearedByUsRef.current
+    clearedByUsRef.current = false
+    if (value === committedValue.current || clearedByUs || isFocusedRef.current) return
     committedValue.current = value
     textRef.current = value
     sequence.current++
@@ -287,6 +295,7 @@ export default function PortCombobox({ value, onChange, placeholder, id, 'aria-l
   function uncommitPort() {
     if (!committedValue.current) return
     committedValue.current = ''
+    clearedByUsRef.current = true
     latestOnChange.current('')
   }
 
@@ -337,6 +346,7 @@ export default function PortCombobox({ value, onChange, placeholder, id, 'aria-l
   function handleBlur(e: React.FocusEvent<HTMLDivElement>) {
     // Focus moving between the input and the message buttons is not a blur of the field
     if (e.currentTarget.contains(e.relatedTarget)) return
+    isFocusedRef.current = false
     if (validation.status === 'idle' && inputText.trim()) {
       void validatePort(committedValue.current || inputText)
     }
@@ -369,6 +379,7 @@ export default function PortCombobox({ value, onChange, placeholder, id, 'aria-l
         ref={wrapperRef}
         className="flex flex-col gap-0.5"
         style={style}
+        onFocus={() => { isFocusedRef.current = true }}
         onBlur={handleBlur}
         onKeyDownCapture={handleKeyDownCapture}
       >
@@ -388,9 +399,10 @@ export default function PortCombobox({ value, onChange, placeholder, id, 'aria-l
           menuTrigger="focus"
         />
 
-        <div id={messageId} className="text-label">
+        {/* Always in the page, so each new message (checking, valid, matches) is announced */}
+        <div id={messageId} role="status" className="text-label">
           {validation.status === 'validating' && (
-            <span role="status" className="text-fg-muted">Checking port...</span>
+            <span className="text-fg-muted">Checking port...</span>
           )}
           {validation.status === 'valid' && (
             <span className="text-success">✓ {validation.label}</span>

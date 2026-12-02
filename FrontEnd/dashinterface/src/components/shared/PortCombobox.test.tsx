@@ -173,7 +173,7 @@ describe('PortCombobox', () => {
     const input = screen.getByRole('combobox')
     await user.type(input, 'deham')
     await user.tab()
-    expect(await screen.findByRole('status')).toHaveTextContent('Checking port...')
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Checking port...'))
     // Typing again before the answer arrives makes that answer stale
     await user.type(input, 'x')
     answer({ status: 'valid', port: PORTS[1] })
@@ -257,6 +257,8 @@ describe('PortCombobox', () => {
     await user.click(await screen.findByRole('button', { name: 'Create port' }))
     const d = within(await screen.findByRole('dialog', { name: 'Create port' }))
     expect(d.getByRole('textbox', { name: 'UN/LOCODE' })).toHaveValue('LKHBA')
+    // The rule behind the disabled Create button is stated on the field
+    expect(d.getByRole('textbox', { name: 'UN/LOCODE' })).toHaveAccessibleDescription('5 characters, e.g. LKCMB')
     await user.type(d.getByRole('textbox', { name: 'Port name' }), 'Hambantota')
     await user.type(d.getByRole('textbox', { name: 'Country' }), 'Sri Lanka')
     await user.click(screen.getByRole('button', { name: 'Create port' }))
@@ -275,6 +277,47 @@ describe('PortCombobox', () => {
     await user.click(screen.getByRole('button', { name: 'reset' }))
     expect(screen.getByRole('combobox')).toHaveValue('')
     expect(screen.queryByText('✓ Colombo, Sri Lanka')).not.toBeInTheDocument()
+  })
+
+  it('keeps a picked port when the parent falls back to a default value', async () => {
+    // Like the INTTRA leg ports: value={own || placeOfReceipt}
+    function Fallback({ onChange }: { onChange: (code: string) => void }) {
+      const [own, setOwn] = useState('DEHAM')
+      return <PortCombobox value={own || 'LKCMB'} onChange={(code) => { onChange(code); setOwn(code) }} placeholder="POL" />
+    }
+    const onChange = vi.fn()
+    const user = userEvent.setup()
+    render(<Fallback onChange={onChange} />)
+    const input = screen.getByRole('combobox')
+    expect(input).toHaveValue('DEHAM')
+    await user.clear(input)
+    await user.type(input, 'singap')
+    // Our clear hands the parent's default back; it must not replace what the user is typing
+    expect(input).toHaveValue('singap')
+    await user.click(screen.getByRole('option', { name: 'SGSIN' }))
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith('SGSIN'))
+    expect(input).toHaveValue('SGSIN')
+    expect(screen.getByText('✓ Singapore, Singapore')).toBeInTheDocument()
+    expect(screen.queryByText('✓ Colombo, Sri Lanka')).not.toBeInTheDocument()
+
+    // Typed text checked on blur also wins over the default
+    await user.clear(input)
+    await user.type(input, 'deham')
+    await user.tab()
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith('DEHAM'))
+    expect(input).toHaveValue('DEHAM')
+  })
+
+  it('announces every message from one status region that is always present', async () => {
+    const user = userEvent.setup()
+    render(<Harness />)
+    const region = screen.getByRole('status')
+    expect(region).toBeEmptyDOMElement()
+    await user.type(screen.getByRole('combobox'), 'deham{Enter}')
+    await waitFor(() => expect(region).toHaveTextContent('✓ Hamburg, Germany'))
+    // The same node, not a new one inserted already filled
+    expect(region).toBeInTheDocument()
+    expect(region).toHaveAttribute('role', 'status')
   })
 
   it('applies style to the root', () => {

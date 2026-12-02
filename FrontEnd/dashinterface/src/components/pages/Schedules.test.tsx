@@ -122,7 +122,8 @@ describe('Schedules tab', () => {
       port_pair: 'LKCMB:SGSIN,CNSHA:DEHAM', cargo_ready_date: todayISO(), weeks_out: 4, direct_only: undefined, scac: undefined,
     })
     expect(search).toHaveAttribute('aria-busy', 'true')
-    expect(screen.getByRole('status')).toHaveTextContent('Searching schedule rates...')
+    // Port fields have their own status regions too
+    expect(screen.getAllByRole('status').some(s => s.textContent?.includes('Searching schedule rates...'))).toBe(true)
     resolve(ENRICHED)
 
     expect(await screen.findByText('3 schedules')).toBeInTheDocument()
