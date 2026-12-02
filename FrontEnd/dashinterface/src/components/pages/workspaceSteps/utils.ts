@@ -255,6 +255,19 @@ export function generateReleaseOrderDraft(bkg: Booking, method: 'email' | 'whats
   }
 }
 
+const HTML_ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
+
+/** Escape text for use inside HTML, so customer or backend text can never become markup. */
+export function escapeHtml(value: unknown): string {
+  return String(value ?? '').replace(/[&<>"']/g, c => HTML_ESCAPES[c])
+}
+
+/** Plain text of an HTML document from the backend. DOMParser builds an inert document: no scripts, handlers or image loads run. */
+export function htmlToText(html: string): string {
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  return (doc.body.textContent || '').replace(/\n{3,}/g, '\n\n').trim()
+}
+
 /** Build the branded quotation HTML document (shared by preview, .eml attachment, and backend upload). */
 export function buildQuotationHtml(
   inquiry: Inquiry,
@@ -291,14 +304,14 @@ export function buildQuotationHtml(
 
     return `<tr style="${isBest ? 'background:#eeeef8;' : idx % 2 ? 'background:#f8fafc;' : ''}">
       <td style="padding:8px 10px;border:1px solid #e2e8f0;text-align:center;font-weight:600;">${isBest ? '<span style="color:#f59e0b;">★</span> ' : ''}${idx + 1}</td>
-      <td style="padding:8px 10px;border:1px solid #e2e8f0;font-weight:600;">${linerName}</td>
-      <td style="padding:8px 10px;border:1px solid #e2e8f0;">${r.container_type || '-'}</td>
-      <td style="padding:10px 16px;border:1px solid #e2e8f0;text-align:right;font-weight:700;font-size:14px;white-space:nowrap;">${finalAmt.toLocaleString()} ${currency}</td>
-      <td style="padding:8px 10px;border:1px solid #e2e8f0;">${vessel}</td>
+      <td style="padding:8px 10px;border:1px solid #e2e8f0;font-weight:600;">${escapeHtml(linerName)}</td>
+      <td style="padding:8px 10px;border:1px solid #e2e8f0;">${escapeHtml(r.container_type || '-')}</td>
+      <td style="padding:10px 16px;border:1px solid #e2e8f0;text-align:right;font-weight:700;font-size:14px;white-space:nowrap;">${finalAmt.toLocaleString()} ${escapeHtml(currency)}</td>
+      <td style="padding:8px 10px;border:1px solid #e2e8f0;">${escapeHtml(vessel)}</td>
       <td style="padding:8px 10px;border:1px solid #e2e8f0;">${etd}</td>
       <td style="padding:8px 10px;border:1px solid #e2e8f0;">${eta}</td>
       <td style="padding:8px 10px;border:1px solid #e2e8f0;white-space:nowrap;">${validTo}</td>
-      <td style="padding:8px 10px;border:1px solid #e2e8f0;text-align:center;">${freeTime}</td>
+      <td style="padding:8px 10px;border:1px solid #e2e8f0;text-align:center;">${escapeHtml(freeTime)}</td>
     </tr>`
   }).join('\n')
 
@@ -306,7 +319,7 @@ export function buildQuotationHtml(
 <html>
 <head>
 <meta charset="utf-8">
-<title>Quotation - ${inquiry.id} - ${inquiry.customer_name}</title>
+<title>Quotation - ${escapeHtml(inquiry.id)} - ${escapeHtml(inquiry.customer_name)}</title>
 <style>
   @media print {
     body { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
@@ -353,12 +366,12 @@ export function buildQuotationHtml(
   </div>
 
   <div class="details">
-    <div class="cell"><div class="lbl">Customer</div><div class="val">${inquiry.customer_name}</div></div>
-    <div class="cell"><div class="lbl">Reference</div><div class="val">${inquiry.id}</div></div>
-    <div class="cell"><div class="lbl">Route</div><div class="val">${inquiry.origin} → ${dest}</div></div>
-    <div class="cell"><div class="lbl">Container</div><div class="val">${containerLabel}${commodity ? ` · ${commodity}` : ''}</div></div>
-    <div class="cell"><div class="lbl">Incoterm</div><div class="val">${inquiry.incoterm || '-'}</div></div>
-    <div class="cell"><div class="lbl">Cargo Ready</div><div class="val">${inquiry.cargo_ready_date || '-'}</div></div>
+    <div class="cell"><div class="lbl">Customer</div><div class="val">${escapeHtml(inquiry.customer_name)}</div></div>
+    <div class="cell"><div class="lbl">Reference</div><div class="val">${escapeHtml(inquiry.id)}</div></div>
+    <div class="cell"><div class="lbl">Route</div><div class="val">${escapeHtml(inquiry.origin)} → ${escapeHtml(dest)}</div></div>
+    <div class="cell"><div class="lbl">Container</div><div class="val">${escapeHtml(containerLabel)}${commodity ? ` · ${escapeHtml(commodity)}` : ''}</div></div>
+    <div class="cell"><div class="lbl">Incoterm</div><div class="val">${escapeHtml(inquiry.incoterm || '-')}</div></div>
+    <div class="cell"><div class="lbl">Cargo Ready</div><div class="val">${escapeHtml(inquiry.cargo_ready_date || '-')}</div></div>
   </div>
 
   <div class="section-title">Rate Options</div>
@@ -397,7 +410,7 @@ export function buildQuotationHtml(
   </p>
   <p style="font-size:13px;margin-top:16px;">
     Best regards,<br>
-    <strong>${employeeName}</strong><br>
+    <strong>${escapeHtml(employeeName)}</strong><br>
     CLSynergy (Pvt) Ltd
   </p>
 

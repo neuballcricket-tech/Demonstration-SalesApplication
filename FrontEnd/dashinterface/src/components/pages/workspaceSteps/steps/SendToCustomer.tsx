@@ -3,7 +3,7 @@ import { FileText, Mail, MessageCircle, ChevronDown } from "lucide-react"
 import type { Inquiry } from "../../../../types"
 import { apiGetQuotationFile } from "../../../../api"
 import type { WorkspaceItem } from "../types"
-import { openMailto } from "../utils"
+import { htmlToText, openMailto } from "../utils"
 import { lookupQuotationId } from "../actions/shared"
 import { Button, Checkbox, Field, Input } from "../../../ui"
 import { labelClass } from "../../../ui/controlStyles"
@@ -26,9 +26,7 @@ export function renderSendToCustomerStep(stepCtx: StepContext, actionModal: Work
   const unsentQuote = unsentQuotations.find(q => q.inq_id === stcInquiry.inq_id)
   let quotationText = quotationContent || quotationFromLog
   if (!quotationText && unsentQuote?.body_html) {
-    const tmp = document.createElement('div')
-    tmp.innerHTML = unsentQuote.body_html
-    quotationText = (tmp.textContent || tmp.innerText || '').replace(/\n{3,}/g, '\n\n').trim()
+    quotationText = htmlToText(unsentQuote.body_html)
   }
   const emailSubject = `Quotation for ${stcInquiry.customer_name} - ${stcInquiry.id}`
 

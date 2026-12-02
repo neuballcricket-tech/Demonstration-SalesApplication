@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import html2canvas from 'html2canvas'
 import html2pdf from 'html2pdf.js'
 import type { CompletedRateOption, Inquiry } from '../../../types'
-import { buildQuotationHtml, generateQuotationPdfBlob } from './utils'
+import { buildQuotationHtml, generateQuotationPdfBlob, htmlToText } from './utils'
 
 vi.mock('html2canvas', () => ({ default: vi.fn() }))
 vi.mock('html2pdf.js', () => ({ default: vi.fn() }))
@@ -122,5 +122,53 @@ describe('generateQuotationPdfBlob', () => {
     await vi.advanceTimersByTimeAsync(15_000)
     await result
     expect(html2canvas).not.toHaveBeenCalled()
+  })
+})
+
+describe('buildQuotationHtml escaping (SEC-04)', () => {
+  const evil = '<img src=x onerror="alert(1)">'
+  const evilInquiry = {
+    id: 'INQ/<b>2</b>', customer_name: evil, origin: 'A & B <port>', destination: '"DEHAM"',
+    incoterm: '<i>FOB</i>', cargo_ready_date: "<u>'soon'</u>", commodity_type: '<svg onload=alert(1)>',
+  } as unknown as Inquiry
+  const evilOptions = [{
+    option_id: 1, vessel_name: '<em>MSC</em>', voyage_number: '<s>V1</s>',
+    rate: { lin_id: 9, rate: 100, currency: '<q>USD</q>', container_type: '<tt>40HC</tt>' },
+  }] as unknown as CompletedRateOption[]
+  const liners = [{ lin_id: 9, name: '<script>x()</script>Maersk' }] as never
+
+  const build = () => buildQuotationHtml(evilInquiry, undefined, evilOptions, new Set([1]), 1, {}, liners, '<b>Agent</b>', (_id, rate) => rate)
+
+  it('creates no elements from customer, rate or employee text', () => {
+    const doc = new DOMParser().parseFromString(build(), 'text/html')
+    for (const tag of ['img', 'svg', 'script', 'b', 'i', 'u', 'em', 's', 'q', 'tt']) {
+      expect(doc.querySelectorAll(`.page ${tag}, title ${tag}`)).toHaveLength(0)
+    }
+  })
+
+  it('still shows the text exactly as typed', () => {
+    const doc = new DOMParser().parseFromString(build(), 'text/html')
+    const text = doc.querySelector('.page')!.textContent!
+    expect(doc.title).toBe(`Quotation - INQ/<b>2</b> - ${evil}`)
+    for (const raw of [evil, 'INQ/<b>2</b>', 'A & B <port> → "DEHAM"', '<i>FOB</i>', "<u>'soon'</u>", '<svg onload=alert(1)>',
+      '<script>x()</script>Maersk', '<tt>40HC</tt>', '<q>USD</q>', '<em>MSC</em> / <s>V1</s>', '<b>Agent</b>']) {
+      expect(text).toContain(raw)
+    }
+  })
+})
+
+describe('htmlToText (SEC-04)', () => {
+  it('reads the text of a backend quotation without putting its HTML in the page', () => {
+    const createElement = vi.spyOn(document, 'createElement')
+    const html = '<!DOCTYPE html><html><head><title>T</title><style>body{color:red}</style></head>'
+      + '<body><p>Dear <img src=x onerror="alert(1)">Test Co,</p>\n\n\n\n<p>Rate: 100 USD</p></body></html>'
+    expect(htmlToText(html)).toBe('Dear Test Co,\n\nRate: 100 USD')
+    expect(createElement).not.toHaveBeenCalled()
+  })
+
+  it('reads the text of the quotation the app itself uploads', () => {
+    const text = htmlToText(buildQuotationHtml(...args))
+    expect(text).toContain('Test Co')
+    expect(text).not.toContain('@media print')
   })
 })
