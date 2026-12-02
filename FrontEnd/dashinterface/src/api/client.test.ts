@@ -57,6 +57,15 @@ describe('request helpers', () => {
     await expect(get('/x')).rejects.toThrow('Server error (500)')
   })
 
+  it('DELETE resolves to undefined on 204 No Content or an empty 200, and still parses a JSON body', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 204 })))
+    await expect(del('/x')).resolves.toBeUndefined()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 200 })))
+    await expect(del('/x')).resolves.toBeUndefined()
+    respond(200, { deleted: 3 })
+    await expect(del('/x')).resolves.toEqual({ deleted: 3 })
+  })
+
   it('gives every GET a timeout signal', async () => {
     respond(200, [])
     await get('/x')

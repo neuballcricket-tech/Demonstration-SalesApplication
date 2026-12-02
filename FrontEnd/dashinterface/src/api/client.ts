@@ -98,7 +98,9 @@ export async function patch<T>(path: string, body?: unknown): Promise<T> {
 export async function del<T>(path: string): Promise<T> {
   const res = await fetch(`${BASE}${path}`, { method: 'DELETE' })
   if (!res.ok) await throwApiError('DELETE', path, res)
-  return res.json()
+  // 204 No Content (or any empty body) has nothing to parse
+  const text = await res.text()
+  return (text ? JSON.parse(text) : undefined) as T
 }
 
 export async function postFile<T>(path: string, file: File): Promise<T> {

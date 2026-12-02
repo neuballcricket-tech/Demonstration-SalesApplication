@@ -169,5 +169,5 @@ export function apiSaveSchedules(schedules: OceanSchedule[]): Promise<number[]> 
     }
     return obj
   })
-  return post<number[]>('/inquiries/schedules', payload)
+  return post<number[]>('/inquiries/schedules', payload, 60_000)  // 60s - a large selection can exceed the 15s default
 }

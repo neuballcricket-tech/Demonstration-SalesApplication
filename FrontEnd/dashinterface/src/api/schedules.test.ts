@@ -4,6 +4,7 @@ import { apiGetEnrichedScheduleRates, apiSaveSchedules } from './schedules'
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 const stubFetch = (body: unknown) => {
@@ -27,6 +28,13 @@ describe('apiSaveSchedules', () => {
       scac: 'MSCU', lin_id: 5, vessel_name: 'MSC Anna', origin_unloc: 'LKCMB', destination_unloc: 'DEHAM',
       total_duration: 21, allows_roro: false, legs: [{ seq: 1 }],
     }])
+  })
+
+  it('allows a longer timeout than the 15s default for a large selection', async () => {
+    stubFetch([])
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    await apiSaveSchedules([])
+    expect(timeout).toHaveBeenCalledWith(60_000)
   })
 })
 
