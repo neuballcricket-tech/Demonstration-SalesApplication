@@ -23,6 +23,10 @@ function HistoryProbe() {
 // Opens on /workspace, the page App opened on before it had routes
 const renderApp = (route = '/workspace') => renderWithRouter(<><App /><HistoryProbe /></>, { route })
 const address = () => screen.getByTestId('address')
+// Both Sign Out buttons (sidebar, Profile page) ask first; this answers the dialog
+const confirmSignOut = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(await screen.findByRole('button', { name: 'Sign out' }))
+}
 
 const customersFile = vi.hoisted(() => {
   let arrive = () => {}
@@ -321,6 +325,81 @@ describe('App inquiry mapping', () => {
     expect(writes.filter(w => w.path.endsWith('/inquiries/inquiries/1/commodities/10'))).toEqual([
       expect.objectContaining({ method: 'PATCH', body: { com_type: MISC } }),
     ])
+  })
+})
+
+// Keep above 'App toast timing': after its fake timers, React Aria no longer restores focus to the opener
+describe('App sign-out confirmation', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    sessionStorage.setItem('loggedInEmployeeId', '9')
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    sessionStorage.clear()
+  })
+  const sidebarSignOut = () => within(screen.getByRole('navigation', { name: 'Main menu' })).getByRole('button', { name: 'Sign Out' })
+  const dialog = () => screen.getByRole('dialog', { name: 'Sign out?' })
+
+  it('asks before the sidebar Sign Out signs out, with focus on Cancel', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderApp()
+    await screen.findByText('Step: first')
+    await user.click(sidebarSignOut())
+
+    expect(dialog()).toHaveTextContent("You will need to sign in again. Anything you haven't saved will be lost.")
+    expect(within(dialog()).getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    expect(sessionStorage.getItem('loggedInEmployeeId')).toBe('9')
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
+  })
+
+  it('Cancel keeps you signed in and returns focus to the button that opened it', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderApp()
+    await screen.findByText('Step: first')
+    await user.click(sidebarSignOut())
+    await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(sessionStorage.getItem('loggedInEmployeeId')).toBe('9')
+    await waitFor(() => expect(sidebarSignOut()).toHaveFocus())
+  })
+
+  it('Escape closes it without signing out', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderApp()
+    await screen.findByText('Step: first')
+    await user.click(sidebarSignOut())
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(sessionStorage.getItem('loggedInEmployeeId')).toBe('9')
+    await waitFor(() => expect(sidebarSignOut()).toHaveFocus())
+  })
+
+  it('Sign out signs out and shows the login page', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderApp()
+    await screen.findByText('Step: first')
+    await user.click(sidebarSignOut())
+    await user.click(within(dialog()).getByRole('button', { name: 'Sign out' }))
+
+    expect(await screen.findByRole('button', { name: /^IT-AD/ })).toBeInTheDocument()
+    expect(sessionStorage.getItem('loggedInEmployeeId')).toBeNull()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('the Profile page button opens the same dialog', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderApp()
+    await user.click(await screen.findByRole('link', { name: /IT-AD.*Admin/ }))
+    await screen.findByText('Department')
+    await user.click(screen.getAllByRole('button', { name: 'Sign Out' }).find(b => !b.closest('nav'))!)
+
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(within(dialog()).getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    expect(sessionStorage.getItem('loggedInEmployeeId')).toBe('9')
   })
 })
 
@@ -754,8 +833,8 @@ describe('App sign-out', () => {
     listsHang = true
     await user.click(screen.getByRole('link', { name: /IT-AD.*Admin/ }))
     await screen.findByText('Department')
-    // The Profile page button (the menu's Sign Out has no handler)
     await user.click(screen.getAllByRole('button', { name: 'Sign Out' }).find(b => !b.closest('nav'))!)
+    await confirmSignOut(user)
     await user.click(await screen.findByRole('button', { name: /^IT-AD/ }))
     await user.type(screen.getByLabelText('Password'), 'it-ad-9x')
     await user.click(screen.getByRole('button', { name: 'Sign In' }))
@@ -776,6 +855,7 @@ describe('App sign-out', () => {
     await user.click(screen.getByRole('link', { name: /IT-AD.*Admin/ }))
     await screen.findByText('Department')
     await user.click(screen.getAllByRole('button', { name: 'Sign Out' }).find(b => !b.closest('nav'))!)
+    await confirmSignOut(user)
     await user.click(await screen.findByRole('button', { name: /^IT-AD/ }))
     await user.type(screen.getByLabelText('Password'), 'it-ad-9x')
     await user.click(screen.getByRole('button', { name: 'Sign In' }))
@@ -944,6 +1024,7 @@ describe('App routes', () => {
     await screen.findByRole('button', { name: 'Proceed' })
 
     await user.click(within(screen.getByRole('navigation', { name: 'Main menu' })).getByRole('button', { name: 'Sign Out' }))
+    await confirmSignOut(user)
     await user.click(await screen.findByRole('button', { name: /^IT-AD/ }))
     await user.type(screen.getByLabelText('Password'), 'it-ad-9x')
     await user.click(screen.getByRole('button', { name: 'Sign In' }))
@@ -964,6 +1045,7 @@ describe('App routes', () => {
     await screen.findByRole('button', { name: 'Proceed' })
 
     await user.click(within(screen.getByRole('navigation', { name: 'Main menu' })).getByRole('button', { name: 'Sign Out' }))
+    await confirmSignOut(user)
     stage = 'quotation_prep' // what the next user's fresh list says
     await user.click(await screen.findByRole('button', { name: /^cs-test/ }))
     await user.type(screen.getByLabelText('Password'), 'cs/sal-15g')

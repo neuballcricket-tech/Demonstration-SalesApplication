@@ -3,7 +3,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } fr
 import { SearchX } from 'lucide-react'
 import TopBar from './components/layout/TopBar'
 import Sidebar from './components/layout/Sidebar'
-import { Button, ButtonLink, EmptyState, ErrorState, LoadingState, Toast, type ToastMessage } from './components/ui'
+import { Button, ButtonLink, EmptyState, ErrorState, LoadingState, Modal, Toast, type ToastMessage } from './components/ui'
 import Login from './components/pages/Login'
 import { CS_STEPS, ROLE_STEP_MAP } from './components/pages/workspace/steps'
 import {
@@ -490,6 +490,9 @@ export default function App() {
     // ...nor this user's last message, e.g. a "Could not load" error
     setToast(null)
   }
+
+  // Sign Out in the sidebar and on the Profile page both ask here first
+  const [confirmingSignOut, setConfirmingSignOut] = useState(false)
 
   const location = useLocation()
   const navigate = useNavigate()
@@ -1515,7 +1518,7 @@ export default function App() {
           />
         ) : <NoRateCheck />
       case 'profile':
-        return <Profile onLogout={handleLogout} />
+        return <Profile onLogout={() => setConfirmingSignOut(true)} />
     }
   }
 
@@ -1560,7 +1563,7 @@ export default function App() {
         />
 
         <div className="flex flex-1 overflow-hidden print:block">
-          <Sidebar current={currentPage} activeRole={activeRole} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(c => !c)} onSignOut={handleLogout} />
+          <Sidebar current={currentPage} activeRole={activeRole} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(c => !c)} onSignOut={() => setConfirmingSignOut(true)} />
           <main className={`min-w-0 flex-1 bg-canvas print:overflow-visible print:p-0 ${currentPage === 'workspace' ? 'overflow-hidden' : 'overflow-y-auto px-8.5 py-7'}`}>
             {/* Keyed so that leaving a page unmounts it at once, also while the next one is loading */}
             <Suspense key={currentPage} fallback={<LoadingState />}>
@@ -1582,6 +1585,21 @@ export default function App() {
         </div>
 
         <Toast toast={toast} onDismiss={() => setToast(null)} />
+
+        <Modal
+          isOpen={confirmingSignOut}
+          onClose={() => setConfirmingSignOut(false)}
+          title="Sign out?"
+          size="sm"
+          footer={
+            <>
+              <Button autoFocus onClick={() => setConfirmingSignOut(false)}>Cancel</Button>
+              <Button variant="danger" onClick={() => { setConfirmingSignOut(false); handleLogout() }}>Sign out</Button>
+            </>
+          }
+        >
+          <p className="m-0 text-body text-fg">You will need to sign in again. Anything you haven't saved will be lost.</p>
+        </Modal>
       </div>
     </RoleContext.Provider>
   )
