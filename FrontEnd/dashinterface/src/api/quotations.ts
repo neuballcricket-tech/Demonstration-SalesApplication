@@ -1,0 +1,231 @@
+import { get, post, patch, del, BASE } from './client'
+
+// ---------------------------------------------------------------------------
+// Quotations (backend /quotations/ resource)
+// ---------------------------------------------------------------------------
+
+export interface QuotationRecord {
+  quote_id: number
+  inq_id: number
+  quote_date: string
+  sent_via: string
+  acceptence_deadline: string | null   // backend typo - must match exactly
+  status: string
+  is_follow_up: boolean
+}
+
+export interface QuotationOptionPayload {
+  inq_id: number
+  rate_id: number
+  option_id: number
+  amt: number
+  currency: string
+  vessel?: string
+  voyage?: string
+  remark?: string
+  margin: number
+  is_percentage?: boolean
+  final_amt: number
+}
+
+/** Row returned by GET /quotations/{quote_id} - one row per option (LEFT JOIN). */
+export interface QuotationOptionRow {
+  quote_id: number
+  inq_id: number
+  quote_date: string
+  sent_via: string
+  acceptence_deadline: string | null
+  status: string
+  is_follow_up: boolean
+  option_id: number | null
+  rate_id: number | null
+  amt: number | null
+  option_currency: string | null
+  option_inq_id: number | null
+  vessel: string | null
+  voyage: string | null
+  remark: string | null
+  margin: number | null
+  is_percentage: boolean | null
+  final_amt: number | null
+  // Joined inquiry/client fields
+  client_name: string | null
+  origin: string | null
+  destination: string | null
+  qty: number | null
+  container_type: string | null
+  contact_name: string | null
+  email: string | null
+  whatsapp: string | null
+}
+
+/** Create a structured quotation record in the backend. */
+export function apiCreateQuotation(data: {
+  inq_id: number
+  quote_date: string
+  sent_via: string
+  options?: QuotationOptionPayload[]
+  acceptence_deadline?: string        // backend field name (intentional typo)
+  is_follow_up?: boolean
+}): Promise<QuotationRecord> {
+  return post<QuotationRecord>('/quotations/', data)
+}
+
+/** Fetch a single quotation with all its options (one row per option via LEFT JOIN). */
+export function apiFetchQuotation(quoteId: number): Promise<QuotationOptionRow[]> {
+  return get<QuotationOptionRow[]>(`/quotations/${quoteId}`)
+}
+
+/** Mark a quotation as sent. Backend auto-advances workflow to quotation_sent. */
+export function apiMarkQuotationSent(quoteId: number): Promise<Record<string, unknown>> {
+  return patch<Record<string, unknown>>(`/quotations/${quoteId}/send?status=sent`)
+}
+
+/**
+ * Record customer acceptance/rejection. Backend auto-advances workflow to customer_response.
+ * Backend router expects a JSON body matching QuotationAcceptence: { status, option }.
+ * NOTE: Backend QuotationAcceptence.status is typed as QuotationStatus.accepted (literal),
+ *       so rejections will 422 at validation - backend fix needed for rejection support.
+ */
+export function apiRecordQuotationResponse(quoteId: number, status: 'accepted' | 'rejected', option: number): Promise<Record<string, unknown>> {
+  return patch<Record<string, unknown>>(`/quotations/${quoteId}/response`, { status, option })
+}
+
+/** Update quotation details and/or replace its options. No workflow side effect. */
+export function apiPatchQuotation(quoteId: number, data: {
+  status?: string
+  quote_date?: string
+  is_follow_up?: boolean
+  acceptence_deadline?: string
+  sent_via?: string
+  options?: QuotationOptionPayload[]
+}): Promise<Record<string, unknown>> {
+  return patch<Record<string, unknown>>(`/quotations/${quoteId}`, data)
+}
+
+/** Delete a quotation. */
+export function apiDeleteQuotation(quoteId: number): Promise<Record<string, unknown>> {
+  return del<Record<string, unknown>>(`/quotations/${quoteId}`)
+}
+
+/** Unsent quotation record from GET /quotations/unsent. */
+export interface UnsentQuotation {
+  quote_id: number
+  inq_id: number
+  status: string
+  quote_date: string
+  acceptence_deadline: string | null
+  body_json: Record<string, unknown> | null
+  body_html: string | null
+}
+
+/** Fetch all quotations that have not yet been sent (status = 'saved'). */
+export function apiGetUnsentQuotations(): Promise<UnsentQuotation[]> {
+  return get<UnsentQuotation[]>('/quotations/unsent')
+}
+
+/** Flat row from GET /quotations/sent - one row per quotation+option combination. */
+export interface SentQuotationRow {
+  quote_id: number
+  inq_id: number
+  emp_id: number
+  status: string
+  quote_date: string
+  is_follow_up: boolean
+  acceptance_deadline: string | null
+  sent_via: string
+  accepted_option: number | null
+  body_json: Record<string, unknown> | null
+  body_html: string | null
+  s3_url: string | null
+  client_name: string
+  origin: string
+  destination: string
+  qty: number
+  container_type: string
+  option_id: number | null
+  rate_id: number | null
+  vessel: string | null
+  voyage: string | null
+  amt: number | null
+  remark: string | null
+  margin: number | null
+  is_percentage: boolean | null
+  final_amt: number | null
+  option_currency: string | null
+  option_inq_id: number | null
+}
+
+/** Fetch all quotations in approval_pending status (sent, awaiting customer response). */
+export function apiGetSentQuotations(): Promise<SentQuotationRow[]> {
+  return get<SentQuotationRow[]>('/quotations/sent')
+}
+
+/** Accepted quotation row - one row per accepted quotation+option from GET /quotations/accepted. */
+export interface AcceptedQuotationRow {
+  inq_id: number
+  cli_id: number
+  client_name: string
+  origin: string
+  destination: string
+  qty: number
+  container_type: string
+  cargo_ready_date: string | null
+  delivery_type: string | null
+  delivery_term: string | null
+  commodity: number | null
+  hs_code: string | null
+  agreed_rate: number | null
+  rate_remark: string | null
+  currency: string | null
+  rate_id: number | null
+  option_id: number | null
+  rate_type: string | null
+  schedule_id: number | null
+  vessel: string | null
+  voyage: string | null
+  vessel_etd: string | null
+  lin_id: number | null
+}
+
+/** Fetch all accepted quotations (customer accepted - ready for booking). */
+export function apiGetAcceptedQuotations(): Promise<AcceptedQuotationRow[]> {
+  return get<AcceptedQuotationRow[]>('/quotations/accepted')
+}
+
+/** Fetch presigned S3 download URL for a saved quotation file. */
+export function apiGetQuotationFile(quoteId: number): Promise<{ quote_id: number; download_url: string }> {
+  return get<{ quote_id: number; download_url: string }>(`/quotations/${quoteId}/file`)
+}
+
+/** Upload quotation document (PDF file + optional body_json / body_html) via multipart form-data. */
+export interface QuotationDocumentResponse {
+  quote_id: number
+  s3_url: string
+  body_json: Record<string, unknown> | null
+  body_html: string | null
+}
+
+export async function apiUploadQuotationDocument(
+  quoteId: number,
+  file: Blob,
+  fileName: string,
+  bodyHtml?: string,
+  bodyJson?: Record<string, unknown>,
+): Promise<QuotationDocumentResponse> {
+  const form = new FormData()
+  form.append('file', file, fileName)
+  if (bodyHtml) form.append('body_html', bodyHtml)
+  if (bodyJson) form.append('body_json', JSON.stringify(bodyJson))
+
+  const res = await fetch(`${BASE}/quotations/${quoteId}/document`, {
+    method: 'POST',
+    body: form,
+  })
+  if (!res.ok) {
+    const detail = await res.json().catch(() => null)
+    console.error(`POST /quotations/${quoteId}/document failed ${res.status}:`, detail)
+    throw new Error(`POST /quotations/${quoteId}/document failed: ${res.status}`)
+  }
+  return res.json()
+}
