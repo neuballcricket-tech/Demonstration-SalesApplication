@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { Booking, ReleaseOrderFields } from '../../../types'
 import InlineStepForms, { type InlineStepFormsProps } from './InlineStepForms'
+import { INTTRA_FORWARDER } from './inttraForm'
 import type { WorkspaceItem } from './types'
 
 vi.mock('html2pdf.js', () => ({ default: vi.fn() }))
@@ -1138,8 +1139,8 @@ describe('InlineStepForms confirm-liner-booking booking method', () => {
     await user.click(within(booker).getByRole('button', { name: /Role/ }))
     await user.click(screen.getByRole('option', { name: 'Forwarder' }))
     expect(setInttraField).toHaveBeenCalledWith('party_1_role', 'Forwarder')
-    expect(setInttraField).toHaveBeenCalledWith('party_1_name', 'CLSynergy Pvt Ltd')
-    expect(setInttraField).toHaveBeenCalledWith('party_1_inttraId', '809794')
+    expect(setInttraField).toHaveBeenCalledWith('party_1_name', INTTRA_FORWARDER.name)
+    expect(setInttraField).toHaveBeenCalledWith('party_1_inttraId', INTTRA_FORWARDER.companyId)
   })
 })
 

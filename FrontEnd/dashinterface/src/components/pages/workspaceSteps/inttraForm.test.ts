@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Booking, Inquiry, LinerRecord } from '../../../types'
 import {
   INTTRA_FORWARDER, INTTRA_LEGS, INTTRA_PARTIES, addInttraRow, buildInttraPrefill, findBookingLiner, inttraCharges,
@@ -59,10 +59,21 @@ describe('buildInttraPrefill', () => {
     expect(buildInttraPrefill(booking({ container_type: 'odd' }), undefined, undefined, 'x').eq_0_sizeCode).toBe('22G1')
   })
 
-  it('fills the forwarder party from the build env (FrontEnd/dashinterface/.env)', () => {
-    expect(INTTRA_FORWARDER).toEqual({ name: 'CLSynergy Pvt Ltd', companyId: '809794' })
+  it('reads the forwarder from the build env (VITE_INTTRA_FORWARDER_NAME / _COMPANY_ID)', async () => {
+    vi.stubEnv('VITE_INTTRA_FORWARDER_NAME', 'TEST-AUDIT-FIX Forwarder')
+    vi.stubEnv('VITE_INTTRA_FORWARDER_COMPANY_ID', '000001')
+    vi.resetModules()
+    try {
+      const fresh = await import('./inttraForm')
+      expect(fresh.INTTRA_FORWARDER).toEqual({ name: 'TEST-AUDIT-FIX Forwarder', companyId: '000001' })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('fills the forwarder party with the forwarder', () => {
     const f = buildInttraPrefill(booking(), inq, liner, 'Tester')
-    expect(f).toMatchObject({ party_4_role: 'Forwarder', party_4_name: 'CLSynergy Pvt Ltd', party_4_inttraId: '809794' })
+    expect(f).toMatchObject({ party_4_role: 'Forwarder', party_4_name: INTTRA_FORWARDER.name, party_4_inttraId: INTTRA_FORWARDER.companyId })
   })
 
   it("takes the carrier by the booking's lin_id before its name, with the SCAC trimmed and upper-case on the alias and the leg", () => {
@@ -84,7 +95,7 @@ describe('INTTRA party pickers', () => {
     setInttraPartyRole(fm.set, 3, 'Consignee')
     expect(fm.values).toEqual({ party_3_name: 'Someone', party_3_role: 'Consignee' })
     setInttraPartyRole(fm.set, 3, 'Forwarder')
-    expect(fm.values).toMatchObject({ party_3_role: 'Forwarder', party_3_name: 'CLSynergy Pvt Ltd', party_3_inttraId: '809794' })
+    expect(fm.values).toMatchObject({ party_3_role: 'Forwarder', party_3_name: INTTRA_FORWARDER.name, party_3_inttraId: INTTRA_FORWARDER.companyId })
   })
 
   it('picking a carrier sets its name, its SCAC as alias and on the first main-carriage leg only', () => {
