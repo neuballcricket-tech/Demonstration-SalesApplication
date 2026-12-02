@@ -108,6 +108,22 @@ describe('NewInquiry', () => {
     expect(onCreateInquiry.mock.calls[0][0]).toMatchObject({ cli_id: 5, cpid: 70, contact_person: undefined })
   })
 
+  it("does not reuse a client's nameless contact when no contact person is typed", async () => {
+    api.apiGetClientContacts.mockResolvedValue([
+      { cp_id: 71, name: null, email: null, whatsapp: null, wechat: null, cli_id: 5, client_name: 'Acme Exports' },
+    ])
+    const { user, onCreateInquiry } = renderForm([{ cli_id: 5, name: 'Acme Exports', vat_no: null, credit_limit: null, kyc_completed: true, city: null }])
+    await user.type(screen.getByRole('combobox', { name: 'Customer' }), 'Acme Exports')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(api.apiGetClientContacts).toHaveBeenCalled())
+    await typePort(user, 'Origin', 'LKCMB')
+    await typePort(user, 'Destination', 'DEHAM')
+    await user.click(screen.getByRole('button', { name: 'Save Inquiry' }))
+    await waitFor(() => expect(onCreateInquiry).toHaveBeenCalledTimes(1))
+    expect(onCreateInquiry.mock.calls[0][0]).toMatchObject({ cli_id: 5 })
+    expect(onCreateInquiry.mock.calls[0][0].cpid).toBeUndefined()
+  })
+
   it('saves the contact as new when the client contacts cannot be loaded', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     api.apiGetClientContacts.mockRejectedValue(new Error('down'))

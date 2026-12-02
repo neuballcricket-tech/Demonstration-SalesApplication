@@ -150,7 +150,8 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, a
   }, [matchedCliId, matchedCliName])
   const knownContacts = [...contactPersonList, ...clientContacts.filter(cp => cp.cli_id === matchedCliId)]
 
-  const matchedCp = matchedCli
+  // A blank contact person is a new (or no) contact, never a stored contact that has no name
+  const matchedCp = matchedCli && niContactPerson.trim()
     ? (knownContacts.find(
         cp => cp.cli_id === matchedCli.cli_id &&
               (cp.name ?? '').trim().toLowerCase() === niContactPerson.trim().toLowerCase()
