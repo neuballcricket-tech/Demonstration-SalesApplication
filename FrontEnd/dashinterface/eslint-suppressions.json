@@ -1,9 +1,4 @@
 {
-  "src/App.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 2
-    }
-  },
   "src/components/pages/RateCheck.tsx": {
     "react-hooks/refs": {
       "count": 4
@@ -15,11 +10,6 @@
     }
   },
   "src/components/pages/Schedules.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/components/pages/Workspace.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }

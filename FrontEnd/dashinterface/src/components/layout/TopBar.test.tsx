@@ -1,22 +1,31 @@
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { useLocation } from 'react-router'
+import { describe, expect, it } from 'vitest'
+import { renderWithRouter } from '../../test/router'
 import TopBar from './TopBar'
 
-function renderTopBar() {
-  const onNavigateProfile = vi.fn()
-  render(
-    <TopBar
-      currentPageLabel="Rate List"
-      activeEmployee={{ id: 8, name: 'Sam Perera', role: 'Executive' }}
-      activeRole="Sales"
-      onNavigateProfile={onNavigateProfile}
-    />,
-  )
-  return { user: userEvent.setup(), onNavigateProfile }
+function Address() {
+  return <output aria-label="Address">{useLocation().pathname}</output>
 }
 
-const profile = () => screen.getByRole('button', { name: /^Sam Perera/ })
+function renderTopBar() {
+  renderWithRouter(
+    <>
+      <TopBar
+        currentPageLabel="Rate List"
+        activeEmployee={{ id: 8, name: 'Sam Perera', role: 'Executive' }}
+        activeRole="Sales"
+      />
+      <Address />
+    </>,
+    { route: '/rate-list' },
+  )
+  return { user: userEvent.setup() }
+}
+
+const profile = () => screen.getByRole('link', { name: /^Sam Perera/ })
+const address = () => screen.getByRole('status', { name: 'Address' })
 
 describe('TopBar', () => {
   it('shows the page, the role and the employee with initials', () => {
@@ -26,8 +35,8 @@ describe('TopBar', () => {
     expect(profile()).toHaveTextContent('SPSam PereraExecutive')
   })
 
-  it('Tab reaches Notifications, Settings and the profile chip; Enter and Space open the profile', async () => {
-    const { user, onNavigateProfile } = renderTopBar()
+  it('Tab reaches Notifications, Settings and the profile chip, a link that Enter opens', async () => {
+    const { user } = renderTopBar()
     await user.tab()
     expect(screen.getByRole('button', { name: 'Notifications' })).toHaveFocus()
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Notifications')
@@ -36,17 +45,16 @@ describe('TopBar', () => {
     await user.tab()
     expect(profile()).toHaveFocus()
     expect(profile()).toHaveAccessibleDescription('View profile')
+    expect(profile()).toHaveAttribute('href', '/profile')
     await user.keyboard('{Enter}')
-    await user.keyboard(' ')
-    await user.click(profile())
-    expect(onNavigateProfile).toHaveBeenCalledTimes(3)
+    expect(address()).toHaveTextContent('/profile')
   })
 
   it('Notifications and Settings do nothing', async () => {
-    const { user, onNavigateProfile } = renderTopBar()
+    const { user } = renderTopBar()
     await user.click(screen.getByRole('button', { name: 'Notifications' }))
     await user.click(screen.getByRole('button', { name: 'Settings' }))
-    expect(onNavigateProfile).not.toHaveBeenCalled()
+    expect(address()).toHaveTextContent('/rate-list')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })

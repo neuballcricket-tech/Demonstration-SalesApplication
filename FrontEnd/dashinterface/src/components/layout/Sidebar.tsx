@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { Link } from 'react-router'
 import {
   LayoutDashboard, MessageSquare, ListChecks, ClipboardList,
   Users, FileText, Ship, LogOut, ShieldCheck, HelpCircle,
@@ -9,15 +10,15 @@ import {
 } from 'lucide-react'
 import {
   ROLE_PAGE_ACCESS, ROLE_QUICK_COMMANDS, ROLE_ACTIONS, ROLE_COLORS,
-  type PageId, type UserRole,
+  pagePath, type PageId, type UserRole,
 } from '../../types'
 import { cn } from '../../lib/cn'
 import { Badge, Button, Modal, Tooltip } from '../ui'
 import { COLOR } from '../ui/tokens'
 
 interface SidebarProps {
-  current: PageId
-  onNav: (page: PageId) => void
+  /** The page of the current route; null on an address that is no page. */
+  current: PageId | null
   activeRole: UserRole
   collapsed: boolean
   onToggleCollapse: () => void
@@ -48,7 +49,7 @@ const ROLE_NAV_VISIBLE: Partial<Record<UserRole, PageId[]>> = {
   Finance: ['workspace', 'schedules', 'tracking'],
 }
 
-export default function Sidebar({ current, onNav, activeRole, collapsed, onToggleCollapse, onSignOut }: SidebarProps) {
+export default function Sidebar({ current, activeRole, collapsed, onToggleCollapse, onSignOut }: SidebarProps) {
   const [helpOpen, setHelpOpen] = useState(false)
   const accessiblePages = ROLE_PAGE_ACCESS[activeRole]
   const visibleNavItems = ROLE_NAV_VISIBLE[activeRole]
@@ -86,7 +87,7 @@ export default function Sidebar({ current, onNav, activeRole, collapsed, onToggl
             collapsed={collapsed}
             active={current === item.id}
             locked={!accessiblePages.includes(item.id)}
-            onClick={() => onNav(item.id)}
+            to={pagePath(item.id)}
           />
         ))}
 
@@ -319,33 +320,45 @@ interface NavButtonProps {
   active?: boolean
   /** Not available to the role: stays focusable so its explanation can be reached, but does nothing. */
   locked?: boolean
+  /** A page: the item is a link to it, unless locked. */
+  to?: string
   onClick?: () => void
 }
 
-function NavButton({ icon: Icon, label, collapsed, active, locked, onClick }: NavButtonProps) {
+function NavButton({ icon: Icon, label, collapsed, active, locked, to, onClick }: NavButtonProps) {
   const restriction = 'Restricted - requires different role'
-  const button = (
+  const className = cn(
+    'mb-0.5 flex w-full items-center rounded-control border border-transparent bg-transparent py-2 text-left font-sans text-control leading-normal font-medium text-fg-muted transition-colors select-none focus-visible:border-primary',
+    collapsed ? 'justify-center px-0' : 'gap-2 px-2.5',
+    active && 'bg-primary-subtle text-primary',
+    !active && !locked && 'hover:bg-surface-hover hover:text-fg',
+  )
+  const content = (
+    <>
+      <span className={cn('flex size-4 shrink-0 items-center justify-center', locked && 'opacity-35')}><Icon size={15} aria-hidden="true" /></span>
+      {!collapsed && <span className={cn(locked && 'opacity-35')}>{label}</span>}
+      {!collapsed && locked && <Lock size={10} aria-hidden="true" className="ml-auto opacity-35" />}
+    </>
+  )
+  const button = to && !locked ? (
+    <Link to={to} aria-label={collapsed ? label : undefined} aria-current={active ? 'page' : undefined} className={className}>
+      {content}
+    </Link>
+  ) : (
     <button
       type="button"
       aria-label={collapsed ? label : undefined}
       aria-current={active ? 'page' : undefined}
       aria-disabled={locked || undefined}
-      className={cn(
-        'mb-0.5 flex w-full items-center rounded-control border border-transparent bg-transparent py-2 text-left font-sans text-control leading-normal font-medium text-fg-muted transition-colors select-none focus-visible:border-primary',
-        collapsed ? 'justify-center px-0' : 'gap-2 px-2.5',
-        active && 'bg-primary-subtle text-primary',
-        !active && !locked && 'hover:bg-surface-hover hover:text-fg',
-      )}
+      className={className}
       onClick={locked ? undefined : onClick}
     >
-      <span className={cn('flex size-4 shrink-0 items-center justify-center', locked && 'opacity-35')}><Icon size={15} aria-hidden="true" /></span>
-      {!collapsed && <span className={cn(locked && 'opacity-35')}>{label}</span>}
-      {!collapsed && locked && <Lock size={10} aria-hidden="true" className="ml-auto opacity-35" />}
+      {content}
     </button>
   )
   if (!collapsed && !locked) return button
-  const content = !locked ? label : collapsed ? `${label}: ${restriction}` : restriction
-  return <Tooltip content={content} placement="right">{button}</Tooltip>
+  const tooltip = !locked ? label : collapsed ? `${label}: ${restriction}` : restriction
+  return <Tooltip content={tooltip} placement="right">{button}</Tooltip>
 }
 
 /* ---- Sub-components for help content ---- */

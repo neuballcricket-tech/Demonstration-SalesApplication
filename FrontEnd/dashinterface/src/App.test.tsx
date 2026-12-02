@@ -1,8 +1,26 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import { renderWithRouter } from './test/router'
 import type { Booking, Inquiry } from './types'
+
+/** Shows the address and steps back in history, as the browser's Back button does. */
+function HistoryProbe() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  return (
+    <>
+      <p data-testid="address">{location.pathname + location.search}</p>
+      <button type="button" onClick={() => navigate(-1)}>History back</button>
+    </>
+  )
+}
+
+// Opens on /workspace, the page App opened on before it had routes
+const renderApp = (route = '/workspace') => renderWithRouter(<><App /><HistoryProbe /></>, { route })
+const address = () => screen.getByTestId('address')
 
 const customersFile = vi.hoisted(() => {
   let arrive = () => {}
@@ -22,7 +40,8 @@ vi.mock('./components/pages/Workspace', async () => {
     unsentQuotations: unknown[]
     sentQuotations: unknown[]
     acceptedQuotations: unknown[]
-    initialStep?: string
+    addressStep?: string
+    onStepChange?: (step: string | null) => void
     onFlash: (msg: string, action?: { label: string; onClick: () => void }) => void
     onStartRateCheck: (inquiry: object, container: undefined, variant: string) => void
     onCreateBooking: (payload: object) => Promise<string>
@@ -34,15 +53,16 @@ vi.mock('./components/pages/Workspace', async () => {
     origin: 'LKCMB', destination: 'DEHAM', is_urgent: false, booked_by: 9, notes: '', inq_id: 40, cli_id: 3, bl_type: 'Seaway Bill',
   }
   return {
-    default: function Workspace({ inquiries, bookings, initialStep, onFlash, onStartRateCheck, onCreateBooking, onAttachReleaseOrder, onReleaseBooking, ...lists }: Props) {
+    default: function Workspace({ inquiries, bookings, addressStep, onStepChange, onFlash, onStartRateCheck, onCreateBooking, onAttachReleaseOrder, onReleaseBooking, ...lists }: Props) {
       const [dialogOpen, setDialogOpen] = useState(false)
       const [result, setResult] = useState('')
       const report = (p: Promise<unknown>) => p.then(r => setResult(`ok ${r ?? ''}`), (e: Error) => setResult(`error: ${e.message}`))
-      const [step] = useState(initialStep ?? 'first') // read once, as the real page does
+      const step = addressStep ?? 'first'
       return (
         <>
           <input aria-label="Workspace note" />
           <p>Step: {step}</p>
+          <button onClick={() => onStepChange?.('cs-kyc')}>Pick KYC step</button>
           <p>Lists: {[lists.completedRateRequests, lists.unsentQuotations, lists.sentQuotations, lists.acceptedQuotations].map(l => l?.length ?? 0).join('/')}</p>
           <pre data-testid="bookings">{JSON.stringify(bookings)}</pre>
           <p data-testid="stages">{inquiries.map(i => i.workflow_stage ?? 'none').join(',')}</p>
@@ -77,6 +97,7 @@ vi.mock('./components/pages/Customers', async () => {
   return { default: () => <p>Customers page</p> }
 })
 vi.mock('./components/pages/Dashboard', () => { throw new Error('file not found') })
+vi.mock('./components/pages/Quotations', () => ({ default: () => <p>Quotations page</p> }))
 
 describe('App page loading', () => {
   beforeEach(() => {
@@ -88,11 +109,11 @@ describe('App page loading', () => {
     vi.restoreAllMocks()
     sessionStorage.clear()
   })
-  const menuItem = (name: string) => screen.getByRole('button', { name })
+  const menuItem = (name: string) => screen.getByRole('link', { name })
 
   it('shows a loading state until a page has arrived, and unmounts the page being left', async () => {
     const user = userEvent.setup()
-    render(<App />)
+    renderApp()
     await user.type(await screen.findByRole('textbox', { name: 'Workspace note' }), 'draft')
 
     await user.click(menuItem('Customers'))
@@ -113,7 +134,7 @@ describe('App page loading', () => {
   it('keeps the menu usable when a page file cannot be fetched', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     const user = userEvent.setup()
-    render(<App />)
+    renderApp()
     await screen.findByRole('textbox', { name: 'Workspace note' })
 
     await user.click(menuItem('Dashboard'))
@@ -127,7 +148,7 @@ describe('App page loading', () => {
 
   it('opens Workspace on the quotation step after a rate check, once', async () => {
     const user = userEvent.setup()
-    render(<App />)
+    renderApp()
     expect(await screen.findByText('Step: first')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Check rates' }))
@@ -141,7 +162,7 @@ describe('App page loading', () => {
 
   it('reloads the Workspace lists when a rate check ends, since Workspace was not mounted to see the stage change', async () => {
     const user = userEvent.setup()
-    render(<App />)
+    renderApp()
     await screen.findByText('Step: first')
     const listCalls = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/rate-requests/completed-for-quoting')).length
     await waitFor(() => expect(listCalls()).toBe(1))
@@ -165,7 +186,7 @@ describe('App toast over a dialog', () => {
 
   async function openDialogWithToast() {
     const user = userEvent.setup()
-    render(<App />)
+    renderApp()
     await user.click(await screen.findByRole('button', { name: 'Open dialog' }))
     await user.type(screen.getByRole('textbox', { name: 'Draft' }), 'unsaved')
     await user.click(screen.getByRole('button', { name: 'Save' }))
@@ -233,7 +254,7 @@ describe('App inquiry mapping', () => {
   })
 
   it('gives an old commodity type its current spelling, and leaves every other value as it is', async () => {
-    render(<App />)
+    renderApp()
     await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(6))
     expect(screen.getAllByRole('listitem').map(li => li.textContent)).toEqual([
       MISC, MISC, `Own words ${String.fromCharCode(0x2014)} typed by hand`, 'General', MISC, 'Textiles',
@@ -242,9 +263,9 @@ describe('App inquiry mapping', () => {
 
   it('shows an old commodity type as a known option in Edit Inquiry, and an untouched save sends the current spelling', async () => {
     const user = userEvent.setup({ delay: null })
-    render(<App />)
+    renderApp()
     await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(6))
-    await user.click(screen.getByRole('button', { name: 'Inquiry List' }))
+    await user.click(screen.getByRole('link', { name: 'Inquiry List' }))
     const tableRow = await screen.findByRole('row', { name: /Client 1/ })
     await user.click(within(tableRow).getByRole('button', { name: 'Edit Inquiry' }))
     const dialog = within(screen.getByRole('dialog', { name: 'Edit Inquiry' }))
@@ -277,7 +298,7 @@ describe('App toast timing', () => {
 
   it('closes an info toast after 3.5s, and a replaced toast does not close the newer one early', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    render(<App />)
+    renderApp()
     await user.click(await screen.findByRole('button', { name: 'Flash info' }))
     expect(screen.getByRole('status')).toHaveTextContent('Note saved')
     expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
@@ -291,7 +312,7 @@ describe('App toast timing', () => {
 
   it('keeps an error toast until it is dismissed', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    render(<App />)
+    renderApp()
     await user.click(await screen.findByRole('button', { name: 'Flash error' }))
     act(() => { vi.advanceTimersByTime(10000) })
     expect(screen.getByRole('alert')).toHaveTextContent('Could not save the note')
@@ -331,7 +352,7 @@ describe('App booking mapping', () => {
   })
 
   it('fills the joined client, container, quantity, commodity, remark and actor fields', async () => {
-    render(<App />)
+    renderApp()
     const output = await screen.findByTestId('bookings')
     await waitFor(() => expect(JSON.parse(output.textContent ?? '[]')).toHaveLength(2))
     const [full, sparse] = JSON.parse(output.textContent!) as Booking[]
@@ -394,7 +415,7 @@ describe('App booking queues and saves', () => {
   }
 
   it('merges the made and reviewed queues once each and adds a booking known only from its release order', async () => {
-    render(<App />)
+    renderApp()
     const [made, reviewed, fromOrder] = await shownBookings(3)
     expect(made).toMatchObject({ id: 'BKG-1', status: 'Pending Liner' })
     expect(reviewed).toMatchObject({ id: 'BKG-2', status: 'RA Assigned', shipping_line: 'MSC' })
@@ -408,27 +429,27 @@ describe('App booking queues and saves', () => {
   it('maps the new backend workflow stages; an unknown stage is left unset instead of becoming rate-check', async () => {
     const inq = (inq_id: number, workflow_stage: string) => ({ inq_id, cli_id: 3, name: 'Acme', origin: 'LKCMB', destination: 'DEHAM', workflow_stage })
     body['GET /inquiries/inquiries'] = [inq(1, 'booking_confirmed'), inq(2, 'release_order_received'), inq(3, 'pre_alert_sent'), inq(4, 'stage_from_the_future')]
-    render(<App />)
+    renderApp()
     await waitFor(() => expect(screen.getByTestId('stages')).toHaveTextContent('booking-confirmed,release-order-received,pre-alert-sent,none'))
   })
 
   it('keeps the queues that loaded when another fails, and warns only when all three fail', async () => {
     body['GET /booking-requests/made'] = new Response('{}', { status: 500 })
-    const { unmount } = render(<App />)
+    const { unmount } = renderApp()
     const [reviewed] = await shownBookings(2)
     expect(reviewed.id).toBe('BKG-2')
     unmount()
 
     body['GET /booking-requests/reviewed'] = new Response('{}', { status: 500 })
     body['GET /booking-requests/release-orders'] = new Response('{}', { status: 500 })
-    render(<App />)
+    renderApp()
     await waitFor(() => expect(console.warn).toHaveBeenCalledWith('[loadAppData] Could not load bookings:', expect.objectContaining({ message: 'Booking queues could not be loaded' })))
     expect(JSON.parse(screen.getByTestId('bookings').textContent!)).toEqual([])
   })
 
   it('creates a booking only after the backend saved it, with its id, and drops its accepted quotation', async () => {
     const user = userEvent.setup()
-    render(<App />)
+    renderApp()
     await shownBookings(3)
     await waitFor(() => expect(screen.getByText(/^Lists:/)).toHaveTextContent('0/0/0/2'))
 
@@ -448,7 +469,7 @@ describe('App booking queues and saves', () => {
     const user = userEvent.setup()
     body['GET /inquiries/inquiries'] = [{ inq_id: 40, cli_id: 3, name: 'Acme', origin: 'LKCMB', destination: 'DEHAM', workflow_stage: 'booking_request' }]
     body['GET /inquiries/inquiries/40'] = [{ inq_id: 40, workflow_stage: 'release_order_received' }]
-    render(<App />)
+    renderApp()
     await shownBookings(3)
 
     await user.click(screen.getByRole('button', { name: 'Release booking' }))
@@ -487,7 +508,7 @@ describe('App sign-in', () => {
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
     const user = userEvent.setup({ delay: null })
-    render(<App />)
+    renderApp()
     await user.click(await screen.findByRole('button', { name: /^IT-AD/ }))
     await user.type(screen.getByLabelText('Password'), 'it-ad-9x')
     await user.click(screen.getByRole('button', { name: 'Sign In' }))
@@ -513,20 +534,20 @@ describe('App liner list', () => {
   it('gives Schedules the liners App fetched once, marked as loaded', async () => {
     stubLiners(new Response('[{"lin_id":2,"name":"MSC","scac":"MSCU"}]', { status: 200, headers: { 'Content-Type': 'application/json' } }))
     const user = userEvent.setup({ delay: null })
-    render(<App />)
+    renderApp()
     await screen.findByText('Step: first')
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/liners'))).toHaveLength(1))
-    await user.click(screen.getByRole('button', { name: 'Schedules' }))
+    await user.click(screen.getByRole('link', { name: 'Schedules' }))
     expect(await screen.findByText('Schedules liners: MSC (loaded)')).toBeInTheDocument()
   })
 
   it('tells Schedules the liners are not loaded when GET /liners fails', async () => {
     stubLiners(new Response('{"detail":"down"}', { status: 500, headers: { 'Content-Type': 'application/json' } }))
     const user = userEvent.setup({ delay: null })
-    render(<App />)
+    renderApp()
     await screen.findByText('Step: first')
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/liners'))).toBe(true))
-    await user.click(screen.getByRole('button', { name: 'Schedules' }))
+    await user.click(screen.getByRole('link', { name: 'Schedules' }))
     expect(await screen.findByText('Schedules liners: none (not loaded)')).toBeInTheDocument()
   })
 })
@@ -550,18 +571,148 @@ describe('App sign-out', () => {
     }))
     sessionStorage.setItem('loggedInEmployeeId', '9')
     const user = userEvent.setup({ delay: null })
-    render(<App />)
+    renderApp()
     expect(await screen.findByText('Lists: 1/1/1/1')).toBeInTheDocument()
 
     listsHang = true
-    await user.click(screen.getByRole('button', { name: /IT-AD.*Admin/ }))
+    await user.click(screen.getByRole('link', { name: /IT-AD.*Admin/ }))
     await screen.findByText('Department')
     // The Profile page button (the menu's Sign Out has no handler)
     await user.click(screen.getAllByRole('button', { name: 'Sign Out' }).find(b => !b.closest('nav'))!)
     await user.click(await screen.findByRole('button', { name: /^IT-AD/ }))
     await user.type(screen.getByLabelText('Password'), 'it-ad-9x')
     await user.click(screen.getByRole('button', { name: 'Sign In' }))
-    await user.click(await screen.findByRole('button', { name: 'Workspace' }))
+    await user.click(await screen.findByRole('link', { name: 'Workspace' }))
     expect(await screen.findByText('Lists: 0/0/0/0')).toBeInTheDocument()
+  })
+})
+
+describe('App routes', () => {
+  const row = (inq_id: number, workflow_stage: string) => ({
+    inq_id, cli_id: 1, name: `Client ${inq_id}`, origin: 'LKCMB', destination: 'DEHAM', service_mode: 'PORT_TO_PORT', workflow_stage,
+    com_id: inq_id * 10, cont_id: inq_id * 100, commodity_type: 'General', container_type: '20GP', qty: 1, is_fully_loaded: true,
+  })
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const rows = [row(1, 'rate_check_in_progress'), row(2, 'quotation_prep')]
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const body = new URL(url, 'http://localhost').pathname.endsWith('/inquiries/inquiries') ? rows : []
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    sessionStorage.setItem('loggedInEmployeeId', '9')
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    sessionStorage.clear()
+  })
+
+  it('opens Workspace at /', async () => {
+    renderApp('/')
+    expect(await screen.findByText('Step: first')).toBeInTheDocument()
+    expect(address()).toHaveTextContent(/^\/workspace$/)
+  })
+
+  it('opens the page a deep link names, with its menu item marked', async () => {
+    renderApp('/schedules')
+    expect(await screen.findByText(/^Schedules liners:/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Schedules' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: 'Workspace' })).not.toHaveAttribute('aria-current')
+  })
+
+  it('Back returns to the previous page', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderApp('/workspace')
+    await screen.findByText('Step: first')
+    await user.click(screen.getByRole('link', { name: 'Schedules' }))
+    expect(await screen.findByText(/^Schedules liners:/)).toBeInTheDocument()
+    expect(address()).toHaveTextContent('/schedules')
+
+    await user.click(screen.getByRole('button', { name: 'History back' }))
+    expect(await screen.findByText('Step: first')).toBeInTheDocument()
+    expect(address()).toHaveTextContent(/^\/workspace$/)
+    expect(screen.getByRole('link', { name: 'Workspace' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('shows a not-found state with a link back on an address that is no page', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderApp('/no-such-page')
+    expect(await screen.findByText('Page not found')).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Main menu' }).querySelector('[aria-current]')).toBeNull()
+    const back = screen.getByRole('link', { name: 'Go to Workspace' })
+    expect(back).toHaveAttribute('href', '/workspace')
+    await user.click(back)
+    expect(await screen.findByText('Step: first')).toBeInTheDocument()
+  })
+
+  it('keeps a locked page locked in the menu, and its address opens as before (the test branch lets every role open every page)', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderApp('/workspace')
+    await screen.findByText('Step: first')
+    const locked = screen.getByRole('button', { name: 'Quotations' }) // Admin has no Quotations access
+    expect(locked).toHaveAttribute('aria-disabled', 'true')
+    expect(locked).not.toHaveAttribute('href')
+    await user.click(locked)
+    expect(address()).toHaveTextContent(/^\/workspace$/)
+    expect(screen.getByText('Step: first')).toBeInTheDocument()
+  })
+
+  it('opens a locked page from its address as before', async () => {
+    renderApp('/quotations')
+    expect(await screen.findByText('Quotations page')).toBeInTheDocument()
+    expect(address()).toHaveTextContent('/quotations')
+  })
+
+  it('shows Login on any address while signed out, and opens that address after sign-in', async () => {
+    sessionStorage.clear()
+    const user = userEvent.setup({ delay: null })
+    renderApp('/schedules')
+    await user.click(await screen.findByRole('button', { name: /^IT-AD/ }))
+    expect(screen.queryByRole('navigation', { name: 'Main menu' })).not.toBeInTheDocument()
+    expect(address()).toHaveTextContent('/schedules')
+    await user.type(screen.getByLabelText('Password'), 'it-ad-9x')
+    await user.click(screen.getByRole('button', { name: 'Sign In' }))
+    expect(await screen.findByText(/^Schedules liners:/)).toBeInTheDocument()
+    expect(address()).toHaveTextContent('/schedules')
+  })
+
+  it('keeps the Workspace step in the address, so a reload opens the same step', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderApp('/workspace?step=sales-prep-quote')
+    expect(await screen.findByText('Step: sales-prep-quote')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Pick KYC step' }))
+    expect(address()).toHaveTextContent('/workspace?step=cs-kyc')
+  })
+
+  it('shows that no rate check is open at /rate-check without one, with a link to the Workspace', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderApp('/rate-check')
+    expect(await screen.findByText('No rate check is open')).toBeInTheDocument()
+    await user.click(screen.getByRole('link', { name: 'Go to Workspace' }))
+    expect(await screen.findByText('Step: first')).toBeInTheDocument()
+  })
+
+  it('opens a rate check again from its address after a reload, only while the inquiry still waits for it', async () => {
+    const first = renderApp('/rate-check?inq=1&variant=cs-sales')
+    expect(await screen.findByRole('button', { name: 'Proceed' })).toBeInTheDocument()
+    first.unmount()
+
+    renderApp('/rate-check?inq=2&variant=cs-sales') // at quotation prep: its rate check has ended
+    expect(await screen.findByText('No rate check is open')).toBeInTheDocument()
+  })
+
+  it('names the inquiry in the address, and leaving the rate check replaces its history entry', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderApp('/workspace')
+    await user.click(await screen.findByRole('button', { name: 'Check rates' }))
+    await screen.findByRole('button', { name: 'Proceed' })
+    expect(address()).toHaveTextContent('/rate-check?inq=1&variant=cs-sales')
+
+    await user.click(screen.getByRole('button', { name: 'Proceed' }))
+    expect(screen.getByText('Step: sales-prep-quote')).toBeInTheDocument()
+    expect(address()).toHaveTextContent('/workspace?step=sales-prep-quote')
+    await user.click(screen.getByRole('button', { name: 'History back' }))
+    expect(await screen.findByText('Step: first')).toBeInTheDocument()
+    expect(address()).toHaveTextContent(/^\/workspace$/)
   })
 })

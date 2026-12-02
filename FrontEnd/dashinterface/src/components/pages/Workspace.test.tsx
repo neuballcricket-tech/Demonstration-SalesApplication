@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ComponentProps } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -39,8 +39,12 @@ function renderWorkspace(over: Record<string, unknown> = {}, roleValue: RoleCont
     completedRateRequests: [], unsentQuotations: [], sentQuotations: [], acceptedQuotations: [], linerList: [],
     ...over,
   } as unknown as ComponentProps<typeof Workspace>
-  render(<RoleContext.Provider value={roleValue}><Workspace {...props} /></RoleContext.Provider>)
-  return { onFlash: fns.onFlash, user: userEvent.setup() }
+  const ui = (p: ComponentProps<typeof Workspace>) => <RoleContext.Provider value={roleValue}><Workspace {...p} /></RoleContext.Provider>
+  const { rerender } = render(ui(props))
+  return {
+    onFlash: fns.onFlash, user: userEvent.setup(),
+    rerender: (next: Record<string, unknown>) => rerender(ui({ ...props, ...next } as ComponentProps<typeof Workspace>)),
+  }
 }
 
 const deferred = () => {
@@ -102,6 +106,29 @@ describe('Workspace', () => {
     const kycClient = { cli_id: 31, name: 'TEST-AUDIT-FIX KYC (delete me)', addr_city: null, addr_country: null }
     renderWorkspace({ inquiries: [inquiry], kycPendingClients: [kycClient], kycRequests: [] }, csRole)
     const steps = screen.getByRole('navigation', { name: 'Workflow steps' })
+    expect(steps.querySelector('[aria-current="step"]')).toHaveTextContent('Rates')
+  })
+
+  it('opens on the step in the address, reports each step the user picks, and follows the address when it changes', async () => {
+    const csRole = { ...role, activeEmployee: { id: 3, name: 'cs-test', role: 'CS' }, activeRole: 'CS' } as unknown as RoleContextValue
+    const inquiry = {
+      id: 'INQ-1', inq_id: 1, customer_name: 'TEST-AUDIT-FIX Client (delete me)', origin: 'LKCMB', destination: 'NLRTM',
+      request: 'FCL', status: 'open', workflow_stage: 'rate-check', created_at: '2026-12-01', container_type: '20GP', container_qty: 1,
+    }
+    const onStepChange = vi.fn()
+    const props = { inquiries: [inquiry], kycRequests: [], onStepChange }
+    const { user, rerender } = renderWorkspace({ ...props, addressStep: 'cs-prep-quote' }, csRole)
+    const steps = screen.getByRole('navigation', { name: 'Workflow steps' })
+    expect(steps.querySelector('[aria-current="step"]')).toHaveTextContent('Prepare Quotation')
+    expect(onStepChange.mock.calls).toEqual([['cs-prep-quote']])
+
+    await user.click(within(steps).getByRole('button', { name: /Send Quote/ }))
+    expect(steps.querySelector('[aria-current="step"]')).toHaveTextContent('Send Quote')
+    expect(onStepChange).toHaveBeenLastCalledWith('cs-send-quote')
+
+    rerender({ ...props, addressStep: 'cs-send-quote' }) // App puts the pick in the address
+    expect(steps.querySelector('[aria-current="step"]')).toHaveTextContent('Send Quote')
+    rerender({ ...props, addressStep: undefined }) // Back to an address without a step
     expect(steps.querySelector('[aria-current="step"]')).toHaveTextContent('Rates')
   })
 

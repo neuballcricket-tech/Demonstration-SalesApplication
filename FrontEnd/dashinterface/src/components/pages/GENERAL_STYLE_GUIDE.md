@@ -114,7 +114,9 @@ const CARD = 'rounded-card border border-line-soft bg-surface'
 
 ## Pages
 
-`App.tsx` loads each page on first visit. Add a new page with `lazyPage(() => import('./components/pages/MyPage'))`, not with a plain import. A page unmounts when the user leaves it, so anything to keep belongs in `App.tsx`.
+Each page is a route at `/<page id>` (React Router, declarative mode: `BrowserRouter` in `main.tsx`, `<Routes>` in `App.tsx`), so Back, Forward, a reload and a deep link keep the page. `/` opens `/workspace`; any other address shows a not-found state. To add a page: add its id to `PageId` and `PAGE_LABELS` in `src/types/pages.ts` (that adds the route), a case in `renderPage` in `App.tsx`, and load the file with `lazyPage(() => import('./components/pages/MyPage'))`, not with a plain import, so it loads on first visit. A page unmounts when the user leaves it, so anything to keep belongs in `App.tsx`; what must survive a reload goes in the address (Workspace's step is `?step=`, Rate Check's inquiry is `?inq=&variant=`).
+
+Go to another page with a link: `ButtonLink` (looks like a `Button`) or `Link` from `react-router`, with `pagePath(id)` as `to`. A page that navigates after an action calls `navigate` (or App's `navigateTo`, which also checks the role). Tests render a component that uses either inside a router with `renderWithRouter` from `src/test/router.tsx`.
 
 A large page keeps its effects and handlers in the page file and puts its panels in a folder next to it: `workspace/` for `Workspace.tsx`, `rateCheck/` for `RateCheck.tsx`, `workspaceSteps/` for the step forms. Rate Check's state is in `rateCheck/useRateCheckState.ts`; the other pages keep their state in the page file. A panel is a `renderX(ctx)` function called as a plain function, with no hooks inside; the page builds one `ctx` object before its `return` (the type is in the folder's `context.ts`). Small components shared by the panels sit next to them in the same folder.
 

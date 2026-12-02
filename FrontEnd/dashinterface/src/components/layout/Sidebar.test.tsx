@@ -1,36 +1,42 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
+import { useLocation } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
-import { ROLE_ACTIONS, ROLE_PAGE_ACCESS, ROLE_QUICK_COMMANDS, type PageId, type UserRole } from '../../types'
+import { renderWithRouter } from '../../test/router'
+import { PAGE_IDS, ROLE_ACTIONS, ROLE_PAGE_ACCESS, ROLE_QUICK_COMMANDS, pagePath, type UserRole } from '../../types'
 import Sidebar from './Sidebar'
 
-/** Keeps the page and the collapsed flag like App does. */
-function Shell({ role, startCollapsed, onNav, onSignOut }: { role: UserRole; startCollapsed: boolean; onNav: (page: PageId) => void; onSignOut: () => void }) {
-  const [page, setPage] = useState<PageId>('workspace')
+/** Takes the page from the route and keeps the collapsed flag, like App does. */
+function Shell({ role, startCollapsed, onSignOut }: { role: UserRole; startCollapsed: boolean; onSignOut: () => void }) {
+  const { pathname } = useLocation()
   const [collapsed, setCollapsed] = useState(startCollapsed)
   return (
-    <Sidebar
-      current={page}
-      onNav={p => { onNav(p); setPage(p) }}
-      activeRole={role}
-      collapsed={collapsed}
-      onToggleCollapse={() => setCollapsed(c => !c)}
-      onSignOut={onSignOut}
-    />
+    <>
+      <Sidebar
+        current={PAGE_IDS.find(page => pagePath(page) === pathname) ?? null}
+        activeRole={role}
+        collapsed={collapsed}
+        onToggleCollapse={() => setCollapsed(c => !c)}
+        onSignOut={onSignOut}
+      />
+      <output aria-label="Address">{pathname}</output>
+    </>
   )
 }
 
 function renderSidebar(role: UserRole = 'Admin', startCollapsed = false) {
-  const onNav = vi.fn()
   const onSignOut = vi.fn()
-  render(<Shell role={role} startCollapsed={startCollapsed} onNav={onNav} onSignOut={onSignOut} />)
-  return { user: userEvent.setup(), onNav, onSignOut }
+  renderWithRouter(<Shell role={role} startCollapsed={startCollapsed} onSignOut={onSignOut} />, { route: '/workspace' })
+  return { user: userEvent.setup(), onSignOut }
 }
 
 const nav = () => screen.getByRole('navigation', { name: 'Main menu' })
-const item = (name: string) => within(nav()).getByRole('button', { name })
-const itemNames = () => within(nav()).getAllByRole('button').map(b => b.getAttribute('aria-label') ?? b.textContent)
+/** A page is a link; a locked page, Help & Guide, Sign Out and the collapse toggle are buttons. */
+const item = (name: string) => within(nav()).queryByRole('link', { name }) ?? within(nav()).getByRole('button', { name })
+const items = () => [...nav().querySelectorAll('a, button')]
+const itemNames = () => items().map(b => b.getAttribute('aria-label') ?? b.textContent)
+const address = () => screen.getByRole('status', { name: 'Address' })
 
 const RESTRICTED = 'Restricted - requires different role'
 
@@ -47,30 +53,36 @@ describe('Sidebar navigation', () => {
   })
 
   it('marks only the current page, and moves the mark when another page is opened', async () => {
-    const { user, onNav } = renderSidebar()
-    const current = () => within(nav()).getAllByRole('button').filter(b => b.hasAttribute('aria-current')).map(b => b.textContent)
+    const { user } = renderSidebar()
+    const current = () => items().filter(b => b.hasAttribute('aria-current')).map(b => b.textContent)
     expect(current()).toEqual(['Workspace'])
     expect(item('Workspace')).toHaveAttribute('aria-current', 'page')
 
     await user.click(item('Customers'))
-    expect(onNav.mock.calls).toEqual([['customers']])
+    expect(address()).toHaveTextContent('/customers')
     expect(current()).toEqual(['Customers'])
   })
 
-  it('is reachable with Tab in order, and Enter and Space open a page', async () => {
-    const { user, onNav } = renderSidebar('Finance')
+  it('each page is a link to its address', () => {
+    renderSidebar('Finance')
+    expect(within(nav()).getAllByRole('link').map(a => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Workspace', '/workspace'], ['Schedules', '/schedules'], ['Track & Trace', '/tracking'],
+    ])
+  })
+
+  it('is reachable with Tab in order, and Enter opens a page', async () => {
+    const { user } = renderSidebar('Finance')
     for (const name of ['Collapse sidebar', 'Workspace', 'Schedules']) {
       await user.tab()
       expect(item(name)).toHaveFocus()
     }
     await user.keyboard('{Enter}')
-    expect(onNav).toHaveBeenLastCalledWith('schedules')
+    expect(address()).toHaveTextContent('/schedules')
     expect(item('Schedules')).toHaveAttribute('aria-current', 'page')
 
     await user.tab()
-    await user.keyboard(' ')
-    expect(onNav).toHaveBeenLastCalledWith('tracking')
-    expect(onNav).toHaveBeenCalledTimes(2)
+    await user.keyboard('{Enter}')
+    expect(address()).toHaveTextContent('/tracking')
     await user.tab()
     expect(item('Help & Guide')).toHaveFocus()
     await user.tab()
@@ -78,10 +90,11 @@ describe('Sidebar navigation', () => {
   })
 
   it('a locked page is focusable and explains itself, but never navigates', async () => {
-    const { user, onNav } = renderSidebar()
+    const { user } = renderSidebar()
     const locked = item('Quotations')
     expect(locked).toHaveAttribute('aria-disabled', 'true')
-    expect(within(nav()).getAllByRole('button').filter(b => b.getAttribute('aria-disabled') === 'true').map(b => b.textContent)).toEqual(['Quotations'])
+    expect(locked).not.toHaveAttribute('href')
+    expect(items().filter(b => b.getAttribute('aria-disabled') === 'true').map(b => b.textContent)).toEqual(['Quotations'])
 
     item('Booking List').focus()
     await user.tab()
@@ -92,23 +105,23 @@ describe('Sidebar navigation', () => {
     await user.keyboard('{Enter}')
     await user.keyboard(' ')
     await user.click(locked)
-    expect(onNav).not.toHaveBeenCalled()
+    expect(address()).toHaveTextContent('/workspace')
     expect(item('Workspace')).toHaveAttribute('aria-current', 'page')
   })
 
   it('Sign Out does nothing', async () => {
-    const { user, onNav } = renderSidebar()
+    const { user } = renderSidebar()
     const before = document.body.innerHTML
     await user.click(item('Sign Out'))
     item('Sign Out').blur()
-    expect(onNav).not.toHaveBeenCalled()
+    expect(address()).toHaveTextContent('/workspace')
     expect(document.body.innerHTML).toBe(before)
   })
 })
 
 describe('Sidebar collapse', () => {
   it('collapses to named icon buttons, keeps focus on the toggle, and expands again', async () => {
-    const { user, onNav } = renderSidebar('Finance')
+    const { user } = renderSidebar('Finance')
     await user.click(item('Collapse sidebar'))
     expect(itemNames()).toEqual(['Expand sidebar', 'Workspace', 'Schedules', 'Track & Trace', 'Sign Out'])
     expect(within(nav()).queryByText('Schedules')).not.toBeInTheDocument()
@@ -116,7 +129,7 @@ describe('Sidebar collapse', () => {
     expect(item('Workspace')).toHaveAttribute('aria-current', 'page')
 
     await user.click(item('Schedules'))
-    expect(onNav.mock.calls).toEqual([['schedules']])
+    expect(address()).toHaveTextContent('/schedules')
 
     item('Expand sidebar').focus()
     await user.keyboard('{Enter}')

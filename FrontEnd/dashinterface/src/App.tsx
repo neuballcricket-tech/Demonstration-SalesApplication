@@ -1,10 +1,12 @@
 import { lazy, Suspense, useState, useEffect, useRef, type ComponentType } from 'react'
+import { Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router'
+import { SearchX } from 'lucide-react'
 import TopBar from './components/layout/TopBar'
 import Sidebar from './components/layout/Sidebar'
-import { Button, ErrorState, LoadingState, Toast, type ToastMessage } from './components/ui'
+import { Button, ButtonLink, EmptyState, ErrorState, LoadingState, Toast, type ToastMessage } from './components/ui'
 import Login from './components/pages/Login'
 import {
-  PAGE_LABELS, nowStamp,
+  PAGE_IDS, PAGE_LABELS, pagePath, nowStamp,
   EMPLOYEES, EMPLOYEE_ROLE_MAP, ROLE_ACTIONS, ROLE_LABELS,
   WORKFLOW_STAGES, COMMODITY_TYPES,
   BE_TO_FE_BOOKING_STATUS,
@@ -68,6 +70,32 @@ const RateCheck = lazyPage(() => import('./components/pages/RateCheck'))
 const Schedules = lazyPage(() => import('./components/pages/Schedules'))
 const TrackAndTrace = lazyPage(() => import('./components/pages/TrackAndTrace'))
 const Profile = lazyPage(() => import('./components/pages/Profile'))
+
+type RateCheckContext = { inquiry: Inquiry; container?: ContainerLine; variant: 'procurement' | 'cs-sales' }
+
+// The stage an inquiry is in while each kind of rate check is open on it
+const RATE_CHECK_STAGE: Record<RateCheckContext['variant'], WorkflowStage> = { 'cs-sales': 'rate-check', procurement: 'procurement-request' }
+
+function PageNotFound() {
+  return (
+    <EmptyState
+      icon={<SearchX size={24} />}
+      title="Page not found"
+      description="There is no page at this address."
+      action={<ButtonLink to={pagePath('workspace')} variant="primary">Go to Workspace</ButtonLink>}
+    />
+  )
+}
+
+function NoRateCheck() {
+  return (
+    <EmptyState
+      title="No rate check is open"
+      description="A rate check opens from a work item in the Workspace. This one is closed, or its inquiry has moved on."
+      action={<ButtonLink to={pagePath('workspace')} variant="primary">Go to Workspace</ButtonLink>}
+    />
+  )
+}
 
 // crypto.randomUUID() requires HTTPS (secure context). Fall back for plain HTTP deployments.
 const uuid = (): string =>
@@ -425,11 +453,12 @@ export default function App() {
     setAcceptedQuotations([])
   }
 
-  const [currentPage, setCurrentPage] = useState<PageId>('workspace')
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  // The page of the current route: null on '/' (about to redirect) and on an address that is no page
+  const currentPage = PAGE_IDS.find(page => pagePath(page) === location.pathname.replace(/(.)\/+$/, '$1')) ?? null
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
-  // When navigating to workspace from rate-check, this tells Workspace which step to open on mount.
-  // Cleared by a useEffect once workspace has mounted and captured the value.
-  const [workspaceInitialStep, setWorkspaceInitialStep] = useState<string | null>(null)
 
   // ---- Role-based access control ----
   const [activeEmployeeId, setActiveEmployeeId] = useState<number>(() => {
@@ -445,32 +474,32 @@ export default function App() {
 
   const navigateTo = (page: PageId) => {
     if (canAccessPage(page)) {
-      setCurrentPage(page)
+      navigate(pagePath(page))
     } else {
-      setCurrentPage('dashboard')
+      navigate(pagePath('dashboard'))
       flash(`Access denied: ${PAGE_LABELS[page]} requires ${ROLE_LABELS[activeRole]} does not have access`)
     }
   }
 
+  // The address names the inquiry, so a reload or Back can open the same rate check again (see below)
   const startRateCheck = (inquiry: Inquiry, container?: ContainerLine, variant: 'procurement' | 'cs-sales' = 'procurement') => {
     setRateCheckContext({ inquiry, container, variant })
-    setCurrentPage('rate-check')
+    navigate(`${pagePath('rate-check')}?${new URLSearchParams({ inq: inquiry.id, variant })}`)
   }
 
-  // Redirect if current page becomes inaccessible after role switch
-  useEffect(() => {
-    if (!canAccessPage(currentPage)) {
-      setCurrentPage('dashboard')
-    }
-  }, [activeEmployeeId]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Leaving Rate Check replaces its history entry, so Back does not return to a rate check that has ended
+  const leaveRateCheck = (step?: string) => {
+    setRateCheckContext(null)
+    // Workspace was unmounted during the rate check, so it missed the stage change: reload its lists
+    loadWorkspaceLists('rate-check')
+    navigate(step ? `${pagePath('workspace')}?${new URLSearchParams({ step })}` : pagePath('workspace'), { replace: true })
+  }
 
-  // Once workspace mounts and captures initialStep, clear the hint so the next
-  // manual navigation to workspace doesn't jump to the same step again.
-  useEffect(() => {
-    if (currentPage === 'workspace' && workspaceInitialStep) {
-      setWorkspaceInitialStep(null)
-    }
-  }, [currentPage]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Workspace's step is kept in the address (?step=), so a reload opens the same step
+  const keepWorkspaceStep = (step: string | null) => {
+    if (step === searchParams.get('step')) return
+    setSearchParams(step ? { step } : {}, { replace: true })
+  }
 
   // skipApi: set to true when the backend already auto-advanced the workflow
   // as a side effect of another API call (e.g. POST /rate-requests, POST .../options,
@@ -528,7 +557,7 @@ export default function App() {
   const [acceptedQuotations, setAcceptedQuotations] = useState<AcceptedQuotationRow[]>([])
   // Lets the chat tell the Quotations page to open its builder pre-filled with a customer.
   const [quotePrefillCustomer, setQuotePrefillCustomer] = useState<string | null>(null)
-  const [rateCheckContext, setRateCheckContext] = useState<{ inquiry: Inquiry; container?: ContainerLine; variant: 'procurement' | 'cs-sales' } | null>(null)
+  const [rateCheckContext, setRateCheckContext] = useState<RateCheckContext | null>(null)
   const [toast, setToast] = useState<ToastMessage | null>(null)
   const toastIdRef = useRef(0)
 
@@ -1201,8 +1230,19 @@ export default function App() {
     }))
   }
 
-  const renderPage = () => {
-    switch (currentPage) {
+  // Rate Check keeps its inquiry in memory, which a reload loses. The address names the inquiry, so it opens again while
+  // the inquiry still waits for that rate check; otherwise /rate-check shows that none is open.
+  if (currentPage === 'rate-check' && rateCheckContext?.inquiry.id !== searchParams.get('inq')) {
+    const inquiry = inquiries.find(i => i.id === searchParams.get('inq'))
+    const variant: RateCheckContext['variant'] = searchParams.get('variant') === 'procurement' ? 'procurement' : 'cs-sales'
+    const reopened = inquiry && inquiry.workflow_stage === RATE_CHECK_STAGE[variant]
+      ? { inquiry, container: inquiry.containers?.[0], variant }
+      : null
+    if (reopened || rateCheckContext) setRateCheckContext(reopened)
+  }
+
+  const renderPage = (page: PageId) => {
+    switch (page) {
       case 'dashboard':
         return (
           <Dashboard
@@ -1211,7 +1251,7 @@ export default function App() {
             followups={followups}
             missingItems={missingItems}
             quotes={quotes}
-            onGoTo={setCurrentPage}
+            onGoTo={navigateTo}
           />
         )
       case 'chat':
@@ -1340,7 +1380,8 @@ export default function App() {
             sentQuotations={sentQuotations}
             acceptedQuotations={acceptedQuotations}
             onRefreshWorkspaceData={() => loadWorkspaceLists('workspace')}
-            initialStep={workspaceInitialStep ?? undefined}
+            addressStep={searchParams.get('step') ?? undefined}
+            onStepChange={keepWorkspaceStep}
           />
         )
       case 'new-inquiry':
@@ -1382,23 +1423,12 @@ export default function App() {
             onAdvanceWorkflow={advanceWorkflow}
             onLogActivity={logActivity}
             onFlash={flash}
-            // Workspace was unmounted during the rate check, so it missed the stage change: reload its lists
-            onGoBack={() => { setRateCheckContext(null); loadWorkspaceLists('rate-check'); navigateTo('workspace') }}
-            onGoToQuotations={() => {
-              const variant = rateCheckContext?.variant
-              setRateCheckContext(null)
-              loadWorkspaceLists('rate-check')
-              // After rate-check, always go to Workspace.
-              // For Sales/CS doing their own check, jump straight to the Prepare Quotation step.
-              if (variant !== 'procurement') {
-                // Needs the Workspace file to be loaded already: the hint is cleared right after this switch. It always
-                // is, because Rate Check can only be opened from Workspace.
-                setWorkspaceInitialStep('sales-prep-quote')
-              }
-              navigateTo('workspace')
-            }}
+            onGoBack={() => leaveRateCheck()}
+            // After rate-check, always go to Workspace.
+            // For Sales/CS doing their own check, jump straight to the Prepare Quotation step.
+            onGoToQuotations={() => leaveRateCheck(rateCheckContext.variant !== 'procurement' ? 'sales-prep-quote' : undefined)}
           />
-        ) : null
+        ) : <NoRateCheck />
       case 'profile':
         return <Profile onLogout={handleLogout} />
     }
@@ -1439,17 +1469,30 @@ export default function App() {
     <RoleContext.Provider value={roleCtx}>
       <div className="flex h-screen flex-col overflow-hidden print:h-auto print:overflow-visible">
         <TopBar
-          currentPageLabel={PAGE_LABELS[currentPage]}
+          currentPageLabel={currentPage ? PAGE_LABELS[currentPage] : ''}
           activeEmployee={activeEmployee}
           activeRole={activeRole}
-          onNavigateProfile={() => setCurrentPage('profile')}
         />
 
         <div className="flex flex-1 overflow-hidden print:block">
-          <Sidebar current={currentPage} onNav={navigateTo} activeRole={activeRole} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(c => !c)} onSignOut={handleLogout} />
+          <Sidebar current={currentPage} activeRole={activeRole} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(c => !c)} onSignOut={handleLogout} />
           <main className={`min-w-0 flex-1 bg-canvas print:overflow-visible print:p-0 ${currentPage === 'workspace' ? 'overflow-hidden' : 'overflow-y-auto px-8.5 py-7'}`}>
             {/* Keyed so that leaving a page unmounts it at once, also while the next one is loading */}
-            <Suspense key={currentPage} fallback={<LoadingState />}>{renderPage()}</Suspense>
+            <Suspense key={currentPage} fallback={<LoadingState />}>
+              {/* One route per page at /<page id>; a page the role cannot open goes to the Dashboard */}
+              <Routes>
+                <Route path="/" element={<Navigate to={pagePath('workspace')} replace />} />
+                {PAGE_IDS.map(page => (
+                  <Route
+                    key={page}
+                    path={pagePath(page)}
+                    caseSensitive
+                    element={canAccessPage(page) ? renderPage(page) : <Navigate to={pagePath('dashboard')} replace />}
+                  />
+                ))}
+                <Route path="*" element={<PageNotFound />} />
+              </Routes>
+            </Suspense>
           </main>
         </div>
 

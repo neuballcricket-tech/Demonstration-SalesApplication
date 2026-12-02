@@ -1,5 +1,6 @@
 import { Bell, Settings } from 'lucide-react'
-import { ROLE_LABELS, type UserRole, type Employee } from '../../types'
+import { Link } from 'react-router'
+import { ROLE_LABELS, pagePath, type UserRole, type Employee } from '../../types'
 import { cn } from '../../lib/cn'
 import { Button, Tooltip } from '../ui'
 
@@ -7,7 +8,6 @@ interface TopBarProps {
   currentPageLabel: string
   activeEmployee: Employee
   activeRole: UserRole
-  onNavigateProfile: () => void
 }
 
 // The default navy focus ring is invisible on the navy bar
@@ -19,7 +19,7 @@ function getInitials(name: string): string {
   return name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2)
 }
 
-export default function TopBar({ currentPageLabel, activeEmployee, activeRole, onNavigateProfile }: TopBarProps) {
+export default function TopBar({ currentPageLabel, activeEmployee, activeRole }: TopBarProps) {
   const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
 
   return (
@@ -50,10 +50,9 @@ export default function TopBar({ currentPageLabel, activeEmployee, activeRole, o
         </Tooltip>
 
         <Tooltip content="View profile" placement="bottom">
-          <button
-            type="button"
+          <Link
+            to={pagePath('profile')}
             className={cn('flex items-center gap-2 rounded-control border-none bg-transparent py-1 pr-2.5 pl-1 text-left font-sans text-control leading-normal transition-colors hover:bg-white/10', FOCUS_ON_DARK)}
-            onClick={onNavigateProfile}
           >
             <span
               aria-hidden="true"
@@ -65,7 +64,7 @@ export default function TopBar({ currentPageLabel, activeEmployee, activeRole, o
               <span className="font-semibold text-white">{activeEmployee.name}</span>
               <span className="text-label text-white/60">{activeEmployee.role}</span>
             </span>
-          </button>
+          </Link>
         </Tooltip>
       </div>
     </header>

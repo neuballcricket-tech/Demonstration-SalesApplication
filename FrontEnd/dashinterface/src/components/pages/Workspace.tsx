@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react'
+import React, { useState, useMemo, useEffect, useEffectEvent, useRef } from 'react'
 import {
   EMPLOYEES, ROLE_COLORS,
   type Inquiry, type Booking, type Quote, type Customer,
@@ -86,7 +86,8 @@ interface WorkspaceProps {
   acceptedQuotations: AcceptedQuotationRow[]
   linerList: LinerRecord[]
   onRefreshWorkspaceData: () => void
-  initialStep?: string   // When set, Workspace opens directly on this step key (used after rate-check → Prepare Quotation)
+  addressStep?: string   // The step key in the address (?step=, e.g. after rate-check → Prepare Quotation): Workspace opens on it and follows it when it changes (Back, a menu link)
+  onStepChange?: (step: string | null) => void   // Told the step the user is on, so the address keeps it across a reload
 }
 
 
@@ -108,7 +109,7 @@ export default function Workspace({
   completedRateRequests, unsentQuotations, sentQuotations, acceptedQuotations,
   linerList,
   onRefreshWorkspaceData,
-  initialStep,
+  addressStep, onStepChange,
 }: WorkspaceProps) {
   const { activeRole, activeEmployee } = useRole()
 
@@ -318,9 +319,21 @@ export default function Workspace({
   const paField = (key: string) => paForm[key] ?? ''
   const setPaField = (key: string, value: string) => setPaForm(prev => ({ ...prev, [key]: value }))
 
-  // Step navigation state - initialStep lets the parent jump directly to a specific step on mount
-  const [activeStep, setActiveStep] = useState<string | null>(initialStep ?? null)
-  useEffect(() => { setActiveStep(null) }, [activeRole])
+  // Step navigation state - follows the step in the address; the user's picks go back to it through onStepChange
+  const [activeStep, setActiveStep] = useState<string | null>(addressStep ?? null)
+  const [shownAddressStep, setShownAddressStep] = useState(addressStep)
+  if (shownAddressStep !== addressStep) {
+    setShownAddressStep(addressStep)
+    setActiveStep(addressStep ?? null)
+  }
+  // A role switch starts again from the role's first step. Compared with the last role, not run on mount, so the address's step is kept.
+  const [stepRole, setStepRole] = useState(activeRole)
+  if (stepRole !== activeRole) {
+    setStepRole(activeRole)
+    setActiveStep(null)
+  }
+  const reportStep = useEffectEvent((step: string | null) => onStepChange?.(step))
+  useEffect(() => { reportStep(activeStep) }, [activeStep])
 
   const empName = (id: number) => EMPLOYEES.find(e => e.id === id)?.name ?? `EMP-${id}`
 

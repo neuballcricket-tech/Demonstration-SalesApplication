@@ -1,5 +1,6 @@
 export { Badge, type BadgeProps } from './Badge'
 export { Button, type ButtonProps } from './Button'
+export { ButtonLink, type ButtonLinkProps } from './ButtonLink'
 export { Checkbox, type CheckboxProps } from './Checkbox'
 export { ComboBox, type ComboBoxItem, type ComboBoxProps } from './ComboBox'
 export { DatePicker, type DatePickerProps } from './DatePicker'

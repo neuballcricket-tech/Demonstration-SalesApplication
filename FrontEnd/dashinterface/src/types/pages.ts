@@ -39,3 +39,8 @@ export const PAGE_LABELS: Record<PageId, string> = {
   tracking: 'Track & Trace',
   profile: 'Profile',
 }
+
+/** Every page. Each one is a route at `/<page id>`. */
+export const PAGE_IDS = Object.keys(PAGE_LABELS) as PageId[]
+
+export const pagePath = (page: PageId) => `/${page}`
