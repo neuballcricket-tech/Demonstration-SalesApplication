@@ -890,3 +890,59 @@ describe('App load failures', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load accepted quotations from the server')
   })
 })
+
+describe('App new client inquiries', () => {
+  let calls: Array<{ method: string; path: string; body: unknown }>
+  beforeEach(() => {
+    calls = []
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const replies: Record<string, unknown> = {
+      'POST /inquiries/inquiries-new-new': { inq_id: 50, logged_inq_id: 50, cli_id: 60, cpid: 70, com_ids: [500], cont_ids: [5000] },
+      'POST /inquiries/inquiries-old-new': { inq_id: 51, cli_id: 60, cpid: 71, com_ids: [501], cont_ids: [5001] },
+    }
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET'
+      const parsed = new URL(url, 'http://localhost')
+      const path = parsed.pathname.replace(/^\/api/, '')
+      calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined })
+      const q = parsed.searchParams.get('q') ?? ''
+      const body = path === '/liners/ports/validate'
+        ? { status: 'valid', port: { port_code: q.toUpperCase(), port_name: q.toUpperCase(), country: '', country_code: '' } }
+        : replies[`${method} ${path}`] ?? []
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    sessionStorage.setItem('loggedInEmployeeId', '9')
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    sessionStorage.clear()
+  })
+
+  it('files the next inquiry for a client created a moment ago under that client, not as a new one', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderApp('/new-inquiry')
+    const fill = async () => {
+      // The page file loads lazily, which can take over a second on a busy machine
+      await user.type(await screen.findByRole('combobox', { name: 'Customer' }, { timeout: 10_000 }), 'Gamma Exports')
+      await user.keyboard('{Escape}')
+      for (const [name, code] of [['Origin', 'LKCMB'], ['Destination', 'DEHAM']]) {
+        const input = screen.getByRole('combobox', { name })
+        await user.type(input, `${code}{Enter}`)
+        await waitFor(() => expect(input).toHaveValue(code))
+        await user.keyboard('{Escape}')
+      }
+      await user.click(screen.getByRole('button', { name: 'Save Inquiry' }))
+    }
+    const creates = () => calls.filter(c => c.method === 'POST' && c.path.startsWith('/inquiries/inquiries-'))
+
+    await fill()
+    await waitFor(() => expect(creates()).toHaveLength(1))
+    expect(creates()[0].path).toBe('/inquiries/inquiries-new-new')
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Customer' })).toHaveValue(''))
+
+    await fill()
+    await waitFor(() => expect(creates()).toHaveLength(2))
+    expect(creates()[1]).toMatchObject({ path: '/inquiries/inquiries-old-new', body: expect.objectContaining({ cli_id: 60 }) })
+  })
+})

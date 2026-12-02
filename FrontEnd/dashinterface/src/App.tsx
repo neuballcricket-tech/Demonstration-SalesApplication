@@ -1167,8 +1167,13 @@ export default function App() {
       ))
       // Workflow is auto-created at rate_check_in_progress by the backend inquiry endpoint.
       // No manual apiCreateWorkflowEntry call needed.
-      // If this was a new client (Case 1), add them to the customers list and KYC pending queue immediately
+      // If this was a new client (Case 1), add them to the client and customer lists and the KYC pending
+      // queue immediately. In the client list, the next inquiry for this name goes to the existing client
+      // instead of creating a duplicate one.
       if (!data.cli_id && created.cli_id) {
+        setClientList(prev => prev.some(c => c.cli_id === created.cli_id) ? prev : [...prev, {
+          cli_id: created.cli_id, name: data.customer_name, vat_no: null, credit_limit: null, kyc_completed: false, city: null,
+        }])
         setCustomers(prev => {
           if (prev.some(c => c.name.toLowerCase() === data.customer_name.toLowerCase())) return prev
           return [...prev, {
