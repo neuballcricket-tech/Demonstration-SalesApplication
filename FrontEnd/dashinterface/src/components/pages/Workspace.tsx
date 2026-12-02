@@ -10,7 +10,7 @@ import {
   type ReleaseOrderFields,
 } from '../../types'
 import { useRole } from '../../RoleContext'
-import { apiValidateInttraBooking, type KycPendingClient, type KycRequestRecord, type QuotationOptionRow, type UnsentQuotation, type SentQuotationRow, type AcceptedQuotationRow } from '../../api'
+import { apiValidateInttraBooking, type KycPendingClient, type KycRequestRecord, type QuotationOptionRow, type UnsentQuotation, type SentQuotationRow, type AcceptedQuotationRow, type PendingConfirmationBooking } from '../../api'
 import type { CompletedRateRequest } from '../../types'
 import InlineStepForms from './workspaceSteps/InlineStepForms'
 import ModalStepForms from './workspaceSteps/ModalStepForms'
@@ -26,6 +26,10 @@ import type { BackendValidationResult } from './workspaceSteps/inttraValidation'
 interface WorkspaceProps {
   inquiries: Inquiry[]
   bookings: Booking[]
+  pendingConfirmationBookings: PendingConfirmationBooking[]
+  pendingConfirmationLoading: boolean
+  pendingConfirmationError: string | null
+  onRefreshPendingConfirmation: () => Promise<void>
   quotes: Quote[]
   customers: Customer[]
   clientList: ClientRecord[]
@@ -35,7 +39,7 @@ interface WorkspaceProps {
   onConfirmBooking: (bookingId: string, vesselName: string, voyageNumber: string, skipApi?: boolean) => Promise<void>
   onMarkRaAssigned: (bookingId: string, raNumber: string, vessel: string, carrier: string) => Promise<void>
   onRevertBookingRequest: (bookingId: string) => void
-  onAttachReleaseOrder: (bookingId: string, fields: ReleaseOrderFields) => Promise<void>
+  onAttachReleaseOrder: (booking: Booking, fields: ReleaseOrderFields) => Promise<void>
   onReleaseBooking: (bookingId: string, note: string) => Promise<void>
   onAcknowledgeProcurement: (bookingId: string) => void
   onCreateBooking: (payload: {
@@ -141,11 +145,10 @@ const CS_STEPS: StepDef[] = [
   { key: 'cs-response',   label: 'Response',    actionKinds: ['customer-response'],  stepNumber: 6 },
   { key: 'cs-booking',    label: 'Booking Request', actionKinds: ['booking-request'],    stepNumber: 7 },
   { key: 'cs-release',    label: 'Release Order', actionKinds: ['release-booking'],  stepNumber: 8 },
-  { key: 'cs-cutoff',     label: 'Cut Offs',          actionKinds: ['record-cutoff'],   stepNumber: 9 },
-  { key: 'cs-si',          label: 'Cut Off Reminders', actionKinds: ['request-si'],       stepNumber: 10, group: 'post-cutoff' },
-  { key: 'cs-record-si',   label: 'Record SI',         actionKinds: ['submit-si'],        stepNumber: 10, group: 'post-cutoff' },
-
-  { key: 'cs-generate-si', label: 'Generate SI',       actionKinds: ['generate-si'],          stepNumber: 10, group: 'post-cutoff' },
+  // { key: 'cs-cutoff',     label: 'Cut Offs',          actionKinds: ['record-cutoff'],   stepNumber: 9 },
+  // { key: 'cs-si',          label: 'Cut Off Reminders', actionKinds: ['request-si'],       stepNumber: 10, group: 'post-cutoff' },
+  // { key: 'cs-record-si',   label: 'Record SI',         actionKinds: ['submit-si'],        stepNumber: 10, group: 'post-cutoff' },
+  // { key: 'cs-generate-si', label: 'Generate SI',       actionKinds: ['generate-si'],       stepNumber: 10, group: 'post-cutoff' },
 
   // --- Steps 11–17: BL processing pipeline — reserved for future release ---
   // These steps cover the full BL lifecycle (vessel schedule → vessel booking →
@@ -222,6 +225,7 @@ const ROLE_STEP_MAP: Record<string, StepDef[]> = {
 
 export default function Workspace({
   inquiries, bookings, quotes, customers, clientList, activityLog,
+  pendingConfirmationBookings, pendingConfirmationLoading, pendingConfirmationError, onRefreshPendingConfirmation,
   onGoTo, onAdvanceWorkflow, onConfirmBooking, onMarkRaAssigned, onRevertBookingRequest, onAttachReleaseOrder, onReleaseBooking,
   onAcknowledgeProcurement, onCreateBooking,
   onSetBookingSiCutoff, onSetBookingBlCutoff, onSetBookingVgmCutoff, onSetBookingFilingCutoff,
@@ -674,6 +678,62 @@ export default function Workspace({
       }
     }
 
+    // The pending-confirmation endpoint controls Procurement's release-order queue.
+    if (!role || role === 'Procurement') {
+      const existingBookings = new Map(bookings.map(booking => [booking.booking_id, booking]))
+      for (const row of pendingConfirmationBookings) {
+        if (row.status !== 'request_booking_success' || row.stage !== 'booking_request') continue
+        const existing = existingBookings.get(row.booking_id)
+        const liner = linerList.find(item => item.lin_id === row.lin_id)
+        const commodityNames = new Map(row.commodities.map(commodity => [commodity.com_id, commodity.name]))
+        const containerSummary = row.containers.map(container => {
+          const commodity = container.com_id == null ? undefined : commodityNames.get(container.com_id)
+          return [container.qty != null ? `${container.qty}x` : '', container.container_type, commodity ? `(${commodity})` : '']
+            .filter(Boolean).join(' ')
+        }).filter(Boolean).join(', ')
+        const bkg: Booking = {
+          quote_id: '', is_urgent: false, booked_by: 0, confirmed_by: null, released_by: null,
+          created_at: '', confirmed_at: null, released_at: null, procurement_notified: true, notes: '',
+          ...existing,
+          id: `BKG-${row.booking_id}`,
+          booking_id: row.booking_id,
+          inq_id: row.inq_id,
+          cli_id: row.cli_id,
+          lin_id: row.lin_id ?? undefined,
+          customer_name: row.client_name,
+          origin: row.origin,
+          destination: row.destination,
+          shipping_line: liner?.name ?? (row.lin_id == null ? '' : `Liner #${row.lin_id}`),
+          vessel_name: row.vessel ?? '',
+          voyage_number: row.voyage ?? '',
+          vessel_etd: row.vessel_etd ?? undefined,
+          container_type: row.containers[0]?.container_type ?? '',
+          quantity: row.containers.reduce((total, container) => total + (container.qty ?? 0), 0),
+          status: 'Booking Request Successful',
+          release_order_attached: false,
+        }
+        pending.push({
+          type: 'booking',
+          refId: bkg.id,
+          customerName: bkg.customer_name,
+          title: `Attach release order — ${bkg.customer_name}`,
+          subtitle: [
+            `${row.origin} → ${row.destination}`,
+            containerSummary,
+            bkg.shipping_line,
+            [row.vessel, row.voyage].filter(Boolean).join(' / '),
+            row.inttra_reference_number ? `INTTRA ${row.inttra_reference_number}` : '',
+          ].filter(Boolean).join(' · '),
+          urgentFlag: false,
+          createdAt: '',
+          previousContext: findContext(bkg.id),
+          actionLabel: 'Attach Release Order',
+          actionKind: 'attach-release-order',
+          sourceData: { booking: bkg },
+        })
+      }
+    }
+
     // --- From Bookings (by status) ---
     for (const bkg of bookings) {
       if (bkg.status === 'Pending Liner' && (!role || role === 'Procurement')) {
@@ -704,22 +764,6 @@ export default function Workspace({
           previousContext: findContext(bkg.id),
           actionLabel: 'Confirm Booking',
           actionKind: 'confirm-liner-booking',
-          sourceData: { booking: bkg },
-        })
-      }
-
-      if (bkg.status === 'Booking Request Successful' && !bkg.release_order_attached && (!role || role === 'Procurement')) {
-        pending.push({
-          type: 'booking',
-          refId: bkg.id,
-          customerName: bkg.customer_name,
-          title: `Attach release order — ${bkg.customer_name}`,
-          subtitle: `${bkg.quantity}x ${bkg.container_type} · ${bkg.shipping_line} · ${bkg.vessel_name}${bkg.voyage_number ? ` / ${bkg.voyage_number}` : ''}`,
-          urgentFlag: bkg.is_urgent,
-          createdAt: bkg.created_at,
-          previousContext: findContext(bkg.id),
-          actionLabel: 'Attach Release Order',
-          actionKind: 'attach-release-order',
           sourceData: { booking: bkg },
         })
       }
@@ -1145,7 +1189,7 @@ export default function Workspace({
     })
 
     return { pendingItems: deduped }
-  }, [inquiries, bookings, quotes, customers, activityLog, activeRole, kycPendingClients, kycRequests, completedRateRequests, sentQuotations, acceptedQuotations]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [inquiries, bookings, pendingConfirmationBookings, linerList, quotes, customers, activityLog, activeRole, kycPendingClients, kycRequests, completedRateRequests, sentQuotations, acceptedQuotations]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------------------------------------------------------------------------
   // Step-based filtering (replaces filter chips)
@@ -1180,6 +1224,11 @@ export default function Workspace({
     )
     return firstWithItems?.key ?? roleSteps[0]?.key ?? null
   }, [activeStep, roleSteps, stepCounts])
+
+  const isReleaseQueueStep = effectiveStep === 'proc-release' || effectiveStep === 'adm-proc-release'
+  useEffect(() => {
+    if (activeRole === 'Procurement' || activeRole === 'Admin') void onRefreshPendingConfirmation()
+  }, [activeRole, onRefreshPendingConfirmation])
 
   const filteredItems = useMemo(() => {
     if (!effectiveStep) return pendingItems
@@ -1383,9 +1432,15 @@ export default function Workspace({
           </div>
         </div>
         <div className="ws-left-scroll">
+          {isReleaseQueueStep && pendingConfirmationError && (
+            <div role="alert" style={{ padding: 10, fontSize: 12 }}>
+              {pendingConfirmationError}{' '}
+              <button type="button" className="db-btn" onClick={() => void onRefreshPendingConfirmation()}>Retry</button>
+            </div>
+          )}
           {filteredItems.length === 0 ? (
             <div style={{ padding: '28px 10px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-              Nothing in this step right now.
+              {isReleaseQueueStep && pendingConfirmationLoading ? "Loading pending release orders…" : "Nothing in this step right now."}
             </div>
           ) : (
             itemGroups.map(group => (
@@ -1809,7 +1864,11 @@ export default function Workspace({
             return (
               <button
                 key={step.key}
-                onClick={() => { if (!isGreyedOut) setActiveStep(step.key) }}
+                onClick={() => {
+                  if (isGreyedOut) return
+                  setActiveStep(step.key)
+                  if (step.key === 'proc-release' || step.key === 'adm-proc-release') void onRefreshPendingConfirmation()
+                }}
                 style={{
                   display: 'flex',
                   flexDirection: compact ? 'row' : 'column',

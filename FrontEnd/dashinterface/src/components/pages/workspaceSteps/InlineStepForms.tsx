@@ -16,7 +16,7 @@ import type { CompletedRateRequest } from "../../../types"
 import { EXPECTED_HAULAGE, INCOTERM_TERMS, UNLOC_RE, expectedPaymentUnloc, incotermPaymentTerm, routeFromForm, computeAdvisories, parseBackendErrors, backendFieldToFormKey, mergeValidationIssues, type BackendValidationResult } from "./inttraValidation"
 import type { WorkspaceItem, BlContainerRow, MblContainerRow, QuotationOptionOverride } from "./types"
 import { empName, openMailto, buildRateSection, generateQuotationPdf, quotationContainerLabel } from "./utils"
-import { INTTRA_FORWARDER, lookupQuotationId } from "./useWorkspaceActions"
+import { INTTRA_CLS_COMPANY, lookupQuotationId } from "./useWorkspaceActions"
 import PortCombobox from "../../shared/PortCombobox"
 
 export interface InlineStepFormsProps {
@@ -2448,9 +2448,9 @@ export default function InlineStepForms({
                           <select className="lt-input" style={{ width: '100%', fontSize: 11 }} value={inttraField(`party_${i}_role`)} onChange={e => {
                             const role = e.target.value
                             setInttraField(`party_${i}_role`, role)
-                            if (role === 'Forwarder') {
-                              setInttraField(`party_${i}_name`, INTTRA_FORWARDER.name)
-                              setInttraField(`party_${i}_inttraId`, INTTRA_FORWARDER.companyId)
+                            if (role === 'Forwarder' || role === 'Booker') {
+                              setInttraField(`party_${i}_name`, INTTRA_CLS_COMPANY.name)
+                              setInttraField(`party_${i}_inttraId`, INTTRA_CLS_COMPANY.companyId)
                             }
                           }}>
                             <option value="">— Select —</option>

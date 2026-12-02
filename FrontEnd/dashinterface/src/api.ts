@@ -70,8 +70,8 @@ async function throwApiError(method: string, path: string, res: Response): Promi
   throw new Error(formatBackendError(res.status, body))
 }
 
-async function get<T>(path: string, timeoutMs = 15_000): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, { signal: AbortSignal.timeout(timeoutMs) })
+async function get<T>(path: string, timeoutMs = 15_000, headers?: HeadersInit): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, { headers, signal: AbortSignal.timeout(timeoutMs) })
   if (!res.ok) await throwApiError('GET', path, res)
   return res.json()
 }
@@ -1891,6 +1891,50 @@ export function apiGetReviewedBookingRequests(): Promise<BackendBookingRecord[]>
   return get<BackendBookingRecord[]>('/booking-requests/reviewed')
 }
 
+export interface PendingConfirmationBooking {
+  booking_id: number
+  inq_id: number
+  cli_id: number
+  client_name: string
+  lin_id: number | null
+  origin: string
+  destination: string
+  vessel: string | null
+  voyage: string | null
+  vessel_etd: string | null
+  status: 'request_booking_success'
+  stage: 'booking_request'
+  inttra_reference_number: string | null
+  containers: {
+    cont_id: number
+    inq_id: number | null
+    com_id: number | null
+    container_type: string | null
+    qty: number | null
+    destination: string
+    zip_code: string | null
+    is_fully_loaded: boolean | null
+    free_time: string | null
+    temperature: number | null
+    address: string | null
+  }[]
+  commodities: {
+    com_id: number
+    inq_id: number
+    name: string | null
+    com_type: string | null
+    description: string | null
+    weight: number | null
+    remark: string | null
+    hs_code: string | null
+  }[]
+}
+
+export function apiGetPendingConfirmationBookings(): Promise<PendingConfirmationBooking[]> {
+  const headers = sessionBearerToken ? { Authorization: `Bearer ${sessionBearerToken}` } : undefined
+  return get<PendingConfirmationBooking[]>('/booking-requests/pending-confirmation', undefined, headers)
+}
+
 /** Shape of a release order record returned by GET /booking-requests/release-orders */
 export interface BackendReleaseOrderRecord {
   ro_id: number
@@ -1922,7 +1966,8 @@ export interface BackendReleaseOrderRecord {
 export function apiCreateBookingRequest(
   data: BookingRequestPayload
 ): Promise<{ booking_id: number }> {
-  return post<{ booking_id: number }>('/booking-requests', data)
+  // TODO: Remove this temporary Procurement assignment when authentication is enabled.
+  return post<{ booking_id: number }>('/booking-requests', { ...data, emp_id_proc: 6 })
 }
 
 /** Partial update of booking request fields. */
