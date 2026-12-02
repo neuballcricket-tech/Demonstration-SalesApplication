@@ -1692,7 +1692,7 @@ CLSynergy (Pvt) Ltd`
 
   }
 
-  const submitAction = async () => {
+  const submitAction = async (actionModal: WorkspaceItem | null) => {
     // attach-release-order renders inline without requiring actionModal — allow it through
     const effectiveKind = actionModal?.actionKind ?? (selectedItem?.actionKind === 'attach-release-order' ? 'attach-release-order' : null)
     if (!effectiveKind) return
@@ -2566,15 +2566,15 @@ CLSynergy (Pvt) Ltd`
         break
       }
     }
-    setActionModal(null)
+    setActionModal(current => current === actionModal ? null : current)
 
   }
 
-  const handleModalSubmit = async () => {
+  const submitWorkspaceItem = async (item: WorkspaceItem | null) => {
     if (submitting.current) return
     submitting.current = true
     try {
-      await submitAction()
+      await submitAction(item)
     } catch (err) {
       onFlash(err instanceof Error ? err.message : 'Could not save workspace action')
     } finally {
@@ -2582,5 +2582,6 @@ CLSynergy (Pvt) Ltd`
     }
   }
 
-  return { handleAction, handleModalSubmit }
+  const handleModalSubmit = () => submitWorkspaceItem(actionModal)
+  return { handleAction, handleModalSubmit, submitWorkspaceItem }
 }
