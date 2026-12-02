@@ -1288,6 +1288,7 @@ export default function App() {
       case 'record-rate':
         return (
           <RecordRate
+            linerList={linerList}
             onFlash={flash}
             onGoBack={() => navigateTo('workspace')}
           />

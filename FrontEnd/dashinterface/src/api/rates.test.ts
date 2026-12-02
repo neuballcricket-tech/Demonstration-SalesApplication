@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { OceanSchedule } from '../types'
 import { apiSwitchUser } from './auth'
-import { apiCreateAdhocRate, apiCreatePort, apiGetTradeLanes, apiUploadBulkTariffRates, apiValidatePort } from './rates'
+import { apiCreateAdhocRate, apiCreatePort, apiGetTradeLanes, apiIngestTariffRates, apiUploadBulkTariffRates, apiValidatePort } from './rates'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -80,6 +80,19 @@ describe('apiUploadBulkTariffRates', () => {
     const { url, init } = call(fetchMock)
     expect(url).toMatch(/\/rates\/tariff-rates\/bulk-upload\?sheet_type=one_lanka$/)
     expect(init.body).toBeInstanceOf(FormData)
+  })
+})
+
+describe('apiIngestTariffRates', () => {
+  it('posts the reviewed rows with a longer timeout than the 15s default', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    const fetchMock = stubFetch(json({ inserted_count: 1, tar_ids: [9], failed_count: 0, failed_rows: [] }))
+    const row = { liner: 'ONE', trade_lane: 'Asia - Europe', origin: 'LKCMB', destination: 'DEHAM', container_type: '40HC', rate: 1200, currency: 'USD', valid_from: '2026-12-01', valid_to: '2026-12-31', max_weight: 28000 }
+    await apiIngestTariffRates([row])
+    const { url, init } = call(fetchMock)
+    expect(url).toMatch(/\/rates\/tariff-rates\/ingest$/)
+    expect(JSON.parse(init.body as string)).toEqual([row])
+    expect(timeout).toHaveBeenCalledWith(120_000)
   })
 })
 

@@ -1,21 +1,22 @@
-import { useState, useEffect, useMemo, type ReactNode } from 'react'
-import { ArrowLeft, Check, DollarSign, FileText, FileSpreadsheet, Plus, Upload, X } from 'lucide-react'
+import { useState, useEffect, type ReactNode } from 'react'
+import { ArrowLeft, Check, DollarSign, FileText, FileSpreadsheet, Plus } from 'lucide-react'
 import {
-  RATE_SOURCE_COLORS, portOptions, linerDisplay,
-  type PortRecord, type LinerRecord, type TradeLaneRecord, type EmployeeRecord, type ClientRecord,
+  RATE_SOURCE_COLORS, linerDisplay,
+  type LinerRecord, type TradeLaneRecord, type EmployeeRecord, type ClientRecord,
   type RateSourceType,
 } from '../../types'
-import { apiGetPorts, apiGetLiners, apiGetTradeLanes, apiGetEmployeesDb, apiGetClientsDb, apiCreateTariffRate, apiCreateContractedRate, apiCreateNacRate, apiPreviewBulkTariffRates, apiBulkCreateTariffRates, BACKEND_ACTOR_ID, type BulkTariffPreviewRow } from '../../api'
+import { apiGetTradeLanes, apiGetEmployeesDb, apiGetClientsDb, apiCreateTariffRate, apiCreateContractedRate, apiCreateNacRate, BACKEND_ACTOR_ID } from '../../api'
 import TagInput from '../shared/TagInput'
-import { Button, ComboBox, DatePicker, Field, FileButton, Input, NumberInput, Select, Tooltip, uniqueItems, type Option } from '../ui'
+import PortCombobox from '../shared/PortCombobox'
+import { BulkTariffUpload } from './recordRate/BulkTariffUpload'
+import { RemoveButton } from './recordRate/RemoveButton'
+import { Button, ComboBox, DatePicker, Field, Input, NumberInput, Select, Tooltip, uniqueItems, type Option } from '../ui'
 import { labelClass } from '../ui/controlStyles'
 import { cn } from '../../lib/cn'
 
 const TARIFF_CONTAINER_OPTIONS: Option[] = ['20GP', '40GP', '40HC', '20 Reefer', '40 Reefer', '20 Flat Rack', '40 Flat Rack', '20 Open Tops', '40 Open Tops'].map(v => ({ value: v, label: v }))
 const CONTRACTED_CONTAINER_OPTIONS: Option[] = ['20GP', '40GP', '40HC'].map(v => ({ value: v, label: v }))
 const CURRENCY_OPTIONS: Option[] = ['USD', 'EUR', 'LKR', 'GBP', 'SGD'].map(v => ({ value: v, label: v }))
-const MONTH_OPTIONS: Option[] = ['January','February','March','April','May','June','July','August','September','October','November','December'].map((m, i) => ({ value: String(i + 1), label: m }))
-
 /** Section heading with a dot in the rate type's colour. */
 function SectionHead({ color, className, action, children }: { color: string; className?: string; action?: ReactNode; children: ReactNode }) {
   return (
@@ -25,14 +26,6 @@ function SectionHead({ color, className, action, children }: { color: string; cl
       {action && <span className="ml-auto">{action}</span>}
     </div>
   )
-}
-
-/** Icon-only "Remove" button. The tooltip is left off while disabled: a disabled button cannot be focused or hovered. */
-function RemoveButton({ label, size = 'md', disabled, onClick }: { label: string; size?: 'sm' | 'md'; disabled?: boolean; onClick: () => void }) {
-  const button = (
-    <Button variant="ghost" size={size} className={size === 'sm' ? 'w-7 px-0' : 'w-8 px-0'} icon={<X size={14} aria-hidden="true" />} aria-label={label} disabled={disabled} onClick={onClick} />
-  )
-  return disabled ? button : <Tooltip content="Remove">{button}</Tooltip>
 }
 
 /** Column heading above the container-rate rows. */
@@ -65,9 +58,10 @@ const emptyContractedContainer = (): ContractedContainerRate => ({ containerType
 interface RecordRateProps {
   onFlash: (msg: string, action?: { label: string; onClick: () => void }) => void
   onGoBack: () => void
+  linerList: LinerRecord[]
 }
 
-export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
+export default function RecordRate({ onFlash, onGoBack, linerList }: RecordRateProps) {
   // Mode: edit form or review summary
   const [mode, setMode] = useState<'edit' | 'review'>('edit')
   // Rate type
@@ -106,27 +100,20 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
 
   // Bulk upload state
   const [entryMode, setEntryMode] = useState<'manual' | 'bulk'>('manual')
-  const [bulkRows, setBulkRows] = useState<BulkTariffPreviewRow[]>([])
-  const [bulkUploading, setBulkUploading] = useState(false)
-  const [bulkSaving, setBulkSaving] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [bulkNote, setBulkNote] = useState('')
-  const now = new Date()
-  const [bulkLinerId, setBulkLinerId] = useState<number | ''>('')
-  const [bulkMonth, setBulkMonth] = useState(now.getMonth() + 1) // 1-12
-  const [bulkYear, setBulkYear] = useState(now.getFullYear())
-
   // Reference data
-  const [portList, setPortList] = useState<PortRecord[]>([])
-  const [linerList, setLinerList] = useState<LinerRecord[]>([])
   const [tradeLaneList, setTradeLaneList] = useState<TradeLaneRecord[]>([])
+  const [tradeLaneStatus, setTradeLaneStatus] = useState<'loading' | 'loaded' | 'error'>('loading')
   const [dbEmployeeList, setDbEmployeeList] = useState<EmployeeRecord[]>([])
   const [dbClientList, setDbClientList] = useState<ClientRecord[]>([])
 
   useEffect(() => {
-    apiGetPorts().then(setPortList).catch(() => {})
-    apiGetLiners().then(setLinerList).catch(() => {})
-    apiGetTradeLanes().then(setTradeLaneList).catch(() => {})
+    apiGetTradeLanes()
+      .then(lanes => {
+        setTradeLaneList(lanes)
+        setTradeLaneStatus('loaded')
+      })
+      .catch(() => setTradeLaneStatus('error'))
     apiGetEmployeesDb().then(setDbEmployeeList).catch(() => {})
     apiGetClientsDb().then(setDbClientList).catch(() => {})
   }, [])
@@ -145,13 +132,13 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
     setRrTariffContainers([emptyTariffContainer()])
     setRrContractedContainers([emptyContractedContainer()])
     setRrNacContainers([emptyContractedContainer()])
-    setEntryMode('manual'); setBulkRows([]); setBulkNote('')
-    setBulkLinerId(''); setBulkMonth(now.getMonth() + 1); setBulkYear(now.getFullYear())
+    setEntryMode('manual')
   }
 
   // Name resolution helpers for review
   const linerName = linerList.find(l => l.lin_id === rrLinerId)?.name ?? '-'
-  const laneName = tradeLaneList.find(t => t.trln_id === rrTradeLaneId)?.trln_name ?? '-'
+  const selectedTradeLane = tradeLaneList.find(t => t.trln_id === rrTradeLaneId)
+  const laneName = selectedTradeLane?.trln_name ?? '-'
   const salesName = dbEmployeeList.find(e => e.emp_id === rrSalesPersonId)?.name ?? '-'
 
   // Tariff container helpers
@@ -172,60 +159,10 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
   const addNacContainer = () => setRrNacContainers(prev => [...prev, emptyContractedContainer()])
   const removeNacContainer = (idx: number) => setRrNacContainers(prev => prev.filter((_, i) => i !== idx))
 
-  // Bulk upload handlers
-  const handleBulkFile = async (file: File) => {
-    setBulkUploading(true)
-    setBulkNote('')
-    try {
-      const res = await apiPreviewBulkTariffRates(file)
-      if (res.rows.length === 0) {
-        onFlash('No tariff rates found in that file')
-        return
-      }
-      setBulkRows(res.rows)
-      const bits = [`${res.rows.length} rate(s) loaded`]
-      if (res.unknown_count) bits.push(`${res.unknown_count} unrecognised value(s)`)
-      if (res.skipped.length) bits.push(`${res.skipped.length} row(s) skipped`)
-      setBulkNote(bits.join(' · '))
-      onFlash(bits.join(' · '))
-    } catch (e) {
-      onFlash(`Could not read the file: ${(e as Error).message}`)
-    } finally {
-      setBulkUploading(false)
-    }
-  }
-
-  const handleBulkSave = async () => {
-    if (bulkRows.length === 0 || bulkLinerId === '') return
-    setBulkSaving(true)
-    try {
-      const res = await apiBulkCreateTariffRates({
-        lin_id: bulkLinerId,
-        month: bulkMonth,
-        year: bulkYear,
-        rows: bulkRows,
-      })
-      onFlash(`${res.created} tariff rate(s) saved successfully`)
-      resetForm()
-    } catch (e) {
-      onFlash(`Bulk save failed: ${(e as Error).message}`)
-    } finally {
-      setBulkSaving(false)
-    }
-  }
-
-  const removeBulkRow = (idx: number) => setBulkRows(prev => prev.filter((_, i) => i !== idx))
-
   const handleSave = async () => {
-    if (saving) return
-    // The backend requires a valid trade lane on every rate
-    if (rrTradeLaneId === '') {
-      onFlash(tradeLaneList.length === 0
-        ? 'No trade lanes are set up in the system yet, so rates cannot be saved. Ask an administrator to add trade lanes.'
-        : 'Select a trade lane before saving.')
-      return
-    }
-    const trLnId = rrTradeLaneId
+    // The backend requires a valid trade lane on every rate (Review & Save stays disabled without one)
+    if (saving || !canSave || !selectedTradeLane) return
+    const trLnId = selectedTradeLane.trln_id
     const salespersonId = rrSalesPersonId !== '' ? rrSalesPersonId : BACKEND_ACTOR_ID
     const summarise = (arr: (TariffContainerRate | ContractedContainerRate)[]) =>
       arr.filter(c => c.rate !== '').map(c => `${c.containerType || '?'}: ${c.rate} ${c.currency}`).join(', ')
@@ -337,25 +274,32 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
     }
   }
 
-  const canSave = rrType === 'Tariff Rate'
+  const hasRate = rrType === 'Tariff Rate'
     ? rrTariffContainers.some(c => c.rate !== '')
     : rrType === 'Contracted'
       ? rrContractedContainers.some(c => c.rate !== '')
       : rrNacContainers.some(c => c.rate !== '')
+  const canSave = Boolean(selectedTradeLane && rrOrigin && rrDestination && hasRate)
 
   // Options for the shared controls
   const linerOptions: Option[] = linerList.map(l => ({ value: String(l.lin_id), label: `${linerDisplay(l)}${l.is_on_intra ? ' (INTTRA)' : ''}${l.has_portal ? ' (Portal)' : ''}` }))
-  const bulkLinerOptions = linerOptions.filter((_, i) => ['ONE', 'PIL', 'LAEC', 'Standardized'].includes(linerList[i].name))
   // A lane without an id cannot be saved, so it is not offered
   const tradeLaneOptions: Option[] = tradeLaneList.filter(t => t.trln_id != null).map(t => ({ value: String(t.trln_id), label: t.trln_name }))
   const salesOptions: Option[] = dbEmployeeList.map(e => ({ value: String(e.emp_id), label: `${e.name}${e.desig ? ` (${e.desig})` : ''}` }))
   // Optional salesperson: the empty choice stays selectable
   const optionalSalesOptions: Option[] = [{ value: '', label: '- Select salesperson -' }, ...salesOptions]
-  const yearOptions: Option[] = Array.from({ length: 5 }, (_, i) => now.getFullYear() - 1 + i).map(y => ({ value: String(y), label: String(y) }))
-  const portItems = useMemo(() => uniqueItems(portOptions(portList).map(o => ({ value: o.value, description: o.label }))), [portList])
   const serviceLaneItems = uniqueItems(tradeLaneList.map(t => ({ value: t.trln_name })))
   const clientItems = uniqueItems(dbClientList.map(c => ({ value: c.name })))
   const toId = (v: string): number | '' => v === '' ? '' : Number(v)
+  const tradeLanePlaceholder = tradeLaneStatus === 'loading' ? 'Loading trade lanes…'
+    : tradeLaneStatus === 'error' ? 'Could not load trade lanes'
+      : tradeLaneOptions.length ? '- Select trade lane -' : 'No trade lanes available'
+  // Shown in the Route section of every rate type
+  const tradeLaneField = (
+    <Field label="Trade Lane" required>
+      {ids => <Select {...ids} value={String(rrTradeLaneId)} onChange={v => setRrTradeLaneId(toId(v))} placeholder={tradeLanePlaceholder} options={tradeLaneOptions} />}
+    </Field>
+  )
 
   return (
     <div className="mx-auto max-w-[1200px] p-6">
@@ -427,105 +371,7 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
         )}
 
         {/* ---- Bulk Upload UI ---- */}
-        {rrType === 'Tariff Rate' && entryMode === 'bulk' && (
-          <div className="mb-3">
-            {/* Liner, Month, Year selectors */}
-            <div className="mb-4 grid grid-cols-3 gap-4">
-              <Field label="Liner" required>
-                {ids => <Select {...ids} value={String(bulkLinerId)} onChange={v => setBulkLinerId(toId(v))} placeholder="- Select liner -" options={bulkLinerOptions} />}
-              </Field>
-              <Field label="Month" required>
-                {ids => <Select {...ids} value={String(bulkMonth)} onChange={v => setBulkMonth(Number(v))} placeholder="- Select -" options={MONTH_OPTIONS} />}
-              </Field>
-              <Field label="Year" required>
-                {ids => <Select {...ids} value={String(bulkYear)} onChange={v => setBulkYear(Number(v))} placeholder="- Select -" options={yearOptions} />}
-              </Field>
-            </div>
-
-            {/* Upload area */}
-            <div className={cn(
-              'mb-4 flex flex-wrap items-center gap-4 rounded-card border-2 border-dashed border-line px-4 py-5',
-              bulkLinerId === '' && 'pointer-events-none opacity-50',
-            )}>
-              <FileSpreadsheet size={20} className="text-accent" aria-hidden="true" />
-              <div>
-                <div className="text-control font-semibold text-fg">Upload tariff rate spreadsheet</div>
-                <div className="mt-0.5 text-label text-fg-muted">
-                  Columns: Origin, Destination, Container Type, Rate, Currency, Free Time, Max Weight, Note
-                </div>
-              </div>
-              <FileButton
-                className="ml-auto"
-                accept=".xlsx,.xls"
-                isDisabled={bulkUploading || bulkLinerId === ''}
-                onSelect={files => { const f = files[0]; if (f) handleBulkFile(f) }}
-              >
-                Choose File
-              </FileButton>
-              {bulkUploading && <span className="text-control text-fg-muted">Reading...</span>}
-              {bulkNote && <span className="text-control text-accent">{bulkNote}</span>}
-            </div>
-            {bulkLinerId === '' && <div className="-mt-3 mb-3 text-label text-warning">Select a liner first to enable file upload</div>}
-
-            {/* Preview table */}
-            {bulkRows.length > 0 && (
-              <>
-                <div className="mb-3 flex items-center gap-3">
-                  <strong className="text-body text-fg">Preview ({bulkRows.length} rates)</strong>
-                  <Button size="sm" className="ml-auto" onClick={() => { setBulkRows([]); setBulkNote('') }}>
-                    Clear
-                  </Button>
-                </div>
-                <div className="overflow-x-auto rounded-card border border-line-soft">
-                  <table className="w-full border-collapse text-control">
-                    <thead>
-                      <tr className="border-b border-line-soft bg-canvas">
-                        {['#', 'Origin', 'Destination', 'Liner', 'Container', 'Rate', 'Curr', 'Valid From', 'Valid To', 'Free Time', 'Weight', 'Note', ''].map((h, i) => (
-                          <th key={i} className="px-2 py-2 text-left font-semibold whitespace-nowrap text-fg-muted">{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {bulkRows.map((r, i) => (
-                        <tr key={i} className="border-b border-line-soft text-fg">
-                          <td className="px-2 py-1 text-fg-muted">{i + 1}</td>
-                          <td className="px-2 py-1">{r.origin}</td>
-                          <td className="px-2 py-1">{r.destination}</td>
-                          <td className="px-2 py-1">{r.liner}</td>
-                          <td className="px-2 py-1">{r.container_type}</td>
-                          <td className="px-2 py-1 font-semibold">{r.rate}</td>
-                          <td className="px-2 py-1">{r.currency}</td>
-                          <td className="px-2 py-1">{r.valid_from}</td>
-                          <td className="px-2 py-1">{r.valid_to}</td>
-                          <td className="px-2 py-1">{r.free_time || '-'}</td>
-                          <td className="px-2 py-1">{r.max_weight || '-'}</td>
-                          <td className="max-w-[120px] truncate px-2 py-1">{r.note || '-'}</td>
-                          <td className="px-2 py-1">
-                            <RemoveButton size="sm" label={`Remove row ${i + 1}`} onClick={() => removeBulkRow(i)} />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Save button */}
-                <div className="mt-4 flex justify-end gap-2">
-                  <Button onClick={onGoBack}>Cancel</Button>
-                  <Button
-                    variant="primary"
-                    isPending={bulkSaving}
-                    icon={<Upload size={14} aria-hidden="true" />}
-                    disabled={bulkRows.length === 0 || bulkLinerId === ''}
-                    onClick={handleBulkSave}
-                  >
-                    {bulkSaving ? 'Saving...' : `Save ${bulkRows.length} Tariff Rate(s)`}
-                  </Button>
-                </div>
-              </>
-            )}
-          </div>
-        )}
+        {rrType === 'Tariff Rate' && entryMode === 'bulk' && <BulkTariffUpload onFlash={onFlash} onGoBack={onGoBack} />}
 
         {/* ---- Tariff Rate fields (manual) ---- */}
         {rrType === 'Tariff Rate' && entryMode === 'manual' && (
@@ -535,9 +381,6 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
             <Field label="Liner" required>
               {ids => <Select {...ids} value={String(rrLinerId)} onChange={v => setRrLinerId(toId(v))} placeholder="- Select liner -" options={linerOptions} />}
             </Field>
-            <Field label="Trade Lane" required>
-              {ids => <Select {...ids} value={String(rrTradeLaneId)} onChange={v => setRrTradeLaneId(toId(v))} placeholder="- Select trade lane -" options={tradeLaneOptions} />}
-            </Field>
             <Field label="Salesperson">
               {ids => <Select {...ids} value={String(rrSalesPersonId)} onChange={v => setRrSalesPersonId(toId(v))} options={optionalSalesOptions} />}
             </Field>
@@ -545,11 +388,12 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
             {/* - Route - */}
             <SectionHead color={RATE_SOURCE_COLORS['Tariff Rate']}>Route</SectionHead>
             <Field label="Origin" required>
-              {ids => <ComboBox {...ids} value={rrOrigin} onChange={setRrOrigin} items={portItems} placeholder="e.g. Colombo/Sri Lanka or LKCMB" />}
+              {ids => <PortCombobox {...ids} value={rrOrigin} onChange={setRrOrigin} placeholder="Origin port" />}
             </Field>
             <Field label="Destination" required>
-              {ids => <ComboBox {...ids} value={rrDestination} onChange={setRrDestination} items={portItems} placeholder="e.g. Hamburg/Germany or DEHAM" />}
+              {ids => <PortCombobox {...ids} value={rrDestination} onChange={setRrDestination} placeholder="Destination port" />}
             </Field>
+            {tradeLaneField}
             <Field label="Free Time (days)">
               {ids => <NumberInput {...ids} value={rrFreeTime} onChange={e => setRrFreeTime(e.target.value)} min={0} placeholder="e.g. 14" />}
             </Field>
@@ -626,11 +470,12 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
             {/* - Route - */}
             <SectionHead color={RATE_SOURCE_COLORS['Contracted']}>Route</SectionHead>
             <Field label="Origin" required>
-              {ids => <ComboBox {...ids} value={rrOrigin} onChange={setRrOrigin} items={portItems} placeholder="e.g. Colombo/Sri Lanka or LKCMB" />}
+              {ids => <PortCombobox {...ids} value={rrOrigin} onChange={setRrOrigin} placeholder="Origin port" />}
             </Field>
             <Field label="Destination" required>
-              {ids => <ComboBox {...ids} value={rrDestination} onChange={setRrDestination} items={portItems} placeholder="e.g. Hamburg/Germany or DEHAM" />}
+              {ids => <PortCombobox {...ids} value={rrDestination} onChange={setRrDestination} placeholder="Destination port" />}
             </Field>
+            {tradeLaneField}
             <Field label="Free Time (days)">
               {ids => <NumberInput {...ids} value={rrFreeTime} onChange={e => setRrFreeTime(e.target.value)} min={0} placeholder="e.g. 14" />}
             </Field>
@@ -701,11 +546,12 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
               {ids => <Select {...ids} value={String(rrLinerId)} onChange={v => setRrLinerId(toId(v))} placeholder="- Select liner -" options={linerOptions} />}
             </Field>
             <Field label="Origin" required>
-              {ids => <ComboBox {...ids} value={rrOrigin} onChange={setRrOrigin} items={portItems} placeholder="e.g. Colombo/Sri Lanka or LKCMB" />}
+              {ids => <PortCombobox {...ids} value={rrOrigin} onChange={setRrOrigin} placeholder="Origin port" />}
             </Field>
             <Field label="Destination" required>
-              {ids => <ComboBox {...ids} value={rrDestination} onChange={setRrDestination} items={portItems} placeholder="e.g. Hamburg/Germany or DEHAM" />}
+              {ids => <PortCombobox {...ids} value={rrDestination} onChange={setRrDestination} placeholder="Destination port" />}
             </Field>
+            {tradeLaneField}
             <Field label="Free Time (days)">
               {ids => <NumberInput {...ids} value={rrFreeTime} onChange={e => setRrFreeTime(e.target.value)} min={0} placeholder="e.g. 14" />}
             </Field>
@@ -803,7 +649,6 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
               {rrType === 'Tariff Rate' && <>
                 <SectionHead color={accent}>Carrier & Service</SectionHead>
                 {row('Liner', linerName)}
-                {row('Trade Lane', laneName)}
                 {row('Salesperson', salesName)}
                 {row('Service Lane', rrServiceLane)}
               </>}
@@ -830,6 +675,7 @@ export default function RecordRate({ onFlash, onGoBack }: RecordRateProps) {
             {/* Route */}
             <div className="mb-4">
               <SectionHead color={accent}>Route</SectionHead>
+              {row('Trade Lane', laneName)}
               {row('Origin', rrOrigin)}
               {row('Destination', rrDestination)}
               {row('Free Time', rrFreeTime ? `${rrFreeTime} days` : '-')}

@@ -160,38 +160,6 @@ export function apiCreateTariffRate(payload: Record<string, unknown>): Promise<R
   return post<Record<string, unknown>>('/rates/tariff-rates', payload)
 }
 
-// The preview/bulk pair below is gone on master (replaced by apiUploadBulkTariffRates and
-// apiIngestTariffRates). It stays only until RecordRate is moved to the new pair.
-export interface BulkTariffPreviewRow {
-  origin: string
-  destination: string
-  liner: string
-  container_type: string
-  rate: number
-  currency: string
-  valid_from: string
-  valid_to: string
-  free_time: string
-  max_weight: string
-  note: string
-}
-export interface BulkTariffPreviewResult {
-  rows: BulkTariffPreviewRow[]
-  skipped: string[]
-  unknown_count: number
-}
-export function apiPreviewBulkTariffRates(file: File): Promise<BulkTariffPreviewResult> {
-  return postFile<BulkTariffPreviewResult>('/rates/tariff-rates/preview', file)
-}
-export function apiBulkCreateTariffRates(data: {
-  lin_id: number
-  month: number
-  year: number
-  rows: BulkTariffPreviewRow[]
-}): Promise<{ created: number }> {
-  return post<{ created: number }>('/rates/tariff-rates/bulk', data)
-}
-
 export type TariffSheetType = 'standardized' | 'one_lanka' | 'pil' | 'laec'
 
 export interface BulkTariffRow {
@@ -226,8 +194,11 @@ export function apiUploadBulkTariffRates(file: File, sheetType: TariffSheetType)
   )
 }
 
+// A large sheet can take longer than the default 15s request timeout
+const TARIFF_INGEST_TIMEOUT_MS = 120_000
+
 export function apiIngestTariffRates(rows: BulkTariffRow[]): Promise<BulkTariffUploadResult> {
-  return post<BulkTariffUploadResult>('/rates/tariff-rates/ingest', rows)
+  return post<BulkTariffUploadResult>('/rates/tariff-rates/ingest', rows, TARIFF_INGEST_TIMEOUT_MS)
 }
 
 export function apiCreateContractedRate(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
