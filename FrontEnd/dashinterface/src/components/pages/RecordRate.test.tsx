@@ -168,6 +168,21 @@ describe('RecordRate Excel upload', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
   })
 
+  it('keeps the Excel mode open while an upload runs, so its result is not lost', async () => {
+    let finish!: (r: unknown) => void
+    api.apiUploadBulkTariffRates.mockReturnValue(new Promise(r => { finish = r }))
+    const { user, container } = await renderRecordRate()
+    await openBulk(user)
+    await user.upload(fileInput(container), new File(['x'], 'rates.xlsx'))
+    for (const name of ['Manual Entry', 'Excel Upload', 'Tariff Rate', 'Contracted', 'NAC']) {
+      expect(screen.getByRole('button', { name })).toBeDisabled()
+    }
+    finish({ inserted_count: 2, tar_ids: [1, 2], failed_count: 0, failed_rows: [] })
+    expect(await screen.findByRole('status')).toHaveTextContent('2 saved, 0 failed')
+    expect(screen.getByRole('button', { name: 'Manual Entry' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'NAC' })).toBeEnabled()
+  })
+
   it('refuses a file that is not .xlsx, and flashes a failed upload', async () => {
     api.apiUploadBulkTariffRates.mockRejectedValue(new Error('Bad sheet'))
     const { user, container, onFlash } = await renderRecordRate()

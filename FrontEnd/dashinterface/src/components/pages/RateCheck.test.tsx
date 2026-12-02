@@ -568,6 +568,20 @@ describe('RateCheck manual rate entry', () => {
     expect(screen.getByText('Added Manual Rates (2)')).toBeInTheDocument()
   })
 
+  it('does not offer a trade lane without an id', async () => {
+    api.apiGetTradeLanes.mockResolvedValue([{ trln_id: null, trln_name: 'No id' }, { trln_id: 1, trln_name: 'Asia - North Europe' }])
+    const props = { onAdvanceWorkflow: vi.fn(), onLogActivity: vi.fn(), onFlash: vi.fn(), onGoBack: vi.fn(), onGoToQuotations: vi.fn() }
+    render(
+      <I18nProvider locale="en-GB">
+        <RoleContext.Provider value={role}><RateCheck inquiry={manualInquiry} customers={[]} variant="procurement" linerList={LINERS} {...props} /></RoleContext.Provider>
+      </I18nProvider>,
+    )
+    const user = userEvent.setup({ delay: null })
+    await user.click(await screen.findByRole('button', { name: 'Enter Rates Manually' }))
+    await user.click(screen.getByRole('button', { name: / Trade Lane$/ }))
+    expect((await screen.findAllByRole('option')).map(o => o.textContent)).toEqual(['Asia - North Europe'])
+  })
+
   it('needs a trade lane, and says when the lanes could not be loaded', async () => {
     const { user } = await openManualEntry(manualInquiry, { pickLane: false, lanesFail: true })
     const lane = screen.getByRole('button', { name: / Trade Lane$/ })

@@ -15,10 +15,12 @@ const SHEET_FORMAT_OPTIONS: Option[] = Object.entries(TARIFF_SHEET_FORMATS).map(
 interface BulkTariffUploadProps {
   onFlash: (msg: string) => void
   onGoBack: () => void
+  /** Told when an upload or save starts and ends, so the page can keep this mode open meanwhile. */
+  onBusyChange: (busy: boolean) => void
 }
 
 /** Record Rate's "Excel Upload" entry mode for tariff rates. */
-export function BulkTariffUpload({ onFlash, onGoBack }: BulkTariffUploadProps) {
+export function BulkTariffUpload({ onFlash, onGoBack, onBusyChange }: BulkTariffUploadProps) {
   const [bulkRows, setBulkRows] = useState<BulkTariffRow[]>([])
   const [bulkUploading, setBulkUploading] = useState(false)
   const [bulkSaving, setBulkSaving] = useState(false)
@@ -41,6 +43,7 @@ export function BulkTariffUpload({ onFlash, onGoBack }: BulkTariffUploadProps) {
       return
     }
     setBulkUploading(true)
+    onBusyChange(true)
     setBulkRows([])
     setBulkNote('')
     setBulkResult(null)
@@ -59,18 +62,21 @@ export function BulkTariffUpload({ onFlash, onGoBack }: BulkTariffUploadProps) {
       onFlash(`Tariff upload failed: ${(e as Error).message}`)
     } finally {
       setBulkUploading(false)
+      onBusyChange(false)
     }
   }
 
   const handleBulkSave = async () => {
     if (bulkBusy || bulkRows.length === 0) return
     setBulkSaving(true)
+    onBusyChange(true)
     try {
       showBulkResult(await apiIngestTariffRates(bulkRows))
     } catch (e) {
       onFlash(`Bulk save failed: ${(e as Error).message}`)
     } finally {
       setBulkSaving(false)
+      onBusyChange(false)
     }
   }
 

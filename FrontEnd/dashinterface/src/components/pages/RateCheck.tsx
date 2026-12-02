@@ -812,7 +812,8 @@ export default function RateCheck({
     { value: '__other__', label: 'Other' },
   ]
   const linerItems = useMemo(() => uniqueItems(linerList.map(l => ({ value: l.name, description: linerDisplay(l) }))), [linerList])
-  const tradeLaneOptions: Option[] = tradeLaneList.map(t => ({ value: String(t.trln_id), label: t.trln_name }))
+  // A lane without an id cannot be saved, so it is not offered
+  const tradeLaneOptions: Option[] = tradeLaneList.filter(t => t.trln_id != null).map(t => ({ value: String(t.trln_id), label: t.trln_name }))
   const tradeLanePlaceholder = tradeLaneStatus === 'loading' ? 'Loading trade lanes…'
     : tradeLaneStatus === 'error' ? 'Could not load trade lanes'
       : tradeLaneOptions.length ? 'Select trade lane' : 'No trade lanes available'

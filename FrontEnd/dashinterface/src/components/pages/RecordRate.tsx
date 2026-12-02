@@ -100,6 +100,8 @@ export default function RecordRate({ onFlash, onGoBack, linerList }: RecordRateP
 
   // Bulk upload state
   const [entryMode, setEntryMode] = useState<'manual' | 'bulk'>('manual')
+  // An Excel upload or save is running: switching rate type or entry mode would drop its result
+  const [bulkBusy, setBulkBusy] = useState(false)
   const [saving, setSaving] = useState(false)
   // Reference data
   const [tradeLaneList, setTradeLaneList] = useState<TradeLaneRecord[]>([])
@@ -341,6 +343,7 @@ export default function RecordRate({ onFlash, onGoBack, linerList }: RecordRateP
                 aria-pressed={rrType === t}
                 className={cn(rrType === t && 'text-white')}
                 style={rrType === t ? { background: RATE_SOURCE_COLORS[t], borderColor: RATE_SOURCE_COLORS[t] } : undefined}
+                disabled={bulkBusy}
                 onClick={() => setRrType(t)}
               >
                 {t}
@@ -361,6 +364,7 @@ export default function RecordRate({ onFlash, onGoBack, linerList }: RecordRateP
                   aria-pressed={entryMode === key}
                   className={cn(entryMode === key && 'border-primary bg-primary text-white hover:bg-primary-hover')}
                   icon={key === 'bulk' ? <FileSpreadsheet size={14} aria-hidden="true" /> : undefined}
+                  disabled={bulkBusy}
                   onClick={() => setEntryMode(key)}
                 >
                   {label}
@@ -371,7 +375,7 @@ export default function RecordRate({ onFlash, onGoBack, linerList }: RecordRateP
         )}
 
         {/* ---- Bulk Upload UI ---- */}
-        {rrType === 'Tariff Rate' && entryMode === 'bulk' && <BulkTariffUpload onFlash={onFlash} onGoBack={onGoBack} />}
+        {rrType === 'Tariff Rate' && entryMode === 'bulk' && <BulkTariffUpload onFlash={onFlash} onGoBack={onGoBack} onBusyChange={setBulkBusy} />}
 
         {/* ---- Tariff Rate fields (manual) ---- */}
         {rrType === 'Tariff Rate' && entryMode === 'manual' && (
