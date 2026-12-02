@@ -16,7 +16,7 @@ import type { CompletedRateRequest } from "../../../types"
 import { EXPECTED_HAULAGE, INCOTERM_TERMS, UNLOC_RE, expectedPaymentUnloc, incotermPaymentTerm, routeFromForm, computeAdvisories, parseBackendErrors, backendFieldToFormKey, mergeValidationIssues, type BackendValidationResult } from "./inttraValidation"
 import type { WorkspaceItem, BlContainerRow, MblContainerRow, QuotationOptionOverride } from "./types"
 import { empName, openMailto, buildRateSection, generateQuotationPdf, quotationContainerLabel } from "./utils"
-import { lookupQuotationId } from "./useWorkspaceActions"
+import { INTTRA_FORWARDER, lookupQuotationId } from "./useWorkspaceActions"
 import PortCombobox from "../../shared/PortCombobox"
 
 export interface InlineStepFormsProps {
@@ -2445,14 +2445,42 @@ export default function InlineStepForms({
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
                         <div>
                           <label style={fl}>Role *</label>
-                          <select className="lt-input" style={{ width: '100%', fontSize: 11 }} value={inttraField(`party_${i}_role`)} onChange={e => setInttraField(`party_${i}_role`, e.target.value)}>
+                          <select className="lt-input" style={{ width: '100%', fontSize: 11 }} value={inttraField(`party_${i}_role`)} onChange={e => {
+                            const role = e.target.value
+                            setInttraField(`party_${i}_role`, role)
+                            if (role === 'Forwarder') {
+                              setInttraField(`party_${i}_name`, INTTRA_FORWARDER.name)
+                              setInttraField(`party_${i}_inttraId`, INTTRA_FORWARDER.companyId)
+                            }
+                          }}>
                             <option value="">— Select —</option>
                             {roles.map(r => <option key={r} value={r}>{r}</option>)}
                           </select>
                         </div>
                         <div>
                           <label style={fl}>Name *</label>
-                          <input className="lt-input" style={{ width: '100%', fontSize: 11 }} value={inttraField(`party_${i}_name`)} onChange={e => setInttraField(`party_${i}_name`, e.target.value)} />
+                          {inttraField(`party_${i}_role`) === 'Carrier' ? (
+                            <select aria-label="Carrier" className="lt-input" style={{ width: '100%', fontSize: 11 }}
+                              value={inttraField(`party_${i}_name`)}
+                              onChange={e => {
+                                const carrier = linerList.find(liner => liner.name === e.target.value)
+                                const scac = carrier?.scac?.trim().toUpperCase() ?? ''
+                                setInttraField(`party_${i}_name`, carrier?.name ?? '')
+                                setInttraField(`party_${i}_alias`, scac)
+                                const legs = Number(inttraField('legCount'))
+                                for (let leg = 0; leg < legs; leg++) {
+                                  if (inttraField(`leg_${leg}_stage`) === 'MainCarriage') {
+                                    setInttraField(`leg_${leg}_scac`, scac)
+                                    break
+                                  }
+                                }
+                              }}>
+                              <option value="">Select carrier</option>
+                              {linerList.map(liner => <option key={liner.lin_id} value={liner.name}>{linerDisplay(liner)}</option>)}
+                            </select>
+                          ) : (
+                            <input className="lt-input" style={{ width: '100%', fontSize: 11 }} value={inttraField(`party_${i}_name`)} onChange={e => setInttraField(`party_${i}_name`, e.target.value)} />
+                          )}
                         </div>
                         <div>
                           <label style={fl}>INTTRA Company ID</label>

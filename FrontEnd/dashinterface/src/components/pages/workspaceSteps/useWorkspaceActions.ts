@@ -6,6 +6,7 @@
 
 import type React from 'react'
 import { useRef } from 'react'
+
 import {
   WORKFLOW_STAGES, ROLE_LABELS, stageRoleLabel,
   type Inquiry, type Booking, type Customer,
@@ -27,6 +28,11 @@ import type { WorkspaceItem, StepDef, BlContainerRow, MblContainerRow, Quotation
 import { buildRateSection, buildQuotationHtml, generateQuotationPdfBlob, generateReleaseOrderDraft, openMailto, empName, quotationContainerLabel } from './utils'
 import { NVOCC_LINES } from './constants'
 import { EXPECTED_HAULAGE, expectedPaymentUnloc, routeFromForm, formatTemperature } from './inttraValidation'
+
+export const INTTRA_FORWARDER = {
+  name: import.meta.env.VITE_INTTRA_FORWARDER_NAME,
+  companyId: import.meta.env.VITE_INTTRA_FORWARDER_COMPANY_ID,
+}
 
 // ---------------------------------------------------------------------------
 // Module-scope cache: inq_id → quote_id
@@ -1016,7 +1022,9 @@ CLSynergy (Pvt) Ltd`
         // Prefill INTTRA form from booking + inquiry data
         const cbBkg = item.sourceData.booking as Booking
         const cbInq = inquiries.find(i => i.inq_id === cbBkg.inq_id)
-        const cbLiner = linerList.find(l => l.name.toLowerCase() === cbBkg.shipping_line.toLowerCase())
+        const cbLiner = linerList.find(l => l.lin_id === cbBkg.lin_id)
+          ?? linerList.find(l => l.name.toLowerCase() === cbBkg.shipping_line.toLowerCase())
+        const carrierScac = cbLiner?.scac?.trim().toUpperCase() ?? ''
         const moveTypeMap: Record<string, string> = {
           'port-to-port': 'PortToPort', 'door-to-door': 'DoorToDoor',
           'port-to-door': 'PortToDoor', 'door-to-port': 'DoorToPort',
@@ -1058,7 +1066,7 @@ CLSynergy (Pvt) Ltd`
           // --- Dynamic Parties (indexed) ---
           partyCount: '5',
           // 0: Carrier
-          party_0_role: 'Carrier', party_0_name: cbBkg.shipping_line || '', party_0_inttraId: '', party_0_alias: '', party_0_address: '', party_0_city: '', party_0_country: '', party_0_chargeCount: '0',
+          party_0_role: 'Carrier', party_0_name: cbLiner?.name ?? cbBkg.shipping_line, party_0_inttraId: '', party_0_alias: carrierScac, party_0_address: '', party_0_city: '', party_0_country: '', party_0_chargeCount: '0',
           // 1: Booker
           party_1_role: 'Booker', party_1_name: 'CL SYNERGY LIMITED', party_1_inttraId: '', party_1_alias: '', party_1_address: '', party_1_city: '', party_1_country: '', party_1_chargeCount: '0',
           // 2: Shipper (with freight charge)
@@ -1067,7 +1075,7 @@ CLSynergy (Pvt) Ltd`
           // 3: Consignee
           party_3_role: 'Consignee', party_3_name: '', party_3_inttraId: '', party_3_alias: '', party_3_address: '', party_3_city: '', party_3_country: '', party_3_chargeCount: '0',
           // 4: Forwarder
-          party_4_role: 'Forwarder', party_4_name: 'CL SYNERGY LIMITED', party_4_inttraId: '', party_4_alias: '', party_4_address: '', party_4_city: '', party_4_country: '', party_4_chargeCount: '0',
+          party_4_role: 'Forwarder', party_4_name: INTTRA_FORWARDER.name, party_4_inttraId: INTTRA_FORWARDER.companyId, party_4_alias: '', party_4_address: '', party_4_city: '', party_4_country: '', party_4_chargeCount: '0',
           // --- Dynamic References (indexed) ---
           refCount: '1',
           ref_0_type: 'ContractNumber', ref_0_value: cbBkg.contract_no || cbBkg.ra_number || '',
@@ -1096,7 +1104,7 @@ CLSynergy (Pvt) Ltd`
           // --- Dynamic Transport Legs (indexed) ---
           legCount: '1',
           leg_0_stage: 'MainCarriage',
-          leg_0_scac: cbLiner?.scac || '',
+          leg_0_scac: carrierScac,
           leg_0_vessel: (cbBkg.vessel_name || '').slice(0, 35),
           leg_0_voyage: (cbBkg.voyage_number || '').slice(0, 17),
           leg_0_mode: 'MaritimeTransport',
