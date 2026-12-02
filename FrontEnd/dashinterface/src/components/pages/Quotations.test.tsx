@@ -138,6 +138,30 @@ describe('Quotations status actions', () => {
   })
 })
 
+describe('Quote totals', () => {
+  // 1,100.15 + 999.95 = 2,100.10 cost; + 7.5% = 2,257.6075, kept to the cent
+  const centsQuote = quote({ margin_pct: 7.5, lines: [
+    { ...line, base_rate_usd: 1000.1, destination_charges_usd: 100.05 },
+    { ...line, id: 'QL-2', shipping_line: 'CMA CGM', base_rate_usd: 999.95, destination_charges_usd: 0 },
+  ] })
+
+  it('shows the same cost and sell, in cents, on the card, the copy text and its summary', async () => {
+    const { user } = renderPage({ quotes: [centsQuote] })
+    expect(screen.getByText('USD 2,257.61')).toBeInTheDocument()
+    expect(screen.getByText('cost USD 2,100.10 + 7.5%')).toBeInTheDocument()
+    const rows = screen.getAllByRole('row').slice(1).map(r => within(r).getAllByRole('cell').map(c => c.textContent))
+    expect(rows.map(r => [r[0], r[2], r[6]])).toEqual([['MSC', 'USD 1,000.10', 'USD 100.05'], ['CMA CGM', 'USD 999.95', 'USD 0.00']])
+
+    await user.click(screen.getByRole('button', { name: 'Copy & Send' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Copy Quotation' })
+    const text = (within(dialog).getByRole('textbox', { name: 'Quotation text' }) as HTMLTextAreaElement).value
+    expect(text).toContain('Ocean Freight:        USD 1,000.10')
+    expect(text).toContain('Destination Charges:  USD 100.05')
+    expect(text).toContain('QUOTED TOTAL:  USD 2,257.61  (incl. 7.5% margin)')
+    expect(within(dialog).getByText('USD 2,257.61', { selector: 'strong' })).toBeInTheDocument()
+  })
+})
+
 describe('Quote builder', () => {
   it('opens from Generate Quote with the keyboard and Escape returns focus', async () => {
     const { user } = renderPage()
@@ -173,7 +197,9 @@ describe('Quote builder', () => {
     await set('Line 2 base rate USD', '1100')
     await set('Margin %', '5')
     await pick(user, d, /Created by/, 'sales-test')
-    expect(d.getByText('$2,678')).toBeInTheDocument()
+    // 2,550.00 cost + 5% = 2,677.50, kept to the cent
+    expect(d.getByText('USD 2,677.50')).toBeInTheDocument()
+    expect(d.getByText('cost USD 2,550.00 + 5%')).toBeInTheDocument()
 
     await user.dblClick(d.getByRole('button', { name: 'Save Quote' }))
     expect(onAddQuote).toHaveBeenCalledTimes(1)

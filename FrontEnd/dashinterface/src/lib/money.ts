@@ -1,3 +1,5 @@
+import type { QuoteLine } from '../types'
+
 // Money helpers. Amounts are only added or compared within one currency: the app has no exchange
 // rates, so nothing here converts between currencies.
 
@@ -135,4 +137,15 @@ export function sortWithinCurrency<T>(items: T[], money: MoneyOf<T>): T[] {
 /** The cheapest item in the most common currency (ties alphabetical); undefined for no items. */
 export function lowestWithinCurrency<T>(items: T[], money: MoneyOf<T>): T | undefined {
   return sortWithinCurrency(items, money)[0]
+}
+
+/**
+ * Cost and sell of a quote, all lines in USD: cost is every base rate plus destination charges,
+ * sell is cost plus the margin percentage. Worked in integer cents, rounded half away from zero.
+ */
+export function quoteTotals(lines: Pick<QuoteLine, 'base_rate_usd' | 'destination_charges_usd'>[], marginPct: number) {
+  const currency = 'USD'
+  const costMinor = lines.reduce((sum, l) => sum + toMinor(l.base_rate_usd, currency) + toMinor(l.destination_charges_usd, currency), 0)
+  const sellMinor = roundHalfAway(costMinor * (1 + marginPct / 100))
+  return { currency, cost: fromMinor(costMinor, currency), sell: fromMinor(sellMinor, currency) }
 }

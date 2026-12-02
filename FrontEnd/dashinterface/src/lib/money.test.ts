@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  compareMoney, formatMoney, fromMinor, lowestWithinCurrency, minorDigits, roundMoney,
+  compareMoney, formatMoney, fromMinor, lowestWithinCurrency, minorDigits, quoteTotals, roundMoney,
   sameCurrency, sortWithinCurrency, sumByCurrency, sumMoney, toMinor,
 } from './money'
 
@@ -113,5 +113,24 @@ describe('comparing', () => {
   it('takes the lowest rate in the most common currency, not a cheaper-looking one in another', () => {
     expect(lowestWithinCurrency(rates, money)?.id).toBe('f')
     expect(lowestWithinCurrency([], money)).toBeUndefined()
+  })
+})
+
+describe('quoteTotals', () => {
+  it('adds every line in cents and applies the margin to the cent', () => {
+    const lines = [
+      { base_rate_usd: 1200, destination_charges_usd: 150 },
+      { base_rate_usd: 1100, destination_charges_usd: 100 },
+    ]
+    expect(quoteTotals(lines, 5)).toEqual({ currency: 'USD', cost: 2550, sell: 2677.5 })
+  })
+
+  it('has no float drift on cents', () => {
+    expect(quoteTotals([{ base_rate_usd: 0.1, destination_charges_usd: 0.2 }], 0)).toEqual({ currency: 'USD', cost: 0.3, sell: 0.3 })
+    expect(quoteTotals([{ base_rate_usd: 10.05, destination_charges_usd: 0 }], 10)).toEqual({ currency: 'USD', cost: 10.05, sell: 11.06 })
+  })
+
+  it('is zero for no lines', () => {
+    expect(quoteTotals([], 7)).toEqual({ currency: 'USD', cost: 0, sell: 0 })
   })
 })

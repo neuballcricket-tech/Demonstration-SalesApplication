@@ -12,6 +12,7 @@ import {
 } from '../ui'
 import { labelClass } from '../ui/controlStyles'
 import { cn } from '../../lib/cn'
+import { formatMoney, quoteTotals } from '../../lib/money'
 
 interface QuotationsProps {
   quotes: Quote[]
@@ -119,10 +120,6 @@ export default function Quotations({
 
   const empName = (id: number) => EMPLOYEES.find(e => e.id === id)?.name ?? `EMP-${id}`
 
-  const totalLineRevenue = (q: Quote) =>
-    q.lines.reduce((s, l) => s + l.base_rate_usd + l.destination_charges_usd, 0)
-  const quoteSell = (q: Quote) => Math.round(totalLineRevenue(q) * (1 + q.margin_pct / 100))
-
   const handleSendClick = (q: Quote) => {
     setSendTarget(q)
   }
@@ -218,8 +215,7 @@ export default function Quotations({
         <div className="flex flex-col gap-2.5">
           {filtered.map(q => {
             const cust = findCustomer(q.customer_name, customers)
-            const sell = quoteSell(q)
-            const cost = totalLineRevenue(q)
+            const { sell, cost } = quoteTotals(q.lines, q.margin_pct)
             return (
               <div key={q.id} className="rounded-card border border-line-soft bg-surface px-4 py-3.5">
                 <div className="mb-2.5 flex items-start justify-between gap-3">
@@ -242,8 +238,8 @@ export default function Quotations({
                     )}
                   </div>
                   <div className="text-right whitespace-nowrap">
-                    <div className="text-title font-extrabold text-fg">${sell.toLocaleString()}</div>
-                    <div className="text-label text-fg-muted">cost ${cost.toLocaleString()} + {q.margin_pct}%</div>
+                    <div className="text-title font-extrabold text-fg">{formatMoney(sell, 'USD')}</div>
+                    <div className="text-label text-fg-muted">cost {formatMoney(cost, 'USD')} + {q.margin_pct}%</div>
                     <div className="mt-0.5 text-label text-fg-muted">{empName(q.created_by)} · {q.created_at}</div>
                   </div>
                 </div>
@@ -267,11 +263,11 @@ export default function Quotations({
                         <tr key={l.id} className="border-0 border-b border-line-soft">
                           <td className={cn(TD, 'font-semibold text-fg')}>{l.shipping_line}</td>
                           <td className={TD}><Badge tone="neutral">{l.rate_type}</Badge></td>
-                          <td className={cn(TD, 'text-fg-label')}>${l.base_rate_usd}</td>
+                          <td className={cn(TD, 'text-fg-label')}>{formatMoney(l.base_rate_usd, 'USD')}</td>
                           <td className={cn(TD, 'text-fg-muted')}>{l.transit_days}d</td>
                           <td className={cn(TD, 'text-fg-muted')}>{l.free_time_days}d</td>
                           <td className={cn(TD, 'text-fg-muted')}>{l.transshipment_points}</td>
-                          <td className={cn(TD, 'text-fg-label')}>${l.destination_charges_usd}</td>
+                          <td className={cn(TD, 'text-fg-label')}>{formatMoney(l.destination_charges_usd, 'USD')}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -378,8 +374,7 @@ function CopyQuotationModal({
 }) {
   const [copied, setCopied] = useState(false)
 
-  const cost = quote.lines.reduce((s, l) => s + l.base_rate_usd + l.destination_charges_usd, 0)
-  const sell = Math.round(cost * (1 + quote.margin_pct / 100))
+  const { sell } = quoteTotals(quote.lines, quote.margin_pct)
   const cust = customers.find(c => c.name.toLowerCase() === quote.customer_name.toLowerCase())
   const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
 
@@ -401,15 +396,15 @@ function CopyQuotationModal({
       '',
       `Option ${i + 1}  -  ${l.shipping_line}`,
       `  Rate Type:            ${l.rate_type}`,
-      `  Ocean Freight:        USD ${l.base_rate_usd.toLocaleString()}`,
-      `  Destination Charges:  USD ${l.destination_charges_usd.toLocaleString()}`,
+      `  Ocean Freight:        ${formatMoney(l.base_rate_usd, 'USD')}`,
+      `  Destination Charges:  ${formatMoney(l.destination_charges_usd, 'USD')}`,
       `  Transit Time:         ${l.transit_days} days`,
       `  Free Time:            ${l.free_time_days} days`,
       `  Routing:              ${l.transshipment_points}`,
     ]),
     '',
     '─────────────────────────────────────────────',
-    `QUOTED TOTAL:  USD ${sell.toLocaleString()}  (incl. ${quote.margin_pct}% margin)`,
+    `QUOTED TOTAL:  ${formatMoney(sell, 'USD')}  (incl. ${quote.margin_pct}% margin)`,
     '─────────────────────────────────────────────',
     '',
     'Terms & Conditions:',
@@ -459,7 +454,7 @@ function CopyQuotationModal({
         {' · '}{quote.origin} → {quote.destination}
         {' · '}{quote.quote_type}
         {' · '}{quote.lines.length} option{quote.lines.length === 1 ? '' : 's'}
-        {' · '}<strong className="text-fg">USD {sell.toLocaleString()}</strong>
+        {' · '}<strong className="text-fg">{formatMoney(sell, 'USD')}</strong>
       </div>
 
       {/* Generated quotation text: monospace keeps its aligned columns */}
@@ -534,8 +529,7 @@ function QuoteBuilderModal({
     setLines(prev => prev.filter(l => l.id !== id))
   }
 
-  const cost = lines.reduce((s, l) => s + l.base_rate_usd + l.destination_charges_usd, 0)
-  const sell = Math.round(cost * (1 + margin / 100))
+  const { sell, cost } = quoteTotals(lines, margin)
   const minMargin = cust?.min_margin_pct ?? 7
   const willNeedApproval = !!cust && margin < minMargin
 
@@ -688,8 +682,8 @@ function QuoteBuilderModal({
         </Field>
         <div className="rounded-card border border-line-soft bg-canvas px-3.5 py-2.5">
           <div className="text-label tracking-label text-fg-muted uppercase">Quote total</div>
-          <div className="text-title font-extrabold text-fg">${sell.toLocaleString()}</div>
-          <div className="text-label text-fg-muted">cost ${cost.toLocaleString()} + {margin}%</div>
+          <div className="text-title font-extrabold text-fg">{formatMoney(sell, 'USD')}</div>
+          <div className="text-label text-fg-muted">cost {formatMoney(cost, 'USD')} + {margin}%</div>
         </div>
       </div>
 
