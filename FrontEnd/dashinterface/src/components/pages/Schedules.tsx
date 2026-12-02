@@ -6,9 +6,10 @@ import { linerDisplay } from '../../types'
 import PortCombobox from '../shared/PortCombobox'
 import TagInput from '../shared/TagInput'
 import { COLOR } from '../ui/tokens'
-import { Badge, Button, Checkbox, DatePicker, EmptyState, Field, LoadingState, Modal, NumberInput, Tooltip, todayISO } from '../ui'
+import { Button, Checkbox, DatePicker, EmptyState, Field, LoadingState, NumberInput, Select, Tooltip, todayISO } from '../ui'
 import { labelClass } from '../ui/controlStyles'
 import { cn } from '../../lib/cn'
+import ScheduleSearchTable from './schedules/ScheduleSearchTable'
 
 // ---------------------------------------------------------------------------
 // Pivot aggregate response: one row per schedule, rate types as columns
@@ -127,8 +128,6 @@ const RATE_COLORS: Record<string, string> = {
 // Header and body cell classes for the dense 11px data grids
 const GRID_TH = 'border-l border-white/20 px-1 py-1.5 text-center text-label font-bold tracking-label whitespace-nowrap text-white'
 const GRID_TD = 'border-b border-l border-line-soft px-1 py-1.5 align-middle text-label text-fg'
-const SEARCH_TH = 'border-l border-white/20 px-1.5 py-1.5 text-left text-label font-bold tracking-label whitespace-nowrap text-white'
-const SEARCH_TD = 'border-b border-l border-line-soft px-1.5 py-1.5 align-middle text-label text-fg'
 const CARD = 'mb-5 flex flex-col gap-3.5 rounded-card border border-line-soft bg-surface p-4'
 
 function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage }: {
@@ -364,137 +363,6 @@ function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage }: {
 }
 
 // ---------------------------------------------------------------------------
-// Schedule search results table (INTTRA / live search)
-// ---------------------------------------------------------------------------
-
-function ScheduleSearchTable({ data }: { data: OceanSchedule[] }) {
-  const fmtDate = (d: string | null) => d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : '-'
-
-  const sorted = useMemo(() => [...data].sort((a, b) => {
-    const da = a.originDepartureDate ?? '', db = b.originDepartureDate ?? ''
-    return da.localeCompare(db)
-  }), [data])
-
-  // Track checked "special rate" rows by index
-  const [checked, setChecked] = useState<Set<number>>(new Set())
-  // Modal state for the special rate input placeholder
-  const [modalIdx, setModalIdx] = useState<number | null>(null)
-
-  // Reset checks when data changes
-  useEffect(() => { setChecked(new Set()); setModalIdx(null) }, [data])
-
-  const toggleCheck = (idx: number) =>
-    setChecked(prev => { const n = new Set(prev); if (n.has(idx)) n.delete(idx); else n.add(idx); return n })
-
-  const COLS = ['CARRIER', 'SERVICE', 'VESSEL / VOYAGE', 'ORIGIN', 'DESTINATION', 'ETD', 'ETA', 'TRANSIT', 'TYPE', 'BK CUTOFF', 'SPECIAL RATE', 'ACTION']
-
-  const scheduleName = (s: OceanSchedule) =>
-    `${s.carrierName || s.scac || '-'} ${s.vesselName || '-'}${s.voyageNumber ? ` / ${s.voyageNumber}` : ''}`
-
-  const modalRow = modalIdx !== null ? sorted[modalIdx] : undefined
-
-  return (
-    <div className="flex flex-col gap-1.5">
-      <div className="px-0.5 text-label text-fg-muted">
-        {sorted.length} schedule{sorted.length !== 1 ? 's' : ''} found
-      </div>
-      <div className="overflow-hidden rounded-card border border-line">
-        <div className="relative max-h-[540px] overflow-x-auto">
-          <table className="w-full border-collapse">
-            <thead className="sticky top-0 z-10">
-              <tr className="bg-primary">
-                {COLS.map((h, i) => (
-                  <th key={h} className={cn(SEARCH_TH, i === 0 && 'border-l-0', (h === 'SPECIAL RATE' || h === 'ACTION') && 'text-center')}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {sorted.length === 0 && (
-                <tr><td colSpan={COLS.length} className="p-0"><EmptyState title="No schedules found." /></td></tr>
-              )}
-              {sorted.map((s, i) => (
-                <tr key={`${s.scac}-${s.vesselName}-${s.voyageNumber}-${i}`} className={i % 2 ? 'bg-canvas' : undefined}>
-                  <td className={cn(SEARCH_TD, 'border-l-0 font-semibold')}>
-                    <div>{s.carrierName || s.scac || '-'}</div>
-                    {s.scac && s.carrierName && <div className="font-normal text-fg-muted">{s.scac}</div>}
-                  </td>
-                  <td className={SEARCH_TD}>{s.serviceName || '-'}</td>
-                  <td className={SEARCH_TD}>
-                    <div className="flex items-center gap-1">
-                      <Ship size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
-                      <span>{s.vesselName || '-'}{s.voyageNumber ? ` / ${s.voyageNumber}` : ''}</span>
-                    </div>
-                  </td>
-                  <td className={SEARCH_TD}>
-                    {s.originCityName || s.originUnloc || '-'}
-                    {s.originUnloc && s.originCityName && <div className="text-fg-muted">{s.originUnloc}</div>}
-                  </td>
-                  <td className={SEARCH_TD}>
-                    {s.destinationCityName || s.destinationUnloc || '-'}
-                    {s.destinationUnloc && s.destinationCityName && <div className="text-fg-muted">{s.destinationUnloc}</div>}
-                  </td>
-                  <td className={cn(SEARCH_TD, 'whitespace-nowrap')}>{fmtDate(s.originDepartureDate)}</td>
-                  <td className={cn(SEARCH_TD, 'whitespace-nowrap')}>{fmtDate(s.destinationArrivalDate)}</td>
-                  <td className={cn(SEARCH_TD, 'text-center font-semibold')}>
-                    {s.totalDuration != null ? `${s.totalDuration}d` : '-'}
-                  </td>
-                  <td className={SEARCH_TD}>
-                    {s.scheduleType ? (
-                      <Badge tone={s.scheduleType === 'direct' ? 'success' : 'warning'}>{s.scheduleType === 'direct' ? 'Direct' : 'T/S'}</Badge>
-                    ) : '-'}
-                  </td>
-                  <td className={cn(SEARCH_TD, 'whitespace-nowrap')}>{fmtDate(s.bkCutoff)}</td>
-                  {/* Special Rate checkbox */}
-                  <td className={cn(SEARCH_TD, 'text-center')}>
-                    <Checkbox
-                      checked={checked.has(i)}
-                      onChange={() => toggleCheck(i)}
-                      aria-label={`Special rate for ${scheduleName(s)}`}
-                      className="flex justify-center"
-                    />
-                  </td>
-                  {/* Action button */}
-                  <td className={cn(SEARCH_TD, 'text-center')}>
-                    <Button size="sm" onClick={() => setModalIdx(i)}>Input Rate</Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Special rate input modal (placeholder) */}
-      {modalRow && (
-        <Modal
-          isOpen
-          onClose={() => setModalIdx(null)}
-          title="Special Rate Input"
-          size="sm"
-          footer={<Button onClick={() => setModalIdx(null)}>Close</Button>}
-        >
-          <p className="m-0 text-label text-fg-muted">
-            {modalRow.carrierName || modalRow.scac || '-'}
-            {' - '}
-            {modalRow.vesselName || '-'}
-            {modalRow.voyageNumber ? ` / ${modalRow.voyageNumber}` : ''}
-          </p>
-          <p className="m-0 text-label text-fg-muted">
-            {modalRow.originCityName || modalRow.originUnloc || '-'}
-            {' → '}
-            {modalRow.destinationCityName || modalRow.destinationUnloc || '-'}
-            {modalRow.originDepartureDate ? ` · ETD ${fmtDate(modalRow.originDepartureDate)}` : ''}
-          </p>
-          <div className="rounded-card border border-dashed border-line bg-canvas p-6 text-center text-control text-fg-muted">
-            Special rate input
-          </div>
-        </Modal>
-      )}
-    </div>
-  )
-}
-
-// ---------------------------------------------------------------------------
 // Port pair rows (shared by both tabs)
 // ---------------------------------------------------------------------------
 
@@ -538,12 +406,22 @@ function PortPairRows({ pairs, onUpdate, onRemove, onAdd }: {
 }
 
 // ---------------------------------------------------------------------------
-// Main Schedules page - tabbed: Schedule Rates | Search Schedules
+// Main Schedules page - tabbed: Schedules | Search Schedules
 // ---------------------------------------------------------------------------
 
 interface SchedulesProps {
   onFlash: (msg: string) => void
 }
+
+/** Liner filter fallback: SCACs for liners stored without one, and the whole list when no liner has a SCAC. */
+const COMMON_SCHEDULE_LINERS = [
+  { name: 'Maersk', scac: 'MAEU' },
+  { name: 'MSC', scac: 'MSCU' },
+  { name: 'CMA CGM', scac: 'CMDU' },
+  { name: 'Hapag-Lloyd', scac: 'HLCU' },
+  { name: 'ONE', scac: 'ONEY' },
+  { name: 'Evergreen', scac: 'EGLV' },
+]
 
 export default function Schedules({ onFlash }: SchedulesProps) {
   const [activeTab, setActiveTab] = useState<'rates' | 'search'>('rates')
@@ -553,7 +431,7 @@ export default function Schedules({ onFlash }: SchedulesProps) {
   useEffect(() => { apiGetLiners().then(setLinerList).catch(() => {}) }, [])
 
   // ====================================================================
-  // TAB 1 - Schedule Rates (enriched)
+  // TAB 1 - Schedules (enriched schedule rates)
   // ====================================================================
   const [portPairs, setPortPairs] = useState<{ origin: string; destination: string }[]>([
     { origin: '', destination: '' },
@@ -563,24 +441,38 @@ export default function Schedules({ onFlash }: SchedulesProps) {
   const updatePair = (idx: number, field: 'origin' | 'destination', value: string) =>
     setPortPairs(prev => prev.map((p, i) => i === idx ? { ...p, [field]: value } : p))
 
-  const [selectedLiners, setSelectedLiners] = useState<string[]>([])
-  const linerLabelMap = useMemo(() => {
-    const m = new Map<string, string>()
-    for (const l of linerList) m.set(l.name, linerDisplay(l))
-    return m
+  // Liner filter, sent to the backend as one SCAC ('' = all liners)
+  const [dbScac, setDbScac] = useState('')
+  // The SCAC of the last finished search (null = not searched yet)
+  const [searchedScac, setSearchedScac] = useState<string | null>(null)
+  const searched = searchedScac !== null
+  const dbLiners = useMemo(() => {
+    const byScac = new Map<string, string>()
+    for (const liner of linerList) {
+      const fallback = COMMON_SCHEDULE_LINERS.find(l => l.name.toUpperCase() === liner.name.trim().toUpperCase())
+      const scac = liner.scac?.trim().toUpperCase() || fallback?.scac
+      if (scac) byScac.set(scac, linerDisplay({ ...liner, scac }))
+    }
+    if (byScac.size === 0) {
+      for (const { name, scac } of COMMON_SCHEDULE_LINERS) byScac.set(scac, `${name} – ${scac}`)
+    }
+    return byScac
   }, [linerList])
-  const formatLinerLabel = (name: string) => linerLabelMap.get(name) ?? name
+  const dbLinerOptions = useMemo(
+    () => [{ value: '', label: 'All liners' }, ...Array.from(dbLiners, ([scac, label]) => ({ value: scac, label }))],
+    [dbLiners],
+  )
+
+  // Cargo ready date + weeks out + direct only - mirrors the Search Schedules tab
+  const today = useMemo(() => todayISO(), [])
+  const [dbCargoReadyDate, setDbCargoReadyDate] = useState(today)
+  const [dbWeeksOut, setDbWeeksOut] = useState(4)
+  const [dbDirectOnly, setDbDirectOnly] = useState(false)
 
   const [aggRaw, setAggRaw] = useState<AggregateScheduleRatesResponse>({})
   const [loading, setLoading] = useState(false)
-  const [searched, setSearched] = useState(false)
 
   const pivot = useMemo(() => pivotScheduleData(aggRaw), [aggRaw])
-  const filteredRows = useMemo(() => {
-    if (selectedLiners.length === 0) return pivot.rows
-    const set = new Set(selectedLiners.map(l => l.toLowerCase()))
-    return pivot.rows.filter(r => r.linerName && set.has(r.linerName.toLowerCase()))
-  }, [pivot.rows, selectedLiners])
 
   const validPairs = portPairs.filter(p => p.origin.length === 5 && p.destination.length === 5)
   const canSearch = validPairs.length > 0 && !loading
@@ -589,10 +481,16 @@ export default function Schedules({ onFlash }: SchedulesProps) {
     if (!canSearch) return
     const portPairStr = validPairs.map(p => `${p.origin}:${p.destination}`).join(',')
     setLoading(true)
-    apiGetEnrichedScheduleRates({ port_pair: portPairStr })
+    apiGetEnrichedScheduleRates({
+      port_pair: portPairStr,
+      cargo_ready_date: dbCargoReadyDate || undefined,
+      weeks_out: dbWeeksOut || undefined,
+      direct_only: dbDirectOnly || undefined,
+      scac: dbScac || undefined,
+    })
       .then(setAggRaw)
       .catch(() => { setAggRaw({}); onFlash('Failed to load schedule rates') })
-      .finally(() => { setLoading(false); setSearched(true) })
+      .finally(() => { setLoading(false); setSearchedScac(dbScac) })
   }
 
   // ====================================================================
@@ -606,16 +504,15 @@ export default function Schedules({ onFlash }: SchedulesProps) {
   const updateSearchPair = (idx: number, field: 'origin' | 'destination', value: string) =>
     setSearchPairs(prev => prev.map((p, i) => i === idx ? { ...p, [field]: value } : p))
 
-  // SCAC selection (store SCAC codes, display "Name – SCAC")
+  // Carrier selection - store SCACs directly, display "Name – SCAC" via formatScacLabel
   const [selectedScacs, setSelectedScacs] = useState<string[]>([])
   const scacLiners = useMemo(() => linerList.filter(l => l.scac), [linerList])
-  const scacSuggestions = useMemo(() => scacLiners.map(l => l.scac!), [scacLiners])
+  const scacSuggestions = useMemo(() => [...new Set(scacLiners.map(l => l.scac!))], [scacLiners])
   const formatScacLabel = (scac: string) => {
     const l = scacLiners.find(x => x.scac === scac)
     return l ? `${l.name} – ${scac}` : scac
   }
 
-  const today = useMemo(() => todayISO(), [])
   const [searchDate, setSearchDate] = useState(today)
   const [weeksOut, setWeeksOut] = useState(4)
   const [directOnly, setDirectOnly] = useState(false)
@@ -668,7 +565,7 @@ export default function Schedules({ onFlash }: SchedulesProps) {
       {/* Tab bar */}
       <div className="mb-4 flex border-0 border-b-2 border-line-soft">
         <button type="button" aria-pressed={activeTab === 'rates'} onClick={() => setActiveTab('rates')} className={tabClass(activeTab === 'rates')}>
-          Schedule Rates
+          Schedules
         </button>
         <button type="button" aria-pressed={activeTab === 'search'} onClick={() => setActiveTab('search')} className={tabClass(activeTab === 'search')}>
           Search Schedules
@@ -676,25 +573,28 @@ export default function Schedules({ onFlash }: SchedulesProps) {
       </div>
 
       {/* ================================================================
-          TAB 1 - Schedule Rates
+          TAB 1 - Schedules
           ================================================================ */}
       <div className={activeTab === 'rates' ? 'block' : 'hidden'}>
         {/* Search form */}
         <div className={CARD}>
           <PortPairRows pairs={portPairs} onUpdate={updatePair} onRemove={removePair} onAdd={addPair} />
 
-          <Field label="Filter by Liner (optional)" hint="Leave empty to show all liners.">
-            {ids => (
-              <TagInput
-                {...ids}
-                values={selectedLiners}
-                onChange={setSelectedLiners}
-                suggestions={[...new Set(linerList.map(l => l.name))]}
-                placeholder="Type to add liners..."
-                formatLabel={formatLinerLabel}
-              />
-            )}
-          </Field>
+          {/* Liner + date + options row - mirrors the Search Schedules tab */}
+          <div className="flex flex-wrap items-end gap-4">
+            <Field label="Filter by Liner">
+              {ids => <Select {...ids} className="w-[240px]" value={dbScac} onChange={setDbScac} options={dbLinerOptions} />}
+            </Field>
+            <Field label="Cargo Ready Date">
+              {ids => <DatePicker {...ids} className="w-[160px]" value={dbCargoReadyDate} onChange={setDbCargoReadyDate} />}
+            </Field>
+            <Field label="Weeks Out">
+              {ids => <NumberInput {...ids} className="w-20" value={dbWeeksOut} onChange={e => setDbWeeksOut(Number(e.target.value))} min={1} max={12} />}
+            </Field>
+            <div className="flex h-8 items-center">
+              <Checkbox checked={dbDirectOnly} onChange={setDbDirectOnly}>Direct only</Checkbox>
+            </div>
+          </div>
 
           <div className="flex justify-end">
             <Button variant="primary" icon={<Search size={14} aria-hidden="true" />} isPending={loading} onClick={handleSearch} disabled={!canSearch}>
@@ -704,20 +604,20 @@ export default function Schedules({ onFlash }: SchedulesProps) {
         </div>
 
         {/* Results */}
-        {loading && filteredRows.length === 0 && <LoadingState label="Searching schedule rates..." />}
-        {!loading && searched && filteredRows.length === 0 && (
+        {loading && pivot.rows.length === 0 && <LoadingState label="Searching schedule rates..." />}
+        {!loading && searched && pivot.rows.length === 0 && (
           <div className="rounded-card border border-line-soft bg-canvas">
-            <EmptyState title={`No schedule rates found for the selected port pairs${selectedLiners.length > 0 ? ' and liner filter' : ''}.`} />
+            <EmptyState title={`No schedule rates found for the selected port pairs${searchedScac ? ` and ${dbLiners.get(searchedScac) ?? searchedScac}` : ''}.`} />
           </div>
         )}
-        {filteredRows.length > 0 && (
+        {pivot.rows.length > 0 && (
           <>
             {loading && (
               <div className="mb-2 flex items-center gap-1.5 text-label text-fg-muted">
                 <Loader2 size={14} aria-hidden="true" className="animate-spin" /> Updating results...
               </div>
             )}
-            <PivotRateTable rows={filteredRows} rateTypes={pivot.rateTypes} containerTypes={pivot.containerTypes} />
+            <PivotRateTable rows={pivot.rows} rateTypes={pivot.rateTypes} containerTypes={pivot.containerTypes} />
           </>
         )}
         {!searched && !loading && (
@@ -734,14 +634,21 @@ export default function Schedules({ onFlash }: SchedulesProps) {
           <PortPairRows pairs={searchPairs} onUpdate={updateSearchPair} onRemove={removeSearchPair} onAdd={addSearchPair} />
 
           {/* Carrier / SCAC selection */}
-          <Field label="Carriers" required hint="Select one or more carriers to search their schedules.">
+          <Field
+            label="Carriers"
+            required
+            hint={scacSuggestions.length === 0
+              ? undefined
+              : `Select one or more carriers to search their schedules.${selectedScacs.length > 0 ? ` SCACs: ${selectedScacs.join(', ')}` : ''}`}
+            error={scacSuggestions.length === 0 ? 'No liners with SCAC codes found. Populate SCAC codes in the liners table.' : undefined}
+          >
             {ids => (
               <TagInput
                 {...ids}
                 values={selectedScacs}
                 onChange={setSelectedScacs}
                 suggestions={scacSuggestions}
-                placeholder="Type carrier name or SCAC code..."
+                placeholder="Type carrier name or SCAC..."
                 formatLabel={formatScacLabel}
               />
             )}
@@ -788,7 +695,7 @@ export default function Schedules({ onFlash }: SchedulesProps) {
                 <Loader2 size={14} aria-hidden="true" className="animate-spin" /> Updating results...
               </div>
             )}
-            <ScheduleSearchTable data={searchResults} />
+            <ScheduleSearchTable data={searchResults} linerList={linerList} onFlash={onFlash} />
           </>
         )}
         {!searchSearched && !searchLoading && (

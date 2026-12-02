@@ -6,7 +6,10 @@ import type { AggregateScheduleRatesResponse, OceanSchedule } from '../../types'
 import { todayISO } from '../ui'
 import Schedules from './Schedules'
 
-const api = vi.hoisted(() => ({ apiGetLiners: vi.fn(), apiGetEnrichedScheduleRates: vi.fn(), apiSearchSchedulesBulk: vi.fn(), apiValidatePort: vi.fn() }))
+const api = vi.hoisted(() => ({
+  apiGetLiners: vi.fn(), apiGetEnrichedScheduleRates: vi.fn(), apiSearchSchedulesBulk: vi.fn(), apiValidatePort: vi.fn(),
+  apiSaveSchedules: vi.fn(), apiCreateAdhocRate: vi.fn(), apiPatchAdhocRate: vi.fn(), apiDeleteAdhocRate: vi.fn(),
+}))
 vi.mock('../../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../api')>()), ...api }))
 
 type User = ReturnType<typeof userEvent.setup>
@@ -64,7 +67,16 @@ beforeEach(() => {
   api.apiValidatePort.mockImplementation(async (q: string) => ({
     status: 'valid', port: { port_code: q.toUpperCase(), port_name: q.toUpperCase(), country: '', country_code: '' },
   }))
+  api.apiSaveSchedules.mockResolvedValue([501, 502])
+  api.apiCreateAdhocRate.mockResolvedValue({ adhoc_id: 77, schedule_id: 601 })
+  api.apiPatchAdhocRate.mockResolvedValue({})
+  api.apiDeleteAdhocRate.mockResolvedValue(undefined)
 })
+
+const pickOption = async (user: User, trigger: HTMLElement, name: string) => {
+  await user.click(trigger)
+  await user.click(await screen.findByRole('option', { name }))
+}
 
 describe('port pair names', () => {
   it('names each port field by its column and row, and keeps the placeholder', async () => {
@@ -77,8 +89,8 @@ describe('port pair names', () => {
   })
 })
 
-describe('Schedule Rates tab', () => {
-  it('searches the valid port pairs, shows a busy button, and the chip and liner filters narrow the rows identically', async () => {
+describe('Schedules tab', () => {
+  it('searches the valid port pairs with the default filters, shows a busy button, the chips narrow the rows, and the liner filter is sent as a SCAC', async () => {
     let resolve!: (v: AggregateScheduleRatesResponse) => void
     api.apiGetEnrichedScheduleRates.mockImplementationOnce(() => new Promise(r => { resolve = r }))
     const { user } = renderPage()
@@ -102,7 +114,9 @@ describe('Schedule Rates tab', () => {
 
     await user.dblClick(search)
     expect(api.apiGetEnrichedScheduleRates).toHaveBeenCalledTimes(1)
-    expect(api.apiGetEnrichedScheduleRates).toHaveBeenCalledWith({ port_pair: 'LKCMB:SGSIN,CNSHA:DEHAM' })
+    expect(api.apiGetEnrichedScheduleRates.mock.calls[0][0]).toStrictEqual({
+      port_pair: 'LKCMB:SGSIN,CNSHA:DEHAM', cargo_ready_date: todayISO(), weeks_out: 4, direct_only: undefined, scac: undefined,
+    })
     expect(search).toHaveAttribute('aria-busy', 'true')
     expect(screen.getByRole('status')).toHaveTextContent('Searching schedule rates...')
     resolve(ENRICHED)
@@ -134,19 +148,69 @@ describe('Schedule Rates tab', () => {
     await user.click(screen.getByRole('button', { name: 'Clear filters' }))
     expect(count()).toBe('3 schedules')
 
-    // Liner tag filter (parent filter)
-    const liner = screen.getByRole('combobox', { name: 'Filter by Liner (optional)' })
-    await user.type(liner, 'MSC{Enter}')
-    expect(count()).toBe('2 schedules')
+    // Liner filter: the backend filters by SCAC, the page shows what it returns
+    api.apiGetEnrichedScheduleRates.mockResolvedValueOnce({ 2: ENRICHED[2], 3: ENRICHED[3] })
+    await pickOption(user, screen.getByRole('button', { name: /Filter by Liner/ }), 'MSC – MSCU')
+    await user.click(search)
+    expect(api.apiGetEnrichedScheduleRates).toHaveBeenLastCalledWith(expect.objectContaining({ scac: 'MSCU' }))
+    await waitFor(() => expect(count()).toBe('2 schedules'))
   }, 20000)
 
-  it('shows the empty message when a liner filter matches nothing, and flashes a failed search', async () => {
+  it('sends the cargo ready date, weeks out and direct only filters', async () => {
+    const { user } = renderPage()
+    await typePort(user, 'Origin', 'LKCMB')
+    await typePort(user, 'Destination', 'SGSIN')
+    const date = screen.getByRole('group', { name: /Cargo Ready Date/ })
+    await user.click(within(date).getAllByRole('spinbutton')[0])
+    await user.keyboard('05012027')
+    const weeks = visible(screen.getAllByRole('spinbutton', { name: 'Weeks Out' }))[0]
+    await user.clear(weeks)
+    await user.type(weeks, '8')
+    await user.click(visible(screen.getAllByRole('checkbox', { name: 'Direct only' }))[0])
+    await pickOption(user, screen.getByRole('button', { name: /Filter by Liner/ }), 'CMA CGM – CMDU')
+    await user.click(screen.getByRole('button', { name: 'Search Rates' }))
+    expect(api.apiGetEnrichedScheduleRates.mock.calls[0][0]).toStrictEqual({
+      port_pair: 'LKCMB:SGSIN', cargo_ready_date: '2027-01-05', weeks_out: 8, direct_only: true, scac: 'CMDU',
+    })
+
+    // Back to all liners, empty weeks: both left out
+    await pickOption(user, screen.getByRole('button', { name: /Filter by Liner/ }), 'All liners')
+    await user.clear(weeks)
+    await user.click(screen.getByRole('button', { name: 'Search Rates' }))
+    expect(api.apiGetEnrichedScheduleRates).toHaveBeenLastCalledWith(expect.objectContaining({ weeks_out: undefined, scac: undefined }))
+  })
+
+  it('fills missing liner SCACs from the common list, and offers the whole list when no liner has one', async () => {
+    api.apiGetLiners.mockResolvedValueOnce([
+      { lin_id: 1, name: 'CMA CGM', scac: 'cmdu ', is_on_intra: true, has_portal: false },
+      { lin_id: 3, name: ' Maersk', scac: null, is_on_intra: true, has_portal: false },
+      { lin_id: 4, name: 'Local Liner', scac: null, is_on_intra: false, has_portal: false },
+    ])
+    const { user } = renderPage()
+    await waitFor(() => expect(api.apiGetLiners).toHaveBeenCalled())
+    await user.click(screen.getByRole('button', { name: /Filter by Liner/ }))
+    expect((await screen.findAllByRole('option')).map(o => o.textContent)).toEqual(['All liners', 'CMA CGM – CMDU', ' Maersk – MAEU'])
+    await user.keyboard('{Escape}')
+  })
+
+  it('falls back to the common liners when the liner list is empty', async () => {
+    api.apiGetLiners.mockResolvedValueOnce([])
+    const { user } = renderPage()
+    await user.click(screen.getByRole('button', { name: /Filter by Liner/ }))
+    expect((await screen.findAllByRole('option')).map(o => o.textContent)).toEqual([
+      'All liners', 'Maersk – MAEU', 'MSC – MSCU', 'CMA CGM – CMDU', 'Hapag-Lloyd – HLCU', 'ONE – ONEY', 'Evergreen – EGLV',
+    ])
+    await user.keyboard('{Escape}')
+  })
+
+  it('names the searched liner in the empty message, and flashes a failed search', async () => {
+    api.apiGetEnrichedScheduleRates.mockResolvedValueOnce({})
     const { user, onFlash } = renderPage()
     await typePort(user, 'Origin', 'LKCMB')
     await typePort(user, 'Destination', 'SGSIN')
-    await user.type(screen.getByRole('combobox', { name: 'Filter by Liner (optional)' }), 'Maersk{Enter}')
+    await pickOption(user, screen.getByRole('button', { name: /Filter by Liner/ }), 'MSC – MSCU')
     await user.click(screen.getByRole('button', { name: 'Search Rates' }))
-    expect(await screen.findByText('No schedule rates found for the selected port pairs and liner filter.')).toBeInTheDocument()
+    expect(await screen.findByText('No schedule rates found for the selected port pairs and MSC – MSCU.')).toBeInTheDocument()
 
     api.apiGetEnrichedScheduleRates.mockRejectedValueOnce(new Error('down'))
     await user.click(screen.getByRole('button', { name: 'Search Rates' }))
@@ -177,10 +241,11 @@ describe('Search Schedules tab', () => {
 
     await user.click(within(date).getAllByRole('spinbutton')[0])
     await user.keyboard('10122026')
-    const weeks = screen.getByRole('spinbutton', { name: 'Weeks Out' })
+    const weeks = visible(screen.getAllByRole('spinbutton', { name: 'Weeks Out' }))[0]
     await user.clear(weeks)
     await user.type(weeks, '6')
-    await user.click(screen.getByRole('checkbox', { name: 'Direct only' }))
+    const direct = visible(screen.getAllByRole('checkbox', { name: 'Direct only' }))[0]
+    await user.click(direct)
 
     const search = visible(screen.getAllByRole('button', { name: 'Search Schedules' })).at(-1)!
     await user.dblClick(search)
@@ -198,37 +263,167 @@ describe('Search Schedules tab', () => {
 
     // Empty weeks falls back to 4; Direct only off is left undefined
     await user.clear(weeks)
-    await user.click(screen.getByRole('checkbox', { name: 'Direct only' }))
+    await user.click(direct)
     await user.click(search)
     expect(api.apiSearchSchedulesBulk).toHaveBeenLastCalledWith(expect.objectContaining({ weeksOut: 4, directOnly: undefined }))
   }, 20000)
 
-  it('toggles a special-rate checkbox and opens the Special Rate Input dialog from the keyboard', async () => {
-    const { user, onFlash } = renderPage()
+  it('lists the chosen SCACs in the carrier hint, under the new placeholder', async () => {
+    const { user } = renderPage()
+    await user.click(screen.getAllByRole('button', { name: 'Search Schedules' })[0])
+    const carriers = screen.getByRole('combobox', { name: /Carriers/ })
+    await waitFor(() => expect(carriers).toHaveAccessibleDescription('Select one or more carriers to search their schedules.'))
+    expect(carriers).toHaveAttribute('placeholder', 'Type carrier name or SCAC...')
+    await user.type(carriers, 'MSCU{Enter}CMDU{Enter}{Escape}')
+    expect(carriers).toHaveAccessibleDescription('Select one or more carriers to search their schedules. SCACs: MSCU, CMDU')
+  })
+
+  it('warns when no liner has a SCAC code', async () => {
+    api.apiGetLiners.mockResolvedValueOnce([{ lin_id: 3, name: 'Maersk', scac: null, is_on_intra: true, has_portal: false }])
+    const { user } = renderPage()
+    await user.click(screen.getAllByRole('button', { name: 'Search Schedules' })[0])
+    await waitFor(() => expect(api.apiGetLiners).toHaveBeenCalled())
+    expect(screen.getByRole('combobox', { name: /Carriers/ }))
+      .toHaveAccessibleDescription('No liners with SCAC codes found. Populate SCAC codes in the liners table.')
+  })
+})
+
+describe('Search Schedules results', () => {
+  async function searchResults() {
+    const page = renderPage()
+    const { user } = page
     await user.click(screen.getAllByRole('button', { name: 'Search Schedules' })[0])
     await typePort(user, 'Origin', 'LKCMB')
     await typePort(user, 'Destination', 'DEHAM')
     await user.type(screen.getByRole('combobox', { name: /Carriers/ }), 'CMDU{Enter}{Escape}')
     await user.click(visible(screen.getAllByRole('button', { name: 'Search Schedules' })).at(-1)!)
+    await screen.findByText('2 schedules found')
+    return page
+  }
+  // Sorted by departure: CMA CGM (12 Dec) first, then MSC (14 Dec)
+  const CMA = 'CMA CGM JULES VERNE / 0FL5'
+  const MSC = 'MSC MSC GULSUN / FA248W'
+  const row = (name: string) => screen.getByRole('checkbox', { name: `Select ${name}` }).closest('tr')!
 
-    // Sorted by departure: CMA CGM (12 Dec) first
-    const cma = await screen.findByRole('checkbox', { name: 'Special rate for CMA CGM JULES VERNE / 0FL5' })
-    cma.focus()
-    await user.keyboard(' ')
-    expect(cma).toBeChecked()
-    expect(screen.getByRole('checkbox', { name: 'Special rate for MSC MSC GULSUN / FA248W' })).not.toBeChecked()
+  it('selects rows (select all is mixed for some) and saves them with the liner id looked up by SCAC', async () => {
+    const { user, onFlash } = await searchResults()
+    const save = screen.getByRole('button', { name: 'Save Selected' })
+    expect(save).toBeDisabled()
+    const all = screen.getByRole('checkbox', { name: 'Select all schedules' })
 
-    const input = screen.getAllByRole('button', { name: 'Input Rate' })[0]
+    await user.click(screen.getByRole('checkbox', { name: `Select ${MSC}` }))
+    expect(screen.getByText(/1 selected/)).toBeInTheDocument()
+    expect(all).toBePartiallyChecked()
+    await user.click(all)
+    expect(all).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: `Select ${CMA}` })).toBeChecked()
+    await user.click(screen.getByRole('button', { name: 'Save 2 Selected' }))
+
+    expect(api.apiSaveSchedules).toHaveBeenCalledTimes(1)
+    const saved = api.apiSaveSchedules.mock.calls[0][0] as OceanSchedule[]
+    expect(saved.map(s => [s.vesselName, s.linId])).toEqual([['JULES VERNE', 1], ['MSC GULSUN', 2]])
+    await waitFor(() => expect(onFlash).toHaveBeenCalledWith('Saved 2 schedules to database'))
+    expect(screen.getByRole('checkbox', { name: `Select ${CMA}` })).not.toBeChecked()
+    expect(screen.getByRole('button', { name: 'Save Selected' })).toBeDisabled()
+
+    api.apiSaveSchedules.mockRejectedValueOnce(new Error('down'))
+    await user.click(screen.getByRole('checkbox', { name: `Select ${CMA}` }))
+    await user.click(screen.getByRole('button', { name: 'Save 1 Selected' }))
+    await waitFor(() => expect(onFlash).toHaveBeenCalledWith('Failed to save schedules'))
+    expect(screen.getByRole('checkbox', { name: `Select ${CMA}` })).toBeChecked()
+  })
+
+  it('inputs, edits and deletes an adhoc rate for a row', async () => {
+    const { user, onFlash } = await searchResults()
+    expect(within(row(CMA)).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+
+    // Input from the keyboard; the dialog describes the schedule
+    const input = within(row(CMA)).getByRole('button', { name: 'Input Rate' })
     input.focus()
     await user.keyboard('{Enter}')
-    const dialog = await screen.findByRole('dialog', { name: 'Special Rate Input' })
+    const dialog = await screen.findByRole('dialog', { name: 'Input Adhoc Rate' })
     expect(dialog).toHaveTextContent('CMA CGM - JULES VERNE / 0FL5')
     expect(dialog).toHaveTextContent('Colombo → Hamburg · ETD 12 Dec')
-    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true))
+    const saveRate = within(dialog).getByRole('button', { name: 'Save Rate' })
+    expect(saveRate).toBeDisabled()
+
+    await user.type(within(dialog).getByRole('spinbutton', { name: /Rate \(USD\)/ }), '1200')
+    await user.click(within(within(dialog).getByRole('group', { name: /Valid From/ })).getAllByRole('spinbutton')[0])
+    await user.keyboard('20122026')
+    await user.click(within(within(dialog).getByRole('group', { name: /Valid To/ })).getAllByRole('spinbutton')[0])
+    await user.keyboard('10122026')
+    expect(saveRate).toBeEnabled()
+
+    // Valid To before Valid From is refused
+    await user.click(saveRate)
+    expect(onFlash).toHaveBeenCalledWith('Valid To must be on or after Valid From')
+    expect(api.apiCreateAdhocRate).not.toHaveBeenCalled()
+
+    await user.click(within(within(dialog).getByRole('group', { name: /Valid To/ })).getAllByRole('spinbutton')[0])
+    await user.keyboard('31122026')
+    await user.type(within(dialog).getByRole('spinbutton', { name: /TEUs/ }), '10')
+    await user.type(within(dialog).getByRole('textbox', { name: /Remark/ }), '  Peak season  ')
+    await user.click(saveRate)
+    expect(api.apiCreateAdhocRate).toHaveBeenCalledTimes(1)
+    const [schedule, fields] = api.apiCreateAdhocRate.mock.calls[0]
+    expect(schedule).toMatchObject({ vesselName: 'JULES VERNE', scac: 'CMDU', linId: 1 })
+    expect(fields).toStrictEqual({ rate: 1200, valid_from: '2026-12-20', valid_to: '2026-12-31', teus: 10, remark: 'Peak season' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(onFlash).toHaveBeenCalledWith('Adhoc rate saved')
+    expect(within(row(CMA)).getByText('$1,200')).toBeInTheDocument()
+    expect(within(row(MSC)).queryByText(/^\$/)).not.toBeInTheDocument()
+
+    // Edit: the form is pre-filled and saves with PATCH
+    await user.click(within(row(CMA)).getByRole('button', { name: 'Edit Rate' }))
+    const edit = await screen.findByRole('dialog', { name: 'Edit Adhoc Rate' })
+    const rateInput = within(edit).getByRole('spinbutton', { name: /Rate \(USD\)/ })
+    expect(rateInput).toHaveValue(1200)
+    expect(within(edit).getByRole('textbox', { name: /Remark/ })).toHaveValue('Peak season')
+    await user.clear(rateInput)
+    await user.type(rateInput, '1150.5')
+    await user.clear(within(edit).getByRole('spinbutton', { name: /TEUs/ }))
+    await user.click(within(edit).getByRole('button', { name: 'Save Rate' }))
+    expect(api.apiPatchAdhocRate).toHaveBeenCalledWith(77, { rate: 1150.5, valid_from: '2026-12-20', valid_to: '2026-12-31', remark: 'Peak season' })
+    expect(api.apiCreateAdhocRate).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(onFlash).toHaveBeenCalledWith('Adhoc rate updated'))
+    expect(within(row(CMA)).getByText('$1,150.5')).toBeInTheDocument()
+
+    // A failed delete keeps the rate; a successful one clears it
+    api.apiDeleteAdhocRate.mockRejectedValueOnce(new Error('down'))
+    await user.click(within(row(CMA)).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(onFlash).toHaveBeenCalledWith('Failed to delete adhoc rate'))
+    expect(within(row(CMA)).getByText('$1,150.5')).toBeInTheDocument()
+    await user.click(within(row(CMA)).getByRole('button', { name: 'Delete' }))
+    expect(api.apiDeleteAdhocRate).toHaveBeenLastCalledWith(77)
+    await waitFor(() => expect(onFlash).toHaveBeenCalledWith('Adhoc rate deleted'))
+    expect(within(row(CMA)).getByRole('button', { name: 'Input Rate' })).toBeInTheDocument()
+    expect(within(row(CMA)).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+  }, 20000)
+
+  it('keeps the dialog open and flashes when saving the adhoc rate fails, and Escape returns focus to the row', async () => {
+    api.apiCreateAdhocRate.mockRejectedValueOnce(new Error('down'))
+    const { user, onFlash } = await searchResults()
+    const input = within(row(MSC)).getByRole('button', { name: 'Input Rate' })
+    await user.click(input)
+    const dialog = await screen.findByRole('dialog', { name: 'Input Adhoc Rate' })
+    await user.type(within(dialog).getByRole('spinbutton', { name: /Rate \(USD\)/ }), '900')
+    await user.click(within(within(dialog).getByRole('group', { name: /Valid From/ })).getAllByRole('spinbutton')[0])
+    await user.keyboard('01122026')
+    await user.click(within(within(dialog).getByRole('group', { name: /Valid To/ })).getAllByRole('spinbutton')[0])
+    await user.keyboard('31122026')
+    await user.click(within(dialog).getByRole('button', { name: 'Save Rate' }))
+    await waitFor(() => expect(onFlash).toHaveBeenCalledWith('Failed to save adhoc rate'))
+    expect(api.apiCreateAdhocRate.mock.calls[0][1]).toStrictEqual({ rate: 900, valid_from: '2026-12-01', valid_to: '2026-12-31' })
+    expect(screen.getByRole('dialog', { name: 'Input Adhoc Rate' })).toBeInTheDocument()
+
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await waitFor(() => expect(input).toHaveFocus())
+    expect(within(row(MSC)).getByText('-', { selector: 'span' })).toBeInTheDocument()
+  })
 
+  it('flashes a failed search and shows the empty message', async () => {
+    const { user, onFlash } = await searchResults()
     api.apiSearchSchedulesBulk.mockRejectedValueOnce(new Error('down'))
     await user.click(visible(screen.getAllByRole('button', { name: 'Search Schedules' })).at(-1)!)
     await waitFor(() => expect(onFlash).toHaveBeenCalledWith('Failed to search schedules'))
