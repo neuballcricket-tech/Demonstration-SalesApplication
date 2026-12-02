@@ -4,7 +4,7 @@ Extra rules for `InlineStepForms.tsx` and `steps/` (forms in the right-hand pane
 
 ## Where the code is
 
-- A step's form is a `renderXStep(stepCtx, actionModal)` function in `steps/` (for example `steps/RecordCutoff.tsx`). `InlineStepForms.tsx` picks it by `actionKind` and calls it as a plain function, not as a component, so it must not call hooks. Everything it reads comes from `StepContext` (`steps/context.ts`).
+- A step's form is a `renderXStep(stepCtx, actionModal)` function in `steps/` (for example `steps/RecordCutoff.tsx`; Attach Release Order and Create BL take only `stepCtx`). `InlineStepForms.tsx` picks it by `actionKind` and calls it as a plain function, not as a component, so it must not call hooks. Everything it reads comes from `StepContext` (`steps/context.ts`).
 - What a step's buttons do is in `useWorkspaceActions.ts`: `handleAction` opens a step, `handleModalSubmit` saves it. Most cases call a function in `actions/` (one file per group of steps; `actions/params.ts` lists every value they can read). The five submits that wait for the server (send KYC, verify KYC, prepare quotation, send to customer, customer response) stay in `useWorkspaceActions.ts`, so the dialog closes in the same update as the rest of the click.
 
 ## Structure of an inline step
@@ -51,7 +51,7 @@ Extra rules for `InlineStepForms.tsx` and `steps/` (forms in the right-hand pane
 
 `ModalStepForms.tsx` has `ChoiceGroup` (decision buttons), `BookingSummary`, `CutoffDates`, `InfoNote` and `CardHead`.
 
-Use these before writing new markup, and move a piece out of the file only when another file needs it.
+Use these before writing new markup. Add a piece to `shared/components.tsx` only when more than one step, or `ModalStepForms.tsx`, needs it.
 
 ## Values
 

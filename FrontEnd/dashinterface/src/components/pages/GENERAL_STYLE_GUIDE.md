@@ -116,9 +116,9 @@ const CARD = 'rounded-card border border-line-soft bg-surface'
 
 `App.tsx` loads each page on first visit. Add a new page with `lazyPage(() => import('./components/pages/MyPage'))`, not with a plain import. A page unmounts when the user leaves it, so anything to keep belongs in `App.tsx`.
 
-A large page keeps its state, effects and handlers in the page file and puts its panels in a folder next to it: `workspace/` for `Workspace.tsx`, `rateCheck/` for `RateCheck.tsx`, `workspaceSteps/` for the step forms. A panel is a `renderX(ctx)` function called as a plain function, with no hooks inside; the page builds one `ctx` object before its `return` (the type is in the folder's `context.ts`).
+A large page keeps its effects and handlers in the page file and puts its panels in a folder next to it: `workspace/` for `Workspace.tsx`, `rateCheck/` for `RateCheck.tsx`, `workspaceSteps/` for the step forms. Rate Check's state is in `rateCheck/useRateCheckState.ts`; the other pages keep their state in the page file. A panel is a `renderX(ctx)` function called as a plain function, with no hooks inside; the page builds one `ctx` object before its `return` (the type is in the folder's `context.ts`). Small components shared by the panels sit next to them in the same folder.
 
-Types are in `src/types/` and backend calls in `src/api/`, one file per area. Import them from `../../types` and `../../api`, not from the area files. Shared request helpers are in `src/api/client.ts`.
+Types are in `src/types/` and backend calls in `src/api/`, one file per area. Import them from the `types` and `api` folders (their `index.ts`), not from the area files. Shared request helpers are in `src/api/client.ts`.
 
 ## Not covered by this guide
 
