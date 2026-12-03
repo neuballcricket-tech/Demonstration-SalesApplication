@@ -72,6 +72,12 @@ export interface ManualRateOption {
   schedule_id?: number
 }
 
+/** One container row's save: what it is called in messages ("FAK 40HC") and the option it resolves to (null on failure). */
+export interface ManualRateSave {
+  label: string
+  option: Promise<ManualRateOption | null>
+}
+
 /** The liner typed in the manual form: exact name, then name ignoring case, then SCAC. */
 export function findLiner(linerList: LinerRecord[], name: string): LinerRecord | undefined {
   const norm = name.trim().toLowerCase()

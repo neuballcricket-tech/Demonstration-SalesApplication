@@ -10,7 +10,7 @@ import { useRole } from '../../RoleContext'
 import { apiFetchAllRates, apiGetTradeLanes, apiGetEmployeesDb, apiGetAuthEmployees, apiCreateVesselRate, apiCreateFakRate, apiCreateSpecialRate, apiCreateRateRequest, apiPatchRateRequestProc, apiAddRateRequestOption, apiGetIncomingRateRequests, apiGetAggregateScheduleRates, apiGetEnrichedScheduleRates, BACKEND_ACTOR_ID } from '../../api'
 import { Button, Tooltip, uniqueItems, type Option } from '../ui'
 import { formatMoney, sortWithinCurrency } from '../../lib/money'
-import { MR_TAB_LABELS, allInLabel, findLiner, toRateOption, type ManualRateEntry, type ManualRateOption } from './rateCheck/manualRate'
+import { MR_TAB_LABELS, allInLabel, findLiner, toRateOption, type ManualRateEntry, type ManualRateOption, type ManualRateSave } from './rateCheck/manualRate'
 import { ROUTE_RATES_KEY, parseAggKey, pivotEnrichedData, toggleGroup, toggleRow, type SelectablePivotRow, type SelectablePivotResult } from './rateCheck/pivot'
 import { InquiryDetailsPanel } from './rateCheck/components'
 import { useRateCheckState } from './rateCheck/useRateCheckState'
@@ -294,9 +294,10 @@ export default function RateCheck({
 
     // Persist to backend - one POST per filled container row. Each save resolves to the option the brief sends.
     const scheduleId = linkedScheduleId
-    const saves: Promise<ManualRateOption | null>[] = []
+    const saves: ManualRateSave[] = []
+    // label names the rate type and container ("FAK 40HC") so a failure says which row to fix
     const trackSave = (request: Promise<Record<string, unknown>>, rateType: string, idKeys: string[], label: string) => {
-      saves.push(toRateOption(request, rateType, idKeys, scheduleId, message => onFlash(`ERROR saving ${label} rate: ${message}`)))
+      saves.push({ label, option: toRateOption(request, rateType, idKeys, scheduleId, message => onFlash(`ERROR saving ${label} rate: ${message}`)) })
     }
     manualRateSavesRef.current.set(entryId, saves)
     const inqId  = inquiry.inq_id
@@ -338,7 +339,7 @@ export default function RateCheck({
           schedule_id: linkedScheduleId,
         }
         console.log('[RateCheck] vessel-spot payload →', JSON.stringify(vesselPayload, null, 2))
-        trackSave(apiCreateVesselRate(vesselPayload), 'vessel_by_vessel_rate', ['sr_id', 'srid'], 'vessel')
+        trackSave(apiCreateVesselRate(vesselPayload), 'vessel_by_vessel_rate', ['sr_id', 'srid'], `vessel ${c.containerType}`)
       })
     } else if (mrTab === 'fak') {
       filledContainers.forEach(c => {
@@ -361,7 +362,7 @@ export default function RateCheck({
           issold: mrIsSold || undefined,
           surcharges: surchargePayload.length > 0 ? surchargePayload : undefined,
           schedule_id: linkedScheduleId,
-        }), 'fak_rates', ['fak_id'], 'FAK')
+        }), 'fak_rates', ['fak_id'], `FAK ${c.containerType}`)
       })
     } else {
       // special
@@ -387,7 +388,7 @@ export default function RateCheck({
           issold: mrIsSold || undefined,
           surcharges: surchargePayload.length > 0 ? surchargePayload : undefined,
           schedule_id: linkedScheduleId,
-        }), 'special_rate', ['sprid'], 'special')
+        }), 'special_rate', ['sprid'], `special ${c.containerType}`)
       })
     }
 
@@ -608,9 +609,12 @@ export default function RateCheck({
     if (isProcurement) {
       // Procurement: one PATCH carries is_given, the remark and every option. The backend replaces the
       // request's options with the ones sent, so options are not POSTed one by one (they would be wiped).
-      const manualOptions = await Promise.all(manualEntries.flatMap(entry => manualRateSavesRef.current.get(entry.id) ?? [null]))
-      if (manualOptions.some(option => option === null)) {
-        onFlash('One or more manual rates could not be saved. Remove the affected entry and add it again before sending.')
+      const manualSaves = manualEntries.flatMap(entry =>
+        manualRateSavesRef.current.get(entry.id) ?? [{ label: MR_TAB_LABELS[entry.tab], option: Promise.resolve(null) }])
+      const manualOptions = await Promise.all(manualSaves.map(save => save.option))
+      const failedLabels = manualSaves.filter((_, i) => manualOptions[i] === null).map(save => save.label)
+      if (failedLabels.length > 0) {
+        onFlash(`Not sent. These manual rates could not be saved: ${failedLabels.join(', ')}. Remove the affected entry and add it again before sending.`)
         return
       }
       const procOptions: ManualRateOption[] = manualOptions.filter((option): option is ManualRateOption => option !== null)

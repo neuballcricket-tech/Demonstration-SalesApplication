@@ -3,7 +3,7 @@ import type {
   Inquiry, ContainerLine, Employee, UnifiedRate, TradeLaneRecord, EmployeeRecord,
   IncomingScheduleDetail, AggregateScheduleRatesResponse,
 } from '../../../types'
-import type { ManualRateTab, MrContainerRate, ManualRateEntry, ManualRateOption } from './manualRate'
+import type { ManualRateTab, MrContainerRate, ManualRateEntry, ManualRateSave } from './manualRate'
 import type { SelectablePivotRow } from './pivot'
 
 // Every useState / useRef of the Rate Check page, in the original order and with the original initial values.
@@ -117,7 +117,7 @@ export function useRateCheckState({ inquiry, container, activeEmployee }: {
   // Numbers the manual entries (ids stay unique when two are added in the same millisecond)
   const manualEntrySequenceRef = useRef(0)
   // Per manual entry: the backend saves of its rate rows, each resolving to the rate option to send (null if the save failed)
-  const manualRateSavesRef = useRef(new Map<string, Promise<ManualRateOption | null>[]>())
+  const manualRateSavesRef = useRef(new Map<string, ManualRateSave[]>())
 
   return {
     mode, setMode, sidebarOpen, setSidebarOpen, dbRates, setDbRates, setDbLoading, dbSearched, setDbSearched,

@@ -745,19 +745,26 @@ describe('RateCheck manual rate entry', () => {
     consoleError.mockRestore()
   })
 
-  it('will not send the brief while a manual rate failed to save', async () => {
-    api.apiCreateFakRate.mockRejectedValue(new Error('Rate exists'))
+  // Open decisions #4 (3 Dec): show what failed and do not send. Undoing the saved rows waits for backend transactions.
+  it('names the container that failed to save and will not send the brief', async () => {
+    api.apiCreateFakRate.mockImplementation((payload: { container_type: string }) =>
+      payload.container_type === '40HC' ? Promise.reject(new Error('Rate exists')) : Promise.resolve({ fak_id: 801 }))
     const { user, onFlash, onGoToQuotations } = await openManualEntry()
     await user.click(within(screen.getByRole('group', { name: 'Rate type' })).getByRole('button', { name: 'FAK' }))
     await pick(user, / Liner$/, 'MSC – MSCU')
     await typeDate(user, 'Valid From', '01122026')
     await typeDate(user, 'Valid To', '31122026')
     await user.type(screen.getByRole('spinbutton', { name: 'Rate, row 1' }), '1500')
+    await user.click(screen.getByRole('button', { name: 'Add container' }))
+    await pick(user, /Container type, row 2/, '40 HC')
+    await user.type(screen.getByRole('spinbutton', { name: 'Rate, row 2' }), '1700')
     await user.click(screen.getByRole('button', { name: 'Add to brief' }))
-    await waitFor(() => expect(onFlash).toHaveBeenCalledWith('ERROR saving FAK rate: Rate exists'))
+    await waitFor(() => expect(api.apiCreateFakRate).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(onFlash).toHaveBeenCalledWith('ERROR saving FAK 40HC rate: Rate exists'))
+    expect(onFlash).not.toHaveBeenCalledWith(expect.stringContaining('FAK 20GP'))
     await user.click(screen.getByRole('button', { name: /Review/ }))
     await user.click(screen.getByRole('button', { name: 'Push to Sales (1 rate)' }))
-    await waitFor(() => expect(onFlash).toHaveBeenCalledWith('One or more manual rates could not be saved. Remove the affected entry and add it again before sending.'))
+    await waitFor(() => expect(onFlash).toHaveBeenCalledWith('Not sent. These manual rates could not be saved: FAK 40HC. Remove the affected entry and add it again before sending.'))
     expect(api.apiPatchRateRequestProc).not.toHaveBeenCalled()
     expect(onGoToQuotations).not.toHaveBeenCalled()
   })
