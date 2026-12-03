@@ -55,7 +55,8 @@ export async function throwApiError(method: string, path: string, res: Response)
 
 /**
  * Bearer token returned by POST /auth/switch-user, kept in memory only (never in storage).
- * Sent on the port validate/create calls, which require it.
+ * The app no longer calls switch-user (the backend has no such route yet), so this stays unset
+ * until real sign-in arrives; the port calls send it only when one is set.
  */
 let sessionBearerToken: string | undefined
 

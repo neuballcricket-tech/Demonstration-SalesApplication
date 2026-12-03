@@ -243,7 +243,7 @@ export async function apiGetTradeLanes(): Promise<TradeLaneRecord[]> {
 }
 
 // ---------------------------------------------------------------------------
-// Ports (validate / create) - these routes need the switch-user bearer token
+// Ports (validate / create) - send the session bearer token when one is set
 // ---------------------------------------------------------------------------
 
 export interface PortNew {
