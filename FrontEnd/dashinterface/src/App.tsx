@@ -25,7 +25,6 @@ import {
   apiAdvanceWorkflow, apiGetInquiry,
   apiPatchInquiry, apiPatchCommodity, apiPatchContainer, apiDeleteInquiry,
   BE_STAGE_TO_FE,
-  apiSwitchUser,
   apiGetLiners,
   apiGetPendingConfirmationBookings, type PendingConfirmationBooking,
   apiFetchCompletedRateRequests, apiGetUnsentQuotations, apiGetSentQuotations, apiGetAcceptedQuotations,
@@ -93,8 +92,7 @@ export default function App() {
       tryLoad('loadAppData', 'the KYC queue', apiGetKycPendingClients().then(setKycPendingClients)),
       tryLoad('loadAppData', 'KYC requests', apiGetKycRequests().then(setKycRequests)),
       inquiriesLoad,
-      // Workspace lists - fetched here (after apiSwitchUser) so the backend has the user context for
-      // employee-scoped endpoints
+      // Workspace lists (employee-scoped endpoints)
       loadWorkspaceLists('loadAppData', false),
     ], loadAppData)
   }
@@ -127,11 +125,9 @@ export default function App() {
     sessionStorage.setItem('loggedInEmployeeId', String(empId))
     setLoggedInEmployeeId(empId)
     setActiveEmployeeId(empId)
-    // Switch backend user context, then re-fetch all employee-scoped data. Load even when switch-user fails
-    // (the current backend has no /auth/switch-user), as startup does.
-    apiSwitchUser(empId)
-      .catch(err => console.warn('Failed to switch user on backend:', err))
-      .then(() => loadAppData())
+    // The backend has no /auth/switch-user (it runs every request as its test employee until real
+    // sign-in arrives), so load straight away.
+    loadAppData()
   }
 
   const handleLogout = () => {
@@ -273,7 +269,7 @@ export default function App() {
   const [kycPendingClients, setKycPendingClients] = useState<KycPendingClient[]>([])
   const [kycRequests, setKycRequests] = useState<KycRequestRecord[]>([])
   const [initState, setInitState] = useState<'loading' | 'ready' | 'error'>('loading')
-  // Workspace lists - fetched after apiSwitchUser so the backend has the right user context
+  // Workspace lists (employee-scoped endpoints)
   const [completedRateRequests, setCompletedRateRequests] = useState<CompletedRateRequest[]>([])
   const [unsentQuotations, setUnsentQuotations] = useState<UnsentQuotation[]>([])
   const [sentQuotations, setSentQuotations] = useState<SentQuotationRow[]>([])
@@ -287,14 +283,12 @@ export default function App() {
   // ---- Initialise app state ----
   useEffect(() => {
     // Only load data on startup if user is already logged in (valid session).
-    // If not logged in, Login screen is shown and handleLogin will call loadAppData after switch-user.
+    // If not logged in, Login screen is shown and handleLogin will call loadAppData.
     if (!loggedInEmployeeId) {
       setInitState('ready')
       return
     }
-    apiSwitchUser(loggedInEmployeeId)
-      .catch(() => console.warn('[startup] switch-user failed'))
-      .then(() => loadAppData())
+    loadAppData()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Read when the answers arrive: a Retry runs a refreshData from an earlier render

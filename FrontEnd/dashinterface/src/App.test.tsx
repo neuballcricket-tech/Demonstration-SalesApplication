@@ -752,21 +752,39 @@ describe('App sign-in', () => {
     sessionStorage.clear()
   })
 
-  it('loads the data after sign-in even when the backend has no switch-user endpoint', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const rows = [{ inq_id: 1, cli_id: 1, name: 'Client 1', origin: 'LKCMB', destination: 'DEHAM', service_mode: 'PORT_TO_PORT', com_id: 10, cont_id: 100, commodity_type: 'General', container_type: '20GP', qty: 1, is_fully_loaded: true }]
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+  const rows = [{ inq_id: 1, cli_id: 1, name: 'Client 1', origin: 'LKCMB', destination: 'DEHAM', service_mode: 'PORT_TO_PORT', com_id: 10, cont_id: 100, commodity_type: 'General', container_type: '20GP', qty: 1, is_fully_loaded: true }]
+  const stubBackend = () => {
+    const fetchMock = vi.fn(async (url: string) => {
       const path = new URL(url, 'http://localhost').pathname
-      if (path.includes('/auth/switch-user/')) return new Response('{"detail":"Not Found"}', { status: 404, headers: { 'Content-Type': 'application/json' } })
       const body = path.endsWith('/inquiries/inquiries') ? rows : []
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
-    }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    return fetchMock
+  }
+  // The backend has no /auth/switch-user (backend review, 3 Dec), so the app no longer calls it
+  const switchUserCalls = (fetchMock: ReturnType<typeof stubBackend>) =>
+    fetchMock.mock.calls.filter(([url]) => String(url).includes('/auth/switch-user'))
+
+  it('loads the data after sign-in without calling switch-user', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const fetchMock = stubBackend()
     const user = userEvent.setup({ delay: null })
     renderApp()
     await user.click(await screen.findByRole('button', { name: /^IT-AD/ }))
     await user.type(screen.getByLabelText('Password'), 'it-ad-9x')
     await user.click(screen.getByRole('button', { name: 'Sign In' }))
     expect(await screen.findByRole('listitem')).toHaveTextContent('General')
+    expect(switchUserCalls(fetchMock)).toHaveLength(0)
+  })
+
+  it('loads the data for a saved session without calling switch-user', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    sessionStorage.setItem('loggedInEmployeeId', '9')
+    const fetchMock = stubBackend()
+    renderApp()
+    expect(await screen.findByRole('listitem')).toHaveTextContent('General')
+    expect(switchUserCalls(fetchMock)).toHaveLength(0)
   })
 })
 
