@@ -66,6 +66,24 @@ describe('request helpers', () => {
     await expect(del('/x')).resolves.toEqual({ deleted: 3 })
   })
 
+  // The 3 Dec backend build returns decimals as strings ("1550.00"); the app works with numbers
+  it('turns decimal-string money fields into numbers, in lists and nested rows, and leaves other fields alone', async () => {
+    respond(200, [{
+      crate_id: 6, rate: '1550.00', surcharge_amt: '-12.5', currency: 'USD', voyage: '123', credit_limit: null,
+      options: [{ amt: '100.00', margin: '10', final_amt: '110.00', agreed_rate: 'n/a' }],
+    }])
+    await expect(get('/rates/contracted-rates')).resolves.toEqual([{
+      crate_id: 6, rate: 1550, surcharge_amt: -12.5, currency: 'USD', voyage: '123', credit_limit: null,
+      options: [{ amt: 100, margin: 10, final_amt: 110, agreed_rate: 'n/a' }],
+    }])
+    respond(200, { cancellationfee: '75.00', preferred_rate: '900.5' })
+    await expect(post('/x', {})).resolves.toEqual({ cancellationfee: 75, preferred_rate: 900.5 })
+    respond(200, { amt: '5.00' })
+    await expect(patch('/x', {})).resolves.toEqual({ amt: 5 })
+    respond(200, { rate: '1.10' })
+    await expect(del('/x')).resolves.toEqual({ rate: 1.1 })
+  })
+
   it('gives every GET a timeout signal', async () => {
     respond(200, [])
     await get('/x')

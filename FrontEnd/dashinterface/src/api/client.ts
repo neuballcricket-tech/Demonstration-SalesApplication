@@ -68,10 +68,30 @@ export function getSessionBearerToken(): string | undefined {
   return sessionBearerToken
 }
 
+// Money fields the backend returns as decimal strings ("1550.00") since its 3 Dec build; the app works with numbers.
+const MONEY_FIELDS = new Set([
+  'rate', 'surcharge_amt', 'amt', 'final_amt', 'margin', 'agreed_rate', 'cancellationfee', 'credit_limit', 'preferred_rate',
+])
+const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)$/
+
+/** The parsed body with every decimal-string money field, at any depth, turned into a number. */
+function moneyToNumbers(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(moneyToNumbers)
+  if (value === null || typeof value !== 'object') return value
+  return Object.fromEntries(Object.entries(value).map(([key, field]) => [
+    key,
+    MONEY_FIELDS.has(key) && typeof field === 'string' && DECIMAL.test(field) ? Number(field) : moneyToNumbers(field),
+  ]))
+}
+
+async function readJson<T>(res: Response): Promise<T> {
+  return moneyToNumbers(await res.json()) as T
+}
+
 export async function get<T>(path: string, timeoutMs = 15_000, headers?: HeadersInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, { headers, signal: AbortSignal.timeout(timeoutMs) })
   if (!res.ok) await throwApiError('GET', path, res)
-  return res.json()
+  return readJson<T>(res)
 }
 
 export async function post<T>(path: string, body: unknown, timeoutMs = 15_000): Promise<T> {
@@ -82,7 +102,7 @@ export async function post<T>(path: string, body: unknown, timeoutMs = 15_000): 
     signal: AbortSignal.timeout(timeoutMs),
   })
   if (!res.ok) await throwApiError('POST', path, res)
-  return res.json()
+  return readJson<T>(res)
 }
 
 export async function patch<T>(path: string, body?: unknown): Promise<T> {
@@ -93,7 +113,7 @@ export async function patch<T>(path: string, body?: unknown): Promise<T> {
     signal: AbortSignal.timeout(15_000),
   })
   if (!res.ok) await throwApiError('PATCH', path, res)
-  return res.json()
+  return readJson<T>(res)
 }
 
 export async function del<T>(path: string): Promise<T> {
@@ -101,7 +121,7 @@ export async function del<T>(path: string): Promise<T> {
   if (!res.ok) await throwApiError('DELETE', path, res)
   // 204 No Content (or any empty body) has nothing to parse
   const text = await res.text()
-  return (text ? JSON.parse(text) : undefined) as T
+  return (text ? moneyToNumbers(JSON.parse(text)) : undefined) as T
 }
 
 export async function postFile<T>(path: string, file: File): Promise<T> {
@@ -113,7 +133,7 @@ export async function postFile<T>(path: string, file: File): Promise<T> {
     body: form,
   })
   if (!res.ok) await throwApiError('POST', path, res)
-  return res.json()
+  return readJson<T>(res)
 }
 
 
