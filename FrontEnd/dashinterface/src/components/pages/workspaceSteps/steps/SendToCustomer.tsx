@@ -41,6 +41,11 @@ export function renderSendToCustomerStep(stepCtx: StepContext, actionModal: Work
     setPdfDownloading(true)
     apiGetQuotationFile(resolvedQuoteId)
       .then(res => {
+        // The backend returns a null link when signing the file URL fails
+        if (!res.download_url) {
+          onFlash('Could not get a download link for the quotation file. Please try again.')
+          return
+        }
         window.open(res.download_url, '_blank')
         setPdfDownloaded(true)
       })

@@ -205,8 +205,9 @@ export function apiGetAcceptedQuotations(): Promise<AcceptedQuotationRow[]> {
 }
 
 /** Fetch presigned S3 download URL for a saved quotation file. */
-export function apiGetQuotationFile(quoteId: number): Promise<{ quote_id: number; download_url: string }> {
-  return get<{ quote_id: number; download_url: string }>(`/quotations/${quoteId}/file`)
+/** download_url is a presigned link valid for one hour, or null when signing fails. */
+export function apiGetQuotationFile(quoteId: number): Promise<{ quote_id: number; download_url: string | null }> {
+  return get<{ quote_id: number; download_url: string | null }>(`/quotations/${quoteId}/file`)
 }
 
 /** Upload quotation document (PDF file + optional body_json / body_html) via multipart form-data. */
