@@ -281,7 +281,9 @@ export default function RecordRate({ onFlash, onGoBack, linerList }: RecordRateP
     : rrType === 'Contracted'
       ? rrContractedContainers.some(c => c.rate !== '')
       : rrNacContainers.some(c => c.rate !== '')
-  const canSave = Boolean(selectedTradeLane && rrOrigin && rrDestination && hasRate)
+  // The backend requires contract_ref_id on a Contracted rate
+  const hasContractRef = rrType !== 'Contracted' || rrContractId.trim() !== ''
+  const canSave = Boolean(selectedTradeLane && rrOrigin && rrDestination && hasRate && hasContractRef)
 
   // Options for the shared controls
   const linerOptions: Option[] = linerList.map(l => ({ value: String(l.lin_id), label: `${linerDisplay(l)}${l.is_on_intra ? ' (INTTRA)' : ''}${l.has_portal ? ' (Portal)' : ''}` }))

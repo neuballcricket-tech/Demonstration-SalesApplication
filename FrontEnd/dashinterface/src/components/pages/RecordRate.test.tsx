@@ -109,9 +109,15 @@ describe('RecordRate trade lanes', () => {
     await typePort(user, 'Origin', 'LKCMB')
     await typePort(user, 'Destination', 'USNYC')
     await user.type(screen.getByRole('spinbutton', { name: 'Rate, row 1' }), '900')
+    // The backend requires contract_ref_id, so a Contracted rate cannot be reviewed without its Contract Reference
+    expect(screen.getByRole('button', { name: 'Review & Save' })).toBeDisabled()
+    await user.type(screen.getByRole('textbox', { name: 'Contract Reference' }), '   ')
+    expect(screen.getByRole('button', { name: 'Review & Save' })).toBeDisabled()
+    await user.clear(screen.getByRole('textbox', { name: 'Contract Reference' }))
+    await user.type(screen.getByRole('textbox', { name: 'Contract Reference' }), 'CR-1')
     await user.click(screen.getByRole('button', { name: 'Review & Save' }))
     await user.click(screen.getByRole('button', { name: /Confirm & Save/ }))
-    expect(api.apiCreateContractedRate.mock.calls[0][0]).toMatchObject({ tr_ln_id: 3, rate: 900 })
+    expect(api.apiCreateContractedRate.mock.calls[0][0]).toMatchObject({ tr_ln_id: 3, rate: 900, contract_ref_id: 'CR-1' })
   })
 })
 
