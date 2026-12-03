@@ -1,757 +1,131 @@
-# Track & Trace Interface — Style Guide
+# Style Guide
 
-Reference implementation: **TrackAndTrace.tsx**
+How to build and change screens in this app. Step forms have a few extra rules in `workspaceSteps/STYLE_GUIDE.md`.
 
-The Track & Trace page follows a search-first pattern: a search form card at top, followed by expandable container cards, each containing a vertical event timeline. All inline styles use CSS variables from the design system.
+- Tokens and global rules: `src/styles/app.css` (Tailwind v4, no `tailwind.config.js`)
+- Shared components: `src/components/ui/`, imported from `../ui`
+- Class helpers: `cn()` and `tv()` from `src/lib/cn.ts`
+- Colours for JS (charts, runtime styles): `COLOR` and `CHART_SERIES` from `src/components/ui/tokens.ts`
 
----
+Read a page close to yours before starting: `TrackAndTrace.tsx` (search form and results), `BookingList.tsx` (filters, table, dialog), `KYCForm.tsx` (long form, print).
 
-## 1. Page Layout
+## Rules
+
+1. **Use the shared components.** ESLint rejects native `<select>`, `<datalist>`, date, time, checkbox, radio and file inputs, and `alert`, `confirm` and `prompt`.
+2. **Style with Tailwind utilities that use the theme tokens.** The default palette does not exist: `bg-blue-500` is a lint error. Need a new colour, size, radius or shadow? Add a token to `app.css`.
+3. **No arbitrary values for colour, font size, radius, shadow or z-index.** They are fine for one-off layout sizes: `w-[220px]`, `grid-cols-[1fr_120px]`.
+4. **Inline `style` only for values known at runtime**: a role colour, a category colour, a bar width.
+5. **Merge classes with `cn()`**, so a later class overrides an earlier one. Use `tv` from `src/lib/cn`, not from `tailwind-variants`.
+6. **Nothing under 11px.** `text-label` is the smallest size.
+7. **Do not remove the focus ring** and do not set `cursor-*`. Both are global rules in `app.css`.
+8. **Use a plain hyphen** `-` in text and for an empty value.
+
+Repeated class strings go in an UPPER_CASE constant at the top of the file (`CARD`, `TH`, `TD`, `SECTION_TITLE`). Keep one of the name endings listed in `CLASS_SELECTORS` in `eslint.config.js`, so that the Tailwind lint checks the string.
+
+## Components
+
+| Component | Use for | Notes |
+|---|---|---|
+| `Field` | Label, required mark, hint and error around one control | Children is a function: spread its `ids` on the control |
+| `Input`, `Textarea` | Text | Same props and `onChange(e)` as the native elements |
+| `NumberInput` | Numbers | Native change events, so `number \| ''` state works |
+| `Select` | One choice from a list | `onChange(value)`. An empty value shows `- Select -`: pass a `placeholder` only for other wording. Add an option with value `''` when users may clear the choice |
+| `ComboBox` | Type to search, with or without free text | `value` is the text in the input. Build `items` with `uniqueItems()` |
+| `PortCombobox`, `SearchCombobox`, `TagInput` (`../shared`) | Ports, searchable records, several values | |
+| `DatePicker`, `TimeField` | Dates and times | `'YYYY-MM-DD'` and `'HH:mm'` strings. Shows dd/mm/yyyy. Default "today" is `todayISO()` |
+| `Checkbox`, `RadioGroup` + `Radio` | Yes/no, one of a few | `onChange(boolean)`, `onChange(value)` |
+| `FileButton` | Choosing files | `onSelect(files)` |
+| `Button` | Actions | `variant`: `primary`, `secondary` (default), `ghost`, `danger`. `isPending` shows a spinner and disables the button, so a focused button loses focus: use it on page buttons only. An icon-only button needs `aria-label` and a `Tooltip` |
+| `Modal` | Dialogs | `size`: `sm`, `md`, `lg`. Pass `isDismissable={!saving}` while saving. Do not give the save button `isPending`: keep it enabled with `aria-busy` and a spinner icon, and ignore repeat presses with an in-flight ref (Edit Rate in `RateList.tsx`) |
+| `Tooltip` | Short help on a focusable element | |
+| `Badge` | Status | `tone`: `neutral`, `info`, `success`, `warning`, `danger`, `orange` |
+| `EmptyState`, `LoadingState`, `ErrorState` | Nothing to show, loading, failed | `ErrorState` takes `onRetry` |
+
+Messages go through the page's `onFlash` prop.
+
+## Tokens
+
+| Kind | Utilities |
+|---|---|
+| Brand | `primary`, `primary-hover`, `primary-strong`, `primary-subtle`, `accent`, `accent-on-dark` |
+| Text | `text-fg`, `text-fg-label`, `text-fg-muted` |
+| Lines | `border-line` (controls), `border-line-soft` (cards, rows), `border-line-popover` |
+| Backgrounds | `bg-surface`, `bg-surface-hover`, `bg-canvas`, `bg-disabled` |
+| Meaning | `danger`, `success`, `warning`, and `*-bg`, `*-fg`, `*-line` for tinted boxes (`info`, `success`, `warning`, `orange`; `danger` has `-bg` and `-line`) |
+| Font size | `text-label` 11px, `text-control` 13px, `text-body` 14px, `text-title` 18px |
+| Radius | `rounded-control` 4px, `rounded-card` 6px, `rounded-option`, `rounded-day` |
+| Shadow | `shadow-popover`, `shadow-focus` |
+| Layers | `z-(--z-modal)`, `z-(--z-toast)` |
+
+Use of colour:
+
+- Selected and active things (toggles, tabs, menu items) are navy: `border-primary bg-primary text-white`. Teal `accent` is only for small information accents.
+- Decisions use their meaning when selected: accept is `success`, reject is `danger`.
+- Category colours shared with a badge or chart (rate source, event type) may stay runtime values.
+
+## Layout and alignment
+
+- Spacing is on the 4px grid: `gap-3` between stacked fields, `gap-x-4` between columns. A two-column form is `grid grid-cols-2 gap-x-4 gap-y-3`.
+- Controls are 32px high. `sm` (28px) is for dense table rows and chips, `lg` (40px) only for Login.
+- All controls in one row have the same height and the same top. Use `items-end` when one of them has no label.
+- A card is `rounded-card border border-line-soft bg-surface p-4`. A field label is 11px, 600, uppercase (`labelClass` in `ui/controlStyles.ts`, which `Field` applies).
+- A `DatePicker` needs 141px, or 177px next to a clear button. A filter row goes to fewer columns before its date column gets narrower than that: `grid-cols-3 xl:grid-cols-6` without a clear button (`InquiryList.tsx`), `grid-cols-3 min-[1440px]:grid-cols-6` with one (`BookingList.tsx`).
+- A header and its rows that are separate grids need tracks that ignore their content: `minmax(0,1fr)` or a fixed width, not a bare `1fr`. Otherwise the labels drift from the controls.
+- Put a wide table in `overflow-x-auto`.
+- Check every change in the browser at 1440 and 1024 wide: nothing cut off, overlapping or outside its card.
+
+Page heading:
 
 ```tsx
-<div style={{ padding: 24, maxWidth: 1200, margin: '0 auto' }}>
-  {/* Page title */}
-  {/* Search card */}
-  {/* Results summary */}
-  {/* Container cards */}
-  {/* Empty / initial states */}
+<div className="mb-4 flex items-center gap-2">
+  <Radar size={18} aria-hidden="true" className="text-primary" />
+  <h2 className="m-0 text-title font-bold text-fg">Track &amp; Trace</h2>
 </div>
 ```
 
-| Token | Value |
-|-------|-------|
-| Padding | `24px` |
-| Max width | `1200px` |
-| Centering | `margin: '0 auto'` |
-
----
-
-## 2. Page Title
+Form card:
 
 ```tsx
-<div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-  <Radar size={18} style={{ color: '#0f8fa8' }} />
-  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--text)' }}>
-    Track &amp; Trace
-  </h2>
-</div>
-```
+const CARD = 'rounded-card border border-line-soft bg-surface'
 
-| Token | Value |
-|-------|-------|
-| Icon size | `18px` |
-| Icon colour | `#0f8fa8` (accent) |
-| Title font size | `18px` |
-| Title font weight | `700` |
-| Title colour | `var(--text)` |
-| Gap (icon ↔ text) | `8px` |
-| Margin bottom | `16px` |
-
----
-
-## 3. Search Form Card
-
-A bordered rounded card containing a section label, a 2-column grid of inputs, and a right-aligned search button.
-
-```tsx
-<div style={{
-  border: '1px solid var(--border)',
-  borderRadius: 10,
-  padding: 18,
-  marginBottom: 20,
-  background: 'var(--bg-card, #fff)',
-}}>
-```
-
-| Token | Value |
-|-------|-------|
-| Border | `1px solid var(--border)` |
-| Border radius | `10px` |
-| Padding | `18px` |
-| Margin bottom | `20px` |
-| Background | `var(--bg-card, #fff)` |
-
-### 3a. Section Label (inside card)
-
-```tsx
-<div style={{
-  fontSize: 11,
-  fontWeight: 700,
-  color: 'var(--text-secondary)',
-  marginBottom: 10,
-  letterSpacing: 0.3,
-  textTransform: 'uppercase',
-}}>
-  SEARCH BY REFERENCE
-</div>
-```
-
-| Token | Value |
-|-------|-------|
-| Font size | `11px` |
-| Font weight | `700` |
-| Colour | `var(--text-secondary)` |
-| Letter spacing | `0.3px` |
-| Text transform | `uppercase` |
-| Margin bottom | `10px` |
-
-### 3b. Input Grid
-
-```tsx
-<div style={{
-  display: 'grid',
-  gridTemplateColumns: '1fr 1fr',
-  gap: 12,
-  marginBottom: 14,
-}}>
-```
-
-| Token | Value |
-|-------|-------|
-| Columns | `1fr 1fr` (2 equal) |
-| Gap | `12px` |
-| Margin bottom | `14px` |
-
-### 3c. Input Field (label + input)
-
-```tsx
-<div>
-  <label style={{
-    fontSize: 10,
-    color: 'var(--text-muted)',
-    marginBottom: 3,
-    display: 'block',
-  }}>
-    Field Label
-  </label>
-  <input style={{
-    width: '100%',
-    padding: '7px 10px',
-    fontSize: 12,
-    borderRadius: 6,
-    border: '1px solid var(--border)',
-    background: 'var(--bg-card, #fff)',
-    color: 'var(--text)',
-    outline: 'none',
-  }} />
-</div>
-```
-
-| Token | Value |
-|-------|-------|
-| Label font size | `10px` |
-| Label colour | `var(--text-muted)` |
-| Label margin bottom | `3px` |
-| Input padding | `7px 10px` |
-| Input font size | `12px` |
-| Input border radius | `6px` |
-| Input border | `1px solid var(--border)` |
-| Input background | `var(--bg-card, #fff)` |
-| Input text colour | `var(--text)` |
-
-### 3d. Search Button
-
-```tsx
-<div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-  <button
-    className="db-btn primary"
-    style={{
-      fontSize: 11,
-      padding: '6px 20px',
-      display: 'flex',
-      alignItems: 'center',
-      gap: 6,
-      background: '#0f8fa8',
-      borderColor: '#0f8fa8',
-    }}
-  >
-    <Search size={14} />
-    Search
-  </button>
-</div>
-```
-
-| Token | Value |
-|-------|-------|
-| Button class | `db-btn primary` |
-| Font size | `11px` |
-| Padding | `6px 20px` |
-| Icon size | `14px` |
-| Icon ↔ label gap | `6px` |
-| Background | `#0f8fa8` |
-| Border colour | `#0f8fa8` |
-
----
-
-## 4. Results Summary
-
-A single-line muted summary shown above the container cards.
-
-```tsx
-<div style={{
-  fontSize: 11,
-  color: 'var(--text-muted)',
-  marginBottom: 10,
-  padding: '0 2px',
-}}>
-  3 containers · 12 events
-</div>
-```
-
----
-
-## 5. Container Card
-
-Each tracked container is an expandable card with a click-to-toggle header and an event timeline body.
-
-### 5a. Card Wrapper
-
-```tsx
-<div style={{
-  border: '1px solid var(--border)',
-  borderRadius: 10,
-  overflow: 'hidden',
-  background: 'var(--bg-card, #fff)',
-}}>
-```
-
-| Token | Value |
-|-------|-------|
-| Border | `1px solid var(--border)` |
-| Border radius | `10px` |
-| Overflow | `hidden` |
-| Background | `var(--bg-card, #fff)` |
-
-Cards are stacked with `gap: 12` in a flex column.
-
-### 5b. Card Header (click to expand/collapse)
-
-```tsx
-<div
-  onClick={() => setExpanded(e => !e)}
-  style={{
-    padding: '12px 16px',
-    cursor: 'pointer',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    flexWrap: 'wrap',
-    background: expanded ? 'rgba(15,143,168,0.03)' : 'transparent',
-    borderBottom: expanded ? '1px solid var(--border)' : 'none',
-  }}
->
-```
-
-| Token | Value |
-|-------|-------|
-| Padding | `12px 16px` |
-| Gap | `12px` |
-| Expanded bg | `rgba(15,143,168,0.03)` |
-| Collapsed bg | `transparent` |
-| Expanded border-bottom | `1px solid var(--border)` |
-
-#### Chevron
-
-```tsx
-<div style={{ color: 'var(--text-muted)', flexShrink: 0 }}>
-  {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-</div>
-```
-
-#### Container Identifiers (left section)
-
-```tsx
-<div style={{ flex: 1, minWidth: 200 }}>
-  {/* Primary: Equipment reference + size badge */}
-  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-    {/* Icon + container number */}
-    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-      <Package size={12} style={{ color: '#0f8fa8' }} />
-      <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', letterSpacing: 0.3 }}>
-        MSCU1234567
-      </span>
-    </div>
-    {/* Size type badge */}
-    <span style={{
-      fontSize: 9, fontWeight: 600, padding: '2px 6px', borderRadius: 4,
-      background: 'rgba(15,143,168,0.08)', color: '#0f8fa8',
-    }}>
-      40 FT HIGH CUBE
-    </span>
+<div className={cn(CARD, 'mb-5 p-4')}>
+  <div className="mb-4 grid grid-cols-2 gap-x-4 gap-y-3">
+    <Field label="Carrier" required error={errors.carrier}>
+      {ids => <Select {...ids} value={carrier} onChange={setCarrier} options={carrierOptions} placeholder="Select carrier" />}
+    </Field>
+    <Field label="ETD">
+      {ids => <DatePicker {...ids} value={etd} onChange={setEtd} />}
+    </Field>
   </div>
-
-  {/* Secondary: reference numbers */}
-  <div style={{
-    display: 'flex', gap: 12, marginTop: 3,
-    fontSize: 10, color: 'var(--text-muted)', flexWrap: 'wrap',
-  }}>
-    <span>B/L: <b style={{ color: 'var(--text-secondary)' }}>MEDU123456789</b></span>
-    <span>Booking: <b style={{ color: 'var(--text-secondary)' }}>2742429380</b></span>
-    <span>Carrier: <b style={{ color: 'var(--text-secondary)' }}>MEDU</b></span>
+  <div className="flex justify-end">
+    <Button variant="primary" icon={<Search size={14} aria-hidden="true" />} isPending={loading} onClick={search}>
+      Search
+    </Button>
   </div>
 </div>
 ```
 
-| Element | Size | Weight | Colour |
-|---------|------|--------|--------|
-| Container number | `13px` | `700` | `var(--text)` |
-| Size type badge | `9px` | `600` | `#0f8fa8` on `rgba(15,143,168,0.08)` |
-| Reference labels | `10px` | normal | `var(--text-muted)` |
-| Reference values | `10px` | `bold` | `var(--text-secondary)` |
+## Icons and accessibility
 
-#### Latest Event Badge (right section)
+- Icons are from lucide-react only, `aria-hidden="true"` next to text. One icon per meaning. Sizes: 14px in buttons, icon-only ones included; 16px for the dialog close button, the back arrows of page headers and the Workspace + buttons; 18px in page headings; 12px in dense rows and small buttons.
+- Anything clickable is a `<button>`. A table row may have a mouse shortcut (`is-clickable`) if a button in the row does the same.
+- A toggle has `aria-pressed`, a group of toggles `role="group"` and a label.
+- Every control has a name: `Field`, or `aria-label` in table rows.
 
-```tsx
-<div style={{ textAlign: 'right', flexShrink: 0 }}>
-  <div style={{
-    fontSize: 10, fontWeight: 700, padding: '3px 10px', borderRadius: 6,
-    background: latestStyle.bg, color: latestStyle.color, display: 'inline-block',
-  }}>
-    Vessel Departure
-  </div>
-  <div style={{ fontSize: 9, color: 'var(--text-muted)', marginTop: 2 }}>
-    01 Dec 14:00 · Colombo
-  </div>
-</div>
-```
+## Pages
 
-| Token | Value |
-|-------|-------|
-| Badge font size | `10px` |
-| Badge font weight | `700` |
-| Badge padding | `3px 10px` |
-| Badge border radius | `6px` |
-| Badge colours | From `EVENT_STYLE` map (see Section 8) |
-| Sub-text font size | `9px` |
-| Sub-text colour | `var(--text-muted)` |
+Each page is a route at `/<page id>` (React Router, declarative mode: `BrowserRouter` in `main.tsx`, `<Routes>` in `App.tsx`), so Back, Forward, a reload and a deep link keep the page. `/` opens `/workspace`; any other address shows a not-found state. To add a page: add its id to `PageId` and `PAGE_LABELS` in `src/types/pages.ts` (that adds the route), a case in `renderPage` in `App.tsx`, and load the file with `lazyPage(() => import('./components/pages/MyPage'))`, not with a plain import, so it loads on first visit. A page unmounts when the user leaves it, so anything to keep belongs in `App.tsx`; what must survive a reload goes in the address (Workspace's step is `?step=`, Rate Check's inquiry is `?inq=&variant=`).
 
-#### Event Count Pill
+Go to another page with a link: `ButtonLink` (looks like a `Button`) or `Link` from `react-router`, with `pagePath(id)` as `to`. A page that navigates after an action calls `navigate` (or App's `navigateTo`, which also checks the role). Tests render a component that uses either inside a router with `renderWithRouter` from `src/test/router.tsx`.
 
-```tsx
-<div style={{
-  fontSize: 10, color: 'var(--text-muted)',
-  background: 'rgba(100,116,139,0.06)',
-  padding: '2px 8px', borderRadius: 10,
-  fontWeight: 600, flexShrink: 0,
-}}>
-  5 events
-</div>
-```
+A large page keeps its effects and handlers in the page file and puts its panels in a folder next to it: `workspace/` for `Workspace.tsx`, `rateCheck/` for `RateCheck.tsx`, `workspaceSteps/` for the step forms. Rate Check's state is in `rateCheck/useRateCheckState.ts`; the other pages keep their state in the page file. A panel is a `renderX(ctx)` function called as a plain function, with no hooks inside; the page builds one `ctx` object before its `return` (the type is in the folder's `context.ts`). Small components shared by the panels sit next to them in the same folder.
 
-### 5c. Card Body (expanded)
+Types are in `src/types/` and backend calls in `src/api/`, one file per area. Import them from the `types` and `api` folders (their `index.ts`), not from the area files. Shared request helpers are in `src/api/client.ts`.
 
-```tsx
-<div style={{ padding: '14px 16px' }}>
-  <EventTimeline events={container.events} />
-</div>
-```
+## Not covered by this guide
 
----
+The quotation document and the emails built in `workspaceSteps/utils.ts` leave the app, so they carry their own inline styles. Do not convert them.
 
-## 6. Event Timeline
+## Before committing
 
-A vertical timeline with coloured dots connected by a spine. Events are sorted most-recent-first.
-
-### 6a. Timeline Row
-
-```tsx
-<div style={{ display: 'flex', gap: 12 }}>
-  {/* Timeline spine (left) */}
-  {/* Event card (right) */}
-</div>
-```
-
-### 6b. Timeline Spine
-
-```tsx
-<div style={{
-  display: 'flex', flexDirection: 'column',
-  alignItems: 'center', width: 20, flexShrink: 0,
-}}>
-  {/* Dot */}
-  <div style={{
-    width: 10, height: 10, borderRadius: '50%',
-    background: style.color,
-    border: `2px solid ${style.color}`,
-    flexShrink: 0, marginTop: 4,
-  }} />
-  {/* Connector line (omit on last event) */}
-  <div style={{
-    width: 2, flex: 1,
-    background: 'var(--border)',
-    minHeight: 20,
-  }} />
-</div>
-```
-
-| Token | Value |
-|-------|-------|
-| Spine width | `20px` |
-| Dot size | `10px` |
-| Dot border | `2px solid {event colour}` |
-| Dot fill | Event colour |
-| Dot margin top | `4px` |
-| Connector width | `2px` |
-| Connector colour | `var(--border)` |
-| Connector min height | `20px` |
-
-### 6c. Event Card
-
-```tsx
-<div style={{
-  flex: 1, padding: '8px 12px', marginBottom: 8,
-  background: 'var(--bg-card, #fff)',
-  border: '1px solid var(--border)',
-  borderRadius: 8,
-}}>
-```
-
-| Token | Value |
-|-------|-------|
-| Padding | `8px 12px` |
-| Margin bottom | `8px` |
-| Border | `1px solid var(--border)` |
-| Border radius | `8px` |
-| Background | `var(--bg-card, #fff)` |
-
-#### Event Card Header Row
-
-```tsx
-<div style={{
-  display: 'flex', alignItems: 'center',
-  justifyContent: 'space-between',
-  flexWrap: 'wrap', gap: 6, marginBottom: 4,
-}}>
-  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-    {/* Event type code badge */}
-    <span style={{
-      fontSize: 9, fontWeight: 700, padding: '2px 7px', borderRadius: 4,
-      background: style.bg, color: style.color, whiteSpace: 'nowrap',
-    }}>
-      VD
-    </span>
-    {/* Description */}
-    <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text)' }}>
-      Vessel Departure
-    </span>
-    {/* Classifier */}
-    <span style={{ fontSize: 8, fontWeight: 600, color: '#16a34a', textTransform: 'uppercase' }}>
-      Actual
-    </span>
-  </div>
-  {/* Timestamp */}
-  <span style={{ fontSize: 10, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-    01 Dec 14:00
-  </span>
-</div>
-```
-
-| Element | Size | Weight | Colour |
-|---------|------|--------|--------|
-| Event code badge | `9px` | `700` | Event colour on event bg |
-| Badge padding | — | — | `2px 7px`, radius `4px` |
-| Description | `11px` | `600` | `var(--text)` |
-| "Actual" classifier | `8px` | `600` | `#16a34a` |
-| "Estimated" classifier | `8px` | `600` | `#d97706` |
-| Timestamp | `10px` | normal | `var(--text-muted)` |
-
-#### Event Card Detail Row
-
-```tsx
-<div style={{
-  display: 'flex', flexWrap: 'wrap', gap: 12,
-  fontSize: 10, color: 'var(--text-secondary)',
-}}>
-  {/* Location */}
-  <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-    <MapPin size={9} style={{ opacity: 0.6 }} />
-    <span>Colombo (LKCMB)</span>
-    <span style={{ color: 'var(--text-muted)', fontSize: 9 }}>, Sri Lanka</span>
-  </div>
-
-  {/* Vessel */}
-  <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-    <Ship size={9} style={{ opacity: 0.6 }} />
-    <span>CMA CGM ZHENG HE / 0FL73E1MA</span>
-  </div>
-
-  {/* Load status badge */}
-  <span style={{
-    fontSize: 9, fontWeight: 600, padding: '1px 5px', borderRadius: 3,
-    background: 'rgba(22,163,74,0.08)', color: '#16a34a',  /* Loaded */
-  }}>
-    Loaded on Vessel
-  </span>
-</div>
-```
-
-| Token | Value |
-|-------|-------|
-| Gap between items | `12px` |
-| Font size | `10px` |
-| Colour | `var(--text-secondary)` |
-| Icon size | `9px` |
-| Icon opacity | `0.6` |
-| Country name | `9px`, `var(--text-muted)` |
-| Load badge (loaded) | `#16a34a` on `rgba(22,163,74,0.08)` |
-| Load badge (empty) | `#64748b` on `rgba(100,116,139,0.08)` |
-
-#### Transportation Route (POL → POD)
-
-```tsx
-<div style={{
-  display: 'flex', alignItems: 'center', gap: 6,
-  marginTop: 5, fontSize: 9, color: 'var(--text-muted)',
-}}>
-  <span>POL: LKCMB (ATD: 01 Dec 14:00)</span>
-  <span>&rarr;</span>
-  <span>POD: DEHAM (ETA: 22 Dec 08:00)</span>
-</div>
-```
-
-| Token | Value |
-|-------|-------|
-| Font size | `9px` |
-| Colour | `var(--text-muted)` |
-| Margin top | `5px` |
-| Gap | `6px` |
-
----
-
-## 7. Empty / Loading / Initial States
-
-### Loading spinner
-
-```tsx
-<div style={{ textAlign: 'center', padding: 32, color: 'var(--text-muted)' }}>
-  <Loader2 size={20} className="spin" style={{ marginBottom: 6 }} />
-  <div style={{ fontSize: 12 }}>Searching tracking events...</div>
-</div>
-```
-
-### No results
-
-```tsx
-<div style={{
-  padding: 20,
-  background: 'rgba(100,116,139,0.04)',
-  border: '1px solid rgba(100,116,139,0.15)',
-  borderRadius: 8,
-  fontSize: 12,
-  color: 'var(--text-muted)',
-  textAlign: 'center',
-}}>
-  No tracking events found for the provided references.
-</div>
-```
-
-### Initial state (nothing searched yet)
-
-```tsx
-<div style={{ textAlign: 'center', padding: '40px 16px', color: 'var(--text-muted)' }}>
-  <Radar size={28} style={{ marginBottom: 8, opacity: 0.3 }} />
-  <div style={{ fontSize: 12 }}>
-    Enter a booking reference, bill of lading, or container number to track shipments.
-  </div>
-</div>
-```
-
----
-
-## 8. Event Type Colour Map
-
-Each event type code maps to a colour and background pair.
-
-| Code | Description | Colour | Background |
-|------|-------------|--------|------------|
-| `EE` | Gate Out (Empty) | `#64748b` | `rgba(100,116,139,0.1)` |
-| `I` | Gate In | `#2563eb` | `rgba(37,99,235,0.1)` |
-| `AE` | Vessel Load | `#0891b2` | `rgba(8,145,178,0.1)` |
-| `VD` | Vessel Departure | `#16a34a` | `rgba(22,163,74,0.1)` |
-| `VA` | Vessel Arrival | `#d97706` | `rgba(217,119,6,0.1)` |
-| `UV` | Vessel Discharge | `#7c3aed` | `rgba(124,58,237,0.1)` |
-| `OA` | Gate Out (Full) | `#059669` | `rgba(5,150,105,0.1)` |
-| *default* | Unknown code | `#64748b` | `rgba(100,116,139,0.1)` |
-
-Usage: event code badges, timeline dots, and latest-event badges all pull from this map.
-
----
-
-## 9. Colour Reference
-
-| Name | CSS Variable / Hex | Usage |
-|------|--------------------|-------|
-| Accent / Teal | `#0f8fa8` | Page title icon, container number icon, size badge, search button, expanded card bg tint |
-| Accent tint bg | `rgba(15,143,168,0.08)` | Size type badge background |
-| Accent subtle bg | `rgba(15,143,168,0.03)` | Expanded card header background |
-| Card background | `var(--bg-card, #fff)` | Search card, container cards, event cards, inputs |
-| Border | `var(--border)` | All card/input borders, timeline connector |
-| Text primary | `var(--text)` | Page title, container number, event description |
-| Text secondary | `var(--text-secondary)` | Section label, reference values, detail row text |
-| Text muted | `var(--text-muted)` | Input labels, timestamps, reference labels, route text, event count |
-| Success green | `#16a34a` | "Actual" classifier, loaded badge |
-| Warning amber | `#d97706` | "Estimated" classifier, VA event colour |
-| Slate grey | `#64748b` | Default/EE event colour |
-| Blue | `#2563eb` | Gate In event colour |
-| Cyan | `#0891b2` | Vessel Load event colour |
-| Purple | `#7c3aed` | Vessel Discharge event colour |
-| Emerald | `#059669` | Gate Out (Full) event colour |
-| Neutral pill bg | `rgba(100,116,139,0.06)` | Event count pill, no-results background |
-
----
-
-## 10. Typography Scale
-
-| Element | Size | Weight | Spacing |
-|---------|------|--------|---------|
-| Page title | `18px` | `700` | — |
-| Section label (search card) | `11px` | `700` | `0.3px` |
-| Input label | `10px` | normal | — |
-| Input text | `12px` | normal | — |
-| Search button | `11px` | inherits `db-btn` | — |
-| Results summary | `11px` | normal | — |
-| Container number | `13px` | `700` | `0.3px` |
-| Size type badge | `9px` | `600` | — |
-| Reference labels | `10px` | normal | — |
-| Reference values | `10px` | `bold` | — |
-| Latest event badge | `10px` | `700` | — |
-| Latest event sub-text | `9px` | normal | — |
-| Event count pill | `10px` | `600` | — |
-| Event code badge | `9px` | `700` | — |
-| Event description | `11px` | `600` | — |
-| Event classifier | `8px` | `600` | — |
-| Event timestamp | `10px` | normal | — |
-| Detail row text | `10px` | normal | — |
-| Country name | `9px` | normal | — |
-| Load status badge | `9px` | `600` | — |
-| Route text (POL/POD) | `9px` | normal | — |
-| Empty state text | `12px` | normal | — |
-
----
-
-## 11. Spacing Tokens
-
-| Token | Value | Where |
-|-------|-------|-------|
-| Page padding | `24px` | Outer wrapper |
-| Page max width | `1200px` | Outer wrapper |
-| Page title margin bottom | `16px` | Below title |
-| Search card padding | `18px` | Search form card |
-| Search card margin bottom | `20px` | Below search card |
-| Search card border radius | `10px` | Search form card |
-| Input grid gap | `12px` | Between input fields |
-| Input grid margin bottom | `14px` | Below grid, before button |
-| Input padding | `7px 10px` | Text inputs |
-| Input border radius | `6px` | Text inputs |
-| Results summary margin bottom | `10px` | Above container cards |
-| Container card gap | `12px` | Between stacked cards |
-| Container card border radius | `10px` | Card wrapper |
-| Card header padding | `12px 16px` | Container card header |
-| Card body padding | `14px 16px` | Expanded timeline area |
-| Timeline row gap | `12px` | Spine ↔ event card |
-| Timeline dot size | `10px` | Coloured dot |
-| Timeline connector width | `2px` | Vertical line |
-| Event card padding | `8px 12px` | Individual event |
-| Event card margin bottom | `8px` | Between events |
-| Event card border radius | `8px` | Individual event |
-| Detail row gap | `12px` | Between location/vessel/badge |
-| Route margin top | `5px` | POL → POD line |
-| Loading padding | `32px` | Spinner area |
-| Empty state padding | `40px 16px` | Initial/no-results area |
-
----
-
-## 12. Quick-Start Template
-
-Copy this skeleton for a search-and-display page with expandable result cards:
-
-```tsx
-import { useState } from 'react'
-import { Search, Loader2, ChevronDown, ChevronRight } from 'lucide-react'
-
-export default function MySearchPage() {
-  const [query, setQuery] = useState('')
-  const [results, setResults] = useState<Item[]>([])
-  const [loading, setLoading] = useState(false)
-  const [searched, setSearched] = useState(false)
-
-  const inputStyle: React.CSSProperties = {
-    width: '100%', padding: '7px 10px', fontSize: 12, borderRadius: 6,
-    border: '1px solid var(--border)', background: 'var(--bg-card, #fff)',
-    color: 'var(--text)', outline: 'none',
-  }
-
-  return (
-    <div style={{ padding: 24, maxWidth: 1200, margin: '0 auto' }}>
-      {/* Page title */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-        <Icon size={18} style={{ color: '#0f8fa8' }} />
-        <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--text)' }}>Page Title</h2>
-      </div>
-
-      {/* Search card */}
-      <div style={{ border: '1px solid var(--border)', borderRadius: 10, padding: 18, marginBottom: 20, background: 'var(--bg-card, #fff)' }}>
-        <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 10, letterSpacing: 0.3, textTransform: 'uppercase' }}>
-          SEARCH SECTION
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
-          <div>
-            <label style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 3, display: 'block' }}>Field</label>
-            <input style={inputStyle} value={query} onChange={e => setQuery(e.target.value)} placeholder="..." />
-          </div>
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <button className="db-btn primary" style={{ fontSize: 11, padding: '6px 20px', display: 'flex', alignItems: 'center', gap: 6, background: '#0f8fa8', borderColor: '#0f8fa8' }}>
-            <Search size={14} /> Search
-          </button>
-        </div>
-      </div>
-
-      {/* Loading */}
-      {loading && (
-        <div style={{ textAlign: 'center', padding: 32, color: 'var(--text-muted)' }}>
-          <Loader2 size={20} className="spin" style={{ marginBottom: 6 }} />
-          <div style={{ fontSize: 12 }}>Searching...</div>
-        </div>
-      )}
-
-      {/* No results */}
-      {!loading && searched && results.length === 0 && (
-        <div style={{ padding: 20, background: 'rgba(100,116,139,0.04)', border: '1px solid rgba(100,116,139,0.15)', borderRadius: 8, fontSize: 12, color: 'var(--text-muted)', textAlign: 'center' }}>
-          No results found.
-        </div>
-      )}
-
-      {/* Result cards */}
-      {results.length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {results.map((item, i) => (
-            <ResultCard key={i} item={item} />
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
-function ResultCard({ item }: { item: Item }) {
-  const [expanded, setExpanded] = useState(false)
-  return (
-    <div style={{ border: '1px solid var(--border)', borderRadius: 10, overflow: 'hidden', background: 'var(--bg-card, #fff)' }}>
-      <div onClick={() => setExpanded(e => !e)} style={{
-        padding: '12px 16px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 12,
-        background: expanded ? 'rgba(15,143,168,0.03)' : 'transparent',
-        borderBottom: expanded ? '1px solid var(--border)' : 'none',
-      }}>
-        {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-        <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>Item Title</span>
-      </div>
-      {expanded && (
-        <div style={{ padding: '14px 16px' }}>
-          {/* Detail content */}
-        </div>
-      )}
-    </div>
-  )
-}
-```
+`npm run lint` (0 errors), `npx tsc -b`, `npx vitest run`, `npm run build`.

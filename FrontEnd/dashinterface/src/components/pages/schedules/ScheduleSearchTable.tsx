@@ -1,0 +1,308 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Check, Save, Ship, X } from 'lucide-react'
+import { apiCreateAdhocRate, apiDeleteAdhocRate, apiPatchAdhocRate, apiSaveSchedules } from '../../../api'
+import type { AdhocRateFields } from '../../../api'
+import type { LinerRecord, OceanSchedule } from '../../../types'
+import { Badge, Button, Checkbox, EmptyState, Tooltip } from '../../ui'
+import { cn } from '../../../lib/cn'
+import { formatMoney } from '../../../lib/money'
+import AdhocRateModal from './AdhocRateModal'
+
+const SEARCH_TH = 'border-l border-white/20 px-1.5 py-1.5 text-left text-label font-bold tracking-label whitespace-nowrap text-white'
+const SEARCH_TD = 'border-b border-l border-line-soft px-1.5 py-1.5 align-middle text-label text-fg'
+
+const COLS = ['CARRIER', 'SERVICE', 'VESSEL / VOYAGE', 'ORIGIN', 'DESTINATION', 'ETD', 'ETA', 'TRANSIT', 'TYPE', 'BK CUTOFF', 'SPECIAL RATE', 'ACTION']
+
+const fmtDate = (d: string | null) => d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : '-'
+
+const scheduleName = (s: OceanSchedule) =>
+  `${s.carrierName || s.scac || '-'} ${s.vesselName || '-'}${s.voyageNumber ? ` / ${s.voyageNumber}` : ''}`
+
+/** Schedule search results (INTTRA live search): save selected schedules, and input, edit or delete an adhoc rate per row. */
+export default function ScheduleSearchTable({ data, linerList, onFlash }: {
+  data: OceanSchedule[]
+  linerList: LinerRecord[]
+  onFlash: (msg: string) => void
+}) {
+  const sorted = useMemo(() => [...data].sort((a, b) => {
+    const da = a.originDepartureDate ?? '', db = b.originDepartureDate ?? ''
+    return da.localeCompare(db)
+  }), [data])
+
+  // Rows selected for saving to the DB, by sorted index
+  const [selected, setSelected] = useState<Set<number>>(new Set())
+  const [saving, setSaving] = useState(false)
+  // Row whose adhoc rate dialog is open
+  const [modalIdx, setModalIdx] = useState<number | null>(null)
+  const [adhocSaving, setAdhocSaving] = useState(false)
+  const adhocSavingRef = useRef(false)
+  // Rows with a saved adhoc rate: sorted index -> adhoc_id, and the saved values for the edit form
+  const [savedAdhocIds, setSavedAdhocIds] = useState<Map<number, number>>(new Map())
+  const [savedAdhocData, setSavedAdhocData] = useState<Map<number, AdhocRateFields>>(new Map())
+  const [adhocDeleting, setAdhocDeleting] = useState(false)
+  // Row whose Delete button is showing the "Delete?" confirmation
+  const [confirmDeleteIdx, setConfirmDeleteIdx] = useState<number | null>(null)
+  // Button to focus after the next render: a swapped or removed button leaves focus on the page body
+  const tbodyRef = useRef<HTMLTableSectionElement>(null)
+  const pendingFocus = useRef<{ idx: number; action: 'input' | 'delete' | 'cancel' } | null>(null)
+  useEffect(() => {
+    const target = pendingFocus.current
+    if (!target) return
+    pendingFocus.current = null
+    tbodyRef.current?.querySelector<HTMLElement>(`tr[data-row="${target.idx}"] [data-action="${target.action}"]`)?.focus()
+  })
+
+  // Reset state when data changes (adjusted while rendering rather than in an effect)
+  const [prevData, setPrevData] = useState(data)
+  if (data !== prevData) {
+    setPrevData(data); setSelected(new Set()); setModalIdx(null); setConfirmDeleteIdx(null); setSavedAdhocIds(new Map()); setSavedAdhocData(new Map())
+  }
+
+  const toggleSelected = (idx: number) =>
+    setSelected(prev => { const n = new Set(prev); if (n.has(idx)) n.delete(idx); else n.add(idx); return n })
+
+  const toggleSelectAll = () =>
+    setSelected(prev => prev.size === sorted.length ? new Set() : new Set(sorted.map((_, i) => i)))
+
+  // SCAC -> lin_id lookup from the liner list
+  const scacToLinId = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const l of linerList) {
+      if (l.scac) m.set(l.scac.toUpperCase(), l.lin_id)
+    }
+    return m
+  }, [linerList])
+
+  const withLinId = (s: OceanSchedule) => ({
+    ...s,
+    linId: s.linId ?? (s.scac ? scacToLinId.get(s.scac.toUpperCase()) ?? null : null),
+  })
+
+  const handleSaveSelected = async () => {
+    if (selected.size === 0) return
+    setSaving(true)
+    try {
+      const indices = [...selected].sort((a, b) => a - b)
+      const ids = await apiSaveSchedules(indices.map(i => withLinId(sorted[i])))
+      onFlash(`Saved ${ids.length} schedule${ids.length !== 1 ? 's' : ''} to database`)
+      setSelected(new Set())
+    } catch {
+      onFlash('Failed to save schedules')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleSaveAdhocRate = async (rateData: AdhocRateFields) => {
+    if (modalIdx === null || adhocSavingRef.current) return
+    if (rateData.valid_to < rateData.valid_from) { onFlash('Valid To must be on or after Valid From'); return }
+    adhocSavingRef.current = true
+    setAdhocSaving(true)
+    const idx = modalIdx
+    try {
+      const existingAdhocId = savedAdhocIds.get(idx)
+      let adhocId: number
+      if (existingAdhocId) {
+        await apiPatchAdhocRate(existingAdhocId, rateData)
+        adhocId = existingAdhocId
+      } else {
+        // The backend inserts the schedule and its adhoc rate in one transaction
+        const res = await apiCreateAdhocRate(withLinId(sorted[idx]), rateData)
+        adhocId = res.adhoc_id
+      }
+      setSavedAdhocIds(prev => new Map(prev).set(idx, adhocId))
+      setSavedAdhocData(prev => new Map(prev).set(idx, rateData))
+      onFlash(existingAdhocId ? 'Adhoc rate updated' : 'Adhoc rate saved')
+      setModalIdx(null)
+    } catch {
+      onFlash('Failed to save adhoc rate')
+    } finally {
+      adhocSavingRef.current = false
+      setAdhocSaving(false)
+    }
+  }
+
+  const handleDeleteAdhocRate = async (idx: number) => {
+    const adhocId = savedAdhocIds.get(idx)
+    if (!adhocId) return
+    setAdhocDeleting(true)
+    try {
+      await apiDeleteAdhocRate(adhocId)
+      setSavedAdhocIds(prev => { const n = new Map(prev); n.delete(idx); return n })
+      setSavedAdhocData(prev => { const n = new Map(prev); n.delete(idx); return n })
+      pendingFocus.current = { idx, action: 'input' }
+      onFlash('Adhoc rate deleted')
+    } catch {
+      pendingFocus.current = { idx, action: 'delete' }
+      onFlash('Failed to delete adhoc rate')
+    } finally {
+      setAdhocDeleting(false)
+    }
+  }
+
+  const modalRow = modalIdx !== null ? sorted[modalIdx] : undefined
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      {/* Count + Save button */}
+      <div className="flex items-center justify-between gap-2 px-0.5">
+        <div className="text-label text-fg-muted">
+          {sorted.length} schedule{sorted.length !== 1 ? 's' : ''} found
+          {selected.size > 0 && <span className="font-semibold text-primary"> · {selected.size} selected</span>}
+        </div>
+        <Button
+          variant="primary"
+          size="sm"
+          icon={<Save size={14} aria-hidden="true" />}
+          isPending={saving}
+          disabled={selected.size === 0}
+          onClick={handleSaveSelected}
+        >
+          Save {selected.size > 0 ? `${selected.size} ` : ''}Selected
+        </Button>
+      </div>
+      <div className="overflow-hidden rounded-card border border-line">
+        <div className="relative max-h-[540px] overflow-x-auto">
+          <table className="w-full border-collapse">
+            <thead className="sticky top-0 z-10">
+              <tr className="bg-primary">
+                <th className={cn(SEARCH_TH, 'w-8 border-l-0 text-center')}>
+                  <Checkbox
+                    checked={sorted.length > 0 && selected.size === sorted.length}
+                    isIndeterminate={selected.size > 0 && selected.size < sorted.length}
+                    onChange={toggleSelectAll}
+                    aria-label="Select all schedules"
+                    className="flex justify-center"
+                  />
+                </th>
+                {COLS.map(h => (
+                  <th key={h} className={cn(SEARCH_TH, (h === 'SPECIAL RATE' || h === 'ACTION') && 'text-center')}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody ref={tbodyRef}>
+              {sorted.length === 0 && (
+                <tr><td colSpan={COLS.length + 1} className="p-0"><EmptyState title="No schedules found." /></td></tr>
+              )}
+              {sorted.map((s, i) => (
+                <tr key={`${s.scac}-${s.vesselName}-${s.voyageNumber}-${i}`} data-row={i} className={selected.has(i) ? 'bg-primary-subtle' : i % 2 ? 'bg-canvas' : undefined}>
+                  <td className={cn(SEARCH_TD, 'w-8 border-l-0 text-center')}>
+                    <Checkbox
+                      checked={selected.has(i)}
+                      onChange={() => toggleSelected(i)}
+                      aria-label={`Select ${scheduleName(s)}`}
+                      className="flex justify-center"
+                    />
+                  </td>
+                  <td className={cn(SEARCH_TD, 'font-semibold')}>
+                    <div>{s.carrierName || s.scac || '-'}</div>
+                    {s.scac && s.carrierName && <div className="font-normal text-fg-muted">{s.scac}</div>}
+                  </td>
+                  <td className={SEARCH_TD}>{s.serviceName || '-'}</td>
+                  <td className={SEARCH_TD}>
+                    <div className="flex items-center gap-1">
+                      <Ship size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
+                      <span>{s.vesselName || '-'}{s.voyageNumber ? ` / ${s.voyageNumber}` : ''}</span>
+                    </div>
+                  </td>
+                  <td className={SEARCH_TD}>
+                    {s.originCityName || s.originUnloc || '-'}
+                    {s.originUnloc && s.originCityName && <div className="text-fg-muted">{s.originUnloc}</div>}
+                  </td>
+                  <td className={SEARCH_TD}>
+                    {s.destinationCityName || s.destinationUnloc || '-'}
+                    {s.destinationUnloc && s.destinationCityName && <div className="text-fg-muted">{s.destinationUnloc}</div>}
+                  </td>
+                  <td className={cn(SEARCH_TD, 'whitespace-nowrap')}>{fmtDate(s.originDepartureDate)}</td>
+                  <td className={cn(SEARCH_TD, 'whitespace-nowrap')}>{fmtDate(s.destinationArrivalDate)}</td>
+                  <td className={cn(SEARCH_TD, 'text-center font-semibold')}>
+                    {s.totalDuration != null ? `${s.totalDuration}d` : '-'}
+                  </td>
+                  <td className={SEARCH_TD}>
+                    {s.scheduleType ? (
+                      <Badge tone={s.scheduleType === 'direct' ? 'success' : 'warning'}>{s.scheduleType === 'direct' ? 'Direct' : 'T/S'}</Badge>
+                    ) : '-'}
+                  </td>
+                  <td className={cn(SEARCH_TD, 'whitespace-nowrap')}>{fmtDate(s.bkCutoff)}</td>
+                  {/* Special rate status */}
+                  <td className={cn(SEARCH_TD, 'text-center')}>
+                    {savedAdhocIds.has(i)
+                      ? <span className="font-semibold text-success">{formatMoney(savedAdhocData.get(i)!.rate, 'USD')}</span>
+                      : <span className="text-fg-muted">-</span>}
+                  </td>
+                  {/* Actions */}
+                  <td className={cn(SEARCH_TD, 'text-center whitespace-nowrap')}>
+                    <div className="flex justify-center gap-1">
+                      <Button
+                        size="sm"
+                        data-action="input"
+                        aria-label={`${savedAdhocIds.has(i) ? 'Edit Rate' : 'Input Rate'} for ${scheduleName(s)}`}
+                        onClick={() => setModalIdx(i)}
+                      >
+                        {savedAdhocIds.has(i) ? 'Edit Rate' : 'Input Rate'}
+                      </Button>
+                      {savedAdhocIds.has(i) && (confirmDeleteIdx === i ? (
+                        <div
+                          className="flex items-center gap-1"
+                          onKeyDown={e => {
+                            if (e.key !== 'Escape') return
+                            e.stopPropagation()
+                            pendingFocus.current = { idx: i, action: 'delete' }
+                            setConfirmDeleteIdx(null)
+                          }}
+                        >
+                          <span className="text-label whitespace-nowrap text-danger">Delete?</span>
+                          <Tooltip content="Confirm delete">
+                            <Button
+                              size="sm"
+                              className="w-7 px-0 text-danger"
+                              icon={<Check size={14} aria-hidden="true" />}
+                              aria-label="Confirm delete"
+                              onClick={() => { setConfirmDeleteIdx(null); handleDeleteAdhocRate(i) }}
+                            />
+                          </Tooltip>
+                          <Tooltip content="Cancel">
+                            <Button
+                              size="sm"
+                              className="w-7 px-0"
+                              data-action="cancel"
+                              icon={<X size={14} aria-hidden="true" />}
+                              aria-label="Cancel"
+                              onClick={() => { pendingFocus.current = { idx: i, action: 'delete' }; setConfirmDeleteIdx(null) }}
+                            />
+                          </Tooltip>
+                        </div>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          data-action="delete"
+                          aria-label={`Delete rate for ${scheduleName(s)}`}
+                          disabled={adhocDeleting}
+                          onClick={() => { pendingFocus.current = { idx: i, action: 'cancel' }; setConfirmDeleteIdx(i) }}
+                        >
+                          Delete
+                        </Button>
+                      ))}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {modalRow && modalIdx !== null && (
+        <AdhocRateModal
+          key={modalIdx}
+          schedule={modalRow}
+          initial={savedAdhocData.get(modalIdx)}
+          saving={adhocSaving}
+          onClose={() => setModalIdx(null)}
+          onSave={handleSaveAdhocRate}
+        />
+      )}
+    </div>
+  )
+}

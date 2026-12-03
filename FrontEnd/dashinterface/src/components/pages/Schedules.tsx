@@ -1,10 +1,16 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { Search, Loader2, Globe, Ship, Filter, X, Plus, ArrowRight } from 'lucide-react'
-import { apiGetEnrichedScheduleRates, apiSearchSchedulesBulk, apiSaveSchedules, apiCreateAdhocRate, apiPatchAdhocRate, apiDeleteAdhocRate } from '../../api'
+import { apiGetEnrichedScheduleRates, apiSearchSchedulesBulk } from '../../api'
 import type { AggregateScheduleRatesResponse, AggregateRate, LinerRecord, OceanSchedule } from '../../types'
 import { linerDisplay } from '../../types'
 import PortCombobox from '../shared/PortCombobox'
 import TagInput from '../shared/TagInput'
+import { COLOR } from '../ui/tokens'
+import { Button, Checkbox, DatePicker, EmptyState, Field, LoadingState, NumberInput, Select, Tooltip, todayISO } from '../ui'
+import { labelClass } from '../ui/controlStyles'
+import { cn } from '../../lib/cn'
+import { formatMoney, lowestWithinCurrency } from '../../lib/money'
+import ScheduleSearchTable from './schedules/ScheduleSearchTable'
 
 // ---------------------------------------------------------------------------
 // Pivot aggregate response: one row per schedule, rate types as columns
@@ -58,22 +64,25 @@ function pivotScheduleData(data: AggregateScheduleRatesResponse): PivotResult {
     const rates: Record<string, Record<string, RateCell>> = {}
 
     const add = (arr: AggregateRate[], rt: string) => {
+      const byContainer = new Map<string, AggregateRate[]>()
       for (const r of arr) {
         allCntr.add(r.container_type)
         allRT.add(rt)
+        byContainer.set(r.container_type, [...(byContainer.get(r.container_type) ?? []), r])
+      }
+      for (const [containerType, list] of byContainer) {
+        // Cheapest in the most common currency: rates in other currencies are not compared
+        const r = lowestWithinCurrency(list, x => ({ amount: x.rate, currency: x.currency }))!
         if (!rates[rt]) rates[rt] = {}
-        const prev = rates[rt][r.container_type]
-        if (!prev || r.rate < prev.rate) {
-          rates[rt][r.container_type] = {
-            rate: r.rate,
-            currency: r.currency,
-            note: r.note ?? r.special_remark ?? null,
-            validFrom: r.valid_from,
-            validTo: r.valid_to,
-            freeTime: r.free_time,
-            maxWeight: r.max_weight,
-            transit: r.transit,
-          }
+        rates[rt][containerType] = {
+          rate: r.rate,
+          currency: r.currency,
+          note: r.note ?? r.special_remark ?? null,
+          validFrom: r.valid_from,
+          validTo: r.valid_to,
+          freeTime: r.free_time,
+          maxWeight: r.max_weight,
+          transit: r.transit,
         }
       }
     }
@@ -113,13 +122,18 @@ function pivotScheduleData(data: AggregateScheduleRatesResponse): PivotResult {
 }
 
 // ---------------------------------------------------------------------------
-// Pivot rate table — schedule cols + rate-type x container-type columns
+// Pivot rate table - schedule cols + rate-type x container-type columns
 // ---------------------------------------------------------------------------
 
 const RATE_COLORS: Record<string, string> = {
   Tariff: '#2563eb', FAK: '#7c3aed', Special: '#d97706', VBV: '#16a34a',
   NAC: '#0891b2', Contracted: '#dc2626',
 }
+
+// Header and body cell classes for the dense 11px data grids
+const GRID_TH = 'border-l border-white/20 px-1 py-1.5 text-center text-label font-bold tracking-label whitespace-nowrap text-white'
+const GRID_TD = 'border-b border-l border-line-soft px-1 py-1.5 align-middle text-label text-fg'
+const CARD = 'mb-5 flex flex-col gap-3.5 rounded-card border border-line-soft bg-surface p-4'
 
 function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage }: {
   rows: ScheduleRow[]
@@ -147,7 +161,7 @@ function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage }: {
     return () => document.removeEventListener('mousedown', handler)
   }, [openFilter])
 
-  const fmtDate = (d: string | null) => d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : '—'
+  const fmtDate = (d: string | null) => d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : '-'
 
   const distinct = useMemo(() => {
     const carriers = new Map<string, number>()
@@ -155,10 +169,10 @@ function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage }: {
     const origins = new Map<string, number>()
     const destinations = new Map<string, number>()
     for (const r of rows) {
-      const c = r.linerName || '—'; carriers.set(c, (carriers.get(c) ?? 0) + 1)
+      const c = r.linerName || '-'; carriers.set(c, (carriers.get(c) ?? 0) + 1)
       const co = fmtDate(r.bkCutoff); cutoffs.set(co, (cutoffs.get(co) ?? 0) + 1)
-      const o = r.originCity || r.origin || '—'; origins.set(o, (origins.get(o) ?? 0) + 1)
-      const d = r.destinationCity || r.destination || '—'; destinations.set(d, (destinations.get(d) ?? 0) + 1)
+      const o = r.originCity || r.origin || '-'; origins.set(o, (origins.get(o) ?? 0) + 1)
+      const d = r.destinationCity || r.destination || '-'; destinations.set(d, (destinations.get(d) ?? 0) + 1)
     }
     return { carriers, cutoffs, origins, destinations }
   }, [rows]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -166,10 +180,10 @@ function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage }: {
   const filtered = useMemo(() => {
     if (!fCarrier.size && !fCutoff.size && !fOrigin.size && !fDest.size) return rows
     return rows.filter(r => {
-      if (fCarrier.size && !fCarrier.has(r.linerName || '—')) return false
+      if (fCarrier.size && !fCarrier.has(r.linerName || '-')) return false
       if (fCutoff.size && !fCutoff.has(fmtDate(r.bkCutoff))) return false
-      if (fOrigin.size && !fOrigin.has(r.originCity || r.origin || '—')) return false
-      if (fDest.size && !fDest.has(r.destinationCity || r.destination || '—')) return false
+      if (fOrigin.size && !fOrigin.has(r.originCity || r.origin || '-')) return false
+      if (fDest.size && !fDest.has(r.destinationCity || r.destination || '-')) return false
       return true
     })
   }, [rows, fCarrier, fCutoff, fOrigin, fDest]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -178,7 +192,7 @@ function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage }: {
   const clearAll = () => { setFCarrier(new Set()); setFCutoff(new Set()); setFOrigin(new Set()); setFDest(new Set()); setOpenFilter(null) }
 
   if (rows.length === 0) {
-    return <div style={{ padding: 16, fontSize: 12, color: 'var(--text-muted)', textAlign: 'center' }}>{emptyMessage || 'No schedule rates available.'}</div>
+    return <EmptyState title={emptyMessage || 'No schedule rates available.'} />
   }
 
   const SCHED_COL_COUNT = 8
@@ -192,19 +206,10 @@ function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage }: {
     { key: 'destination', label: 'Destination', values: distinct.destinations, active: fDest, set: setFDest },
   ]
 
-  const thBase: React.CSSProperties = {
-    padding: '5px 4px', fontSize: 9, fontWeight: 700, color: '#fff', letterSpacing: 0.3,
-    textAlign: 'center', whiteSpace: 'nowrap', borderLeft: '1px solid rgba(255,255,255,0.2)',
-  }
-  const tdBase: React.CSSProperties = {
-    padding: '5px 4px', fontSize: 10, color: 'var(--text)', verticalAlign: 'middle',
-    borderBottom: '1px solid var(--border)', borderLeft: '1px solid var(--border)',
-  }
-
   function cellTooltip(cell: RateCell): string {
     const lines: string[] = []
-    lines.push(`${cell.currency} ${cell.rate.toLocaleString()}`)
-    if (cell.validFrom && cell.validTo) lines.push(`Valid: ${fmtDate(cell.validFrom)} \u2013 ${fmtDate(cell.validTo)}`)
+    lines.push(formatMoney(cell.rate, cell.currency))
+    if (cell.validFrom && cell.validTo) lines.push(`Valid: ${fmtDate(cell.validFrom)} – ${fmtDate(cell.validTo)}`)
     if (cell.transit) lines.push(`Transit: ${cell.transit} days`)
     if (cell.freeTime) lines.push(`Free time: ${cell.freeTime} days`)
     if (cell.maxWeight) lines.push(`Max weight: ${cell.maxWeight.toLocaleString()} kg`)
@@ -213,64 +218,58 @@ function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage }: {
   }
 
   return (
-    <>
+    <div className="flex flex-col gap-2">
       {/* Count + clear */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6, padding: '0 2px' }}>
-        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+      <div className="flex min-h-7 items-center justify-between px-0.5">
+        <div className="text-label text-fg-muted">
           {filtered.length === rows.length
             ? `${rows.length} schedule${rows.length !== 1 ? 's' : ''}`
             : `${filtered.length} of ${rows.length} (filtered)`}
         </div>
         {activeCount > 0 && (
-          <button onClick={clearAll} style={{ fontSize: 10, color: '#dc2626', background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3 }}>
-            <X size={10} /> Clear filters
-          </button>
+          <Button variant="ghost" size="sm" icon={<X size={14} aria-hidden="true" />} onClick={clearAll} className="text-danger">
+            Clear filters
+          </Button>
         )}
       </div>
 
       {/* Filter chips */}
-      <div ref={filterBarRef} style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+      <div ref={filterBarRef} className="flex flex-wrap gap-2">
         {FILTERS.map(f => {
           const isOpen = openFilter === f.key
           const hasActive = f.active.size > 0
           const entries = [...f.values.entries()].sort((a, b) => b[1] - a[1])
           if (entries.length <= 1) return null
           return (
-            <div key={f.key} style={{ position: 'relative' }}>
-              <button onClick={() => setOpenFilter(isOpen ? null : f.key)}
-                style={{
-                  fontSize: 11, padding: '3px 10px', borderRadius: 14, cursor: 'pointer',
-                  display: 'flex', alignItems: 'center', gap: 4,
-                  border: hasActive ? '1px solid #0f8fa8' : '1px solid var(--border)',
-                  background: hasActive ? 'rgba(15,143,168,0.08)' : 'transparent',
-                  color: hasActive ? '#0f8fa8' : 'var(--text-secondary)',
-                  fontWeight: hasActive ? 600 : 400,
-                }}>
-                <Filter size={10} />
+            <div key={f.key} className="relative">
+              <Button
+                size="sm"
+                icon={<Filter size={14} aria-hidden="true" />}
+                aria-expanded={isOpen}
+                onClick={() => setOpenFilter(isOpen ? null : f.key)}
+                className={cn(hasActive ? 'border-primary bg-primary-subtle text-primary' : 'font-normal text-fg-label')}
+              >
                 {f.label}
-                {hasActive && <span style={{ fontSize: 9, background: '#0f8fa8', color: '#fff', borderRadius: 8, padding: '0 5px', fontWeight: 700 }}>{f.active.size}</span>}
-              </button>
+                {hasActive && <span className="rounded-control bg-primary px-1.5 text-label font-bold text-white">{f.active.size}</span>}
+              </Button>
               {isOpen && (
-                <div style={{
-                  position: 'absolute', top: '100%', left: 0, marginTop: 4, zIndex: 50,
-                  background: 'var(--card, #fff)', border: '1px solid var(--border)', borderRadius: 8,
-                  boxShadow: '0 4px 16px rgba(0,0,0,0.12)', minWidth: 180, maxHeight: 240, overflowY: 'auto', padding: '4px 0',
-                }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 10px', borderBottom: '1px solid var(--border)' }}>
-                    <button onClick={() => f.set(new Set(entries.map(e => e[0])))} style={{ fontSize: 10, color: '#0f8fa8', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600 }}>Select all</button>
-                    <button onClick={() => f.set(new Set())} style={{ fontSize: 10, color: 'var(--text-muted)', background: 'none', border: 'none', cursor: 'pointer' }}>Clear</button>
+                <div className="absolute top-full left-0 z-20 mt-1 max-h-60 min-w-[180px] overflow-y-auto rounded-card border border-line-popover bg-surface py-1 shadow-popover">
+                  <div className="flex justify-between border-b border-line-soft px-1 pb-1">
+                    <Button variant="ghost" size="sm" onClick={() => f.set(new Set(entries.map(e => e[0])))}>Select all</Button>
+                    <Button variant="ghost" size="sm" onClick={() => f.set(new Set())} className="font-normal text-fg-muted">Clear</Button>
                   </div>
                   {entries.map(([val, count]) => (
-                    <label key={val} style={{
-                      display: 'flex', alignItems: 'center', gap: 6, padding: '5px 10px', cursor: 'pointer',
-                      fontSize: 11, color: 'var(--text)', background: f.active.has(val) ? 'rgba(15,143,168,0.04)' : 'transparent',
-                    }}>
-                      <input type="checkbox" checked={f.active.has(val)} onChange={() => {
+                    <Checkbox
+                      key={val}
+                      checked={f.active.has(val)}
+                      onChange={() => {
                         f.set(prev => { const n = new Set(prev); if (n.has(val)) n.delete(val); else n.add(val); return n })
-                      }} />
-                      <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{val}</span>
-                      <span style={{ fontSize: 9, color: 'var(--text-muted)', flexShrink: 0 }}>{count}</span>
-                    </label>
+                      }}
+                      className={cn('flex w-full px-2.5 py-1.5 hover:bg-surface-hover', f.active.has(val) && 'bg-primary-subtle')}
+                    >
+                      <span className="min-w-0 flex-1 truncate">{val}</span>
+                      <span className="shrink-0 text-label text-fg-muted">{count}</span>
+                    </Checkbox>
                   ))}
                 </div>
               )}
@@ -280,46 +279,30 @@ function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage }: {
       </div>
 
       {/* Pivot table */}
-      <div style={{ border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
-        <div style={{ overflowX: 'auto', maxHeight: 600 }}>
-          <table style={{ borderCollapse: 'collapse', minWidth: SCHED_COL_COUNT * 80 + rateCols * 76 }}>
-            <thead style={{ position: 'sticky', top: 0, zIndex: 2 }}>
-              <tr style={{ background: 'var(--accent, #0f8fa8)' }}>
-                <th colSpan={SCHED_COL_COUNT} style={{
-                  padding: '5px 8px', fontSize: 10, fontWeight: 700, color: '#fff',
-                  letterSpacing: 0.5, textAlign: 'center',
-                  borderBottom: '1px solid rgba(255,255,255,0.2)',
-                }}>
+      <div className="overflow-hidden rounded-card border border-line">
+        <div className="relative max-h-[600px] overflow-x-auto">
+          <table className="border-collapse" style={{ minWidth: SCHED_COL_COUNT * 80 + rateCols * 76 }}>
+            <thead className="sticky top-0 z-10">
+              <tr className="bg-primary">
+                <th colSpan={SCHED_COL_COUNT} className={cn(GRID_TH, 'border-b border-l-0 px-2')}>
                   SCHEDULE
                 </th>
                 {rateTypes.map(rt => (
-                  <th key={rt} colSpan={containerTypes.length} style={{
-                    padding: '5px 4px', fontSize: 10, fontWeight: 700,
-                    color: '#fff', letterSpacing: 0.5, textAlign: 'center',
-                    borderLeft: '2px solid rgba(255,255,255,0.5)',
-                    borderBottom: '1px solid rgba(255,255,255,0.2)',
-                    background: RATE_COLORS[rt] ?? '#64748b',
-                  }}>
+                  <th key={rt} colSpan={containerTypes.length}
+                    className={cn(GRID_TH, 'border-b border-l-2 border-b-white/20 border-l-white/50')}
+                    style={{ background: RATE_COLORS[rt] ?? COLOR.muted }}>
                     {rt.toUpperCase()}
                   </th>
                 ))}
               </tr>
-              <tr style={{ background: 'var(--accent, #0f8fa8)' }}>
+              <tr className="bg-primary">
                 {['CARRIER', 'VESSEL / VOYAGE', 'ORIGIN', 'DEST', 'ETD', 'ETA', 'TT', 'CUTOFF'].map((h, i) => (
-                  <th key={h} style={{
-                    ...thBase,
-                    textAlign: ['ETD', 'ETA', 'TT', 'CUTOFF'].includes(h) ? 'center' : 'left',
-                    borderLeft: i === 0 ? 'none' : thBase.borderLeft,
-                  }}>{h}</th>
+                  <th key={h} className={cn(GRID_TH, !['ETD', 'ETA', 'TT', 'CUTOFF'].includes(h) && 'text-left', i === 0 && 'border-l-0')}>{h}</th>
                 ))}
                 {rateTypes.map(rt =>
                   containerTypes.map((ct, ctIdx) => (
-                    <th key={`${rt}-${ct}`} style={{
-                      ...thBase,
-                      fontSize: 8,
-                      borderLeft: ctIdx === 0 ? '2px solid rgba(255,255,255,0.5)' : thBase.borderLeft,
-                      background: RATE_COLORS[rt] ?? '#64748b',
-                    }}>
+                    <th key={`${rt}-${ct}`} className={cn(GRID_TH, ctIdx === 0 && 'border-l-2 border-l-white/50')}
+                      style={{ background: RATE_COLORS[rt] ?? COLOR.muted }}>
                       {ct}
                     </th>
                   ))
@@ -328,547 +311,117 @@ function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage }: {
             </thead>
             <tbody>
               {filtered.length === 0 && (
-                <tr><td colSpan={totalCols} style={{ padding: 20, textAlign: 'center', fontSize: 11, color: 'var(--text-muted)' }}>No schedules match the active filters.</td></tr>
+                <tr><td colSpan={totalCols} className="p-0"><EmptyState title="No schedules match the active filters." /></td></tr>
               )}
-              {filtered.map((row, rowIdx) => {
-                const bg = rowIdx % 2 ? 'rgba(100,116,139,0.04)' : 'transparent'
-                return (
-                  <tr key={row.scheduleId} style={{ background: bg }}>
-                    <td style={{ ...tdBase, borderLeft: 'none', fontWeight: 600 }}>{row.linerName || '—'}</td>
-                    <td style={tdBase}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-                        <Ship size={9} style={{ opacity: 0.5, flexShrink: 0 }} />
-                        <span style={{ fontSize: 10 }}>{row.vesselName || '—'}{row.voyageNumber ? ` / ${row.voyageNumber}` : ''}</span>
-                      </div>
-                    </td>
-                    <td style={tdBase}>{row.originCity || row.origin || '—'}</td>
-                    <td style={tdBase}>{row.destinationCity || row.destination || '—'}</td>
-                    <td style={{ ...tdBase, textAlign: 'center' }}>{fmtDate(row.etd)}</td>
-                    <td style={{ ...tdBase, textAlign: 'center' }}>{fmtDate(row.eta)}</td>
-                    <td style={{ ...tdBase, fontWeight: 600, textAlign: 'center' }}>
-                      {row.totalDuration != null ? `${row.totalDuration}d` : '—'}
-                    </td>
-                    <td style={{ ...tdBase, fontSize: 9 }}>{fmtDate(row.bkCutoff)}</td>
-                    {rateTypes.map(rt =>
-                      containerTypes.map((ct, ctIdx) => {
-                        const cell = row.rates[rt]?.[ct]
-                        return (
-                          <td
-                            key={`${rt}-${ct}`}
-                            title={cell ? cellTooltip(cell) : undefined}
-                            style={{
-                              ...tdBase,
-                              textAlign: 'center',
-                              borderLeft: ctIdx === 0 ? '2px solid var(--border)' : tdBase.borderLeft,
-                              padding: '4px 3px',
-                            }}
-                          >
-                            {cell ? (
-                              <>
-                                <div style={{ fontWeight: 700, fontSize: 10, whiteSpace: 'nowrap' }}>
-                                  {cell.currency} {cell.rate.toLocaleString()}
-                                </div>
-                                {cell.note && (
-                                  <div style={{
-                                    fontSize: 8, color: '#94a3b8', lineHeight: 1.2, marginTop: 1,
-                                    maxWidth: 72, overflow: 'hidden', textOverflow: 'ellipsis',
-                                    whiteSpace: 'nowrap', margin: '1px auto 0',
-                                  }}>
-                                    {cell.note}
-                                  </div>
-                                )}
-                              </>
-                            ) : (
-                              <span style={{ color: 'var(--text-muted)', fontSize: 9 }}>—</span>
-                            )}
-                          </td>
-                        )
-                      })
-                    )}
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// Schedule search results table (INTTRA / live search)
-// ---------------------------------------------------------------------------
-
-function ScheduleSearchTable({ data, linerList, onFlash }: { data: OceanSchedule[]; linerList: LinerRecord[]; onFlash: (msg: string) => void }) {
-  const fmtDate = (d: string | null) => d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : '—'
-
-  const sorted = useMemo(() => [...data].sort((a, b) => {
-    const da = a.originDepartureDate ?? '', db = b.originDepartureDate ?? ''
-    return da.localeCompare(db)
-  }), [data])
-
-  // Track selected rows for saving to DB
-  const [selected, setSelected] = useState<Set<number>>(new Set())
-  const [saving, setSaving] = useState(false)
-  // Modal state for adhoc rate input
-  const [modalIdx, setModalIdx] = useState<number | null>(null)
-  // Map sorted-index → schedule_id (populated after saving to DB)
-  const [savedScheduleIds, setSavedScheduleIds] = useState<Map<number, number>>(new Map())
-  // Adhoc rate form state
-  const [adhocRate, setAdhocRate] = useState('')
-  const [adhocValidFrom, setAdhocValidFrom] = useState('')
-  const [adhocValidTo, setAdhocValidTo] = useState('')
-  const [adhocTeus, setAdhocTeus] = useState('')
-  const [adhocRemark, setAdhocRemark] = useState('')
-  const [adhocSaving, setAdhocSaving] = useState(false)
-  // Track which rows have an adhoc rate saved (index → adhoc_id)
-  const [savedAdhocIds, setSavedAdhocIds] = useState<Map<number, number>>(new Map())
-  // Track saved adhoc data per row for edit pre-fill
-  const [savedAdhocData, setSavedAdhocData] = useState<Map<number, { rate: number; valid_from: string; valid_to: string; teus?: number; remark?: string }>>(new Map())
-  const [adhocDeleting, setAdhocDeleting] = useState(false)
-
-  // Reset state when data changes
-  useEffect(() => { setSelected(new Set()); setModalIdx(null); setSavedScheduleIds(new Map()); setSavedAdhocIds(new Map()); setSavedAdhocData(new Map()) }, [data])
-
-  const toggleSelected = (idx: number) =>
-    setSelected(prev => { const n = new Set(prev); if (n.has(idx)) n.delete(idx); else n.add(idx); return n })
-
-  const toggleSelectAll = () =>
-    setSelected(prev => prev.size === sorted.length ? new Set() : new Set(sorted.map((_, i) => i)))
-
-  // Build SCAC → lin_id lookup from the liner list
-  const scacToLinId = useMemo(() => {
-    const m = new Map<string, number>()
-    for (const l of linerList) {
-      if (l.scac) m.set(l.scac.toUpperCase(), l.lin_id)
-    }
-    return m
-  }, [linerList])
-
-  const handleSaveSelected = async () => {
-    if (selected.size === 0) return
-    setSaving(true)
-    try {
-      const indices = [...selected].sort((a, b) => a - b)
-      const schedulesToSave = indices.map(i => ({
-        ...sorted[i],
-        linId: sorted[i].linId ?? (sorted[i].scac ? scacToLinId.get(sorted[i].scac!.toUpperCase()) ?? null : null),
-      }))
-      const ids = await apiSaveSchedules(schedulesToSave)
-      // Track which sorted-indices got which schedule_id
-      setSavedScheduleIds(prev => {
-        const next = new Map(prev)
-        indices.forEach((sortedIdx, i) => { if (ids[i] != null) next.set(sortedIdx, ids[i]) })
-        return next
-      })
-      onFlash(`Saved ${ids.length} schedule${ids.length !== 1 ? 's' : ''} to database`)
-      setSelected(new Set())
-    } catch {
-      onFlash('Failed to save schedules')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  // Open the adhoc rate modal
-  const openAdhocModal = (idx: number) => {
-    // Pre-fill form if editing an existing rate, otherwise reset
-    const existing = savedAdhocData.get(idx)
-    if (existing) {
-      setAdhocRate(String(existing.rate))
-      setAdhocValidFrom(existing.valid_from)
-      setAdhocValidTo(existing.valid_to)
-      setAdhocTeus(existing.teus != null ? String(existing.teus) : '')
-      setAdhocRemark(existing.remark ?? '')
-    } else {
-      setAdhocRate('')
-      setAdhocValidFrom('')
-      setAdhocValidTo('')
-      setAdhocTeus('')
-      setAdhocRemark('')
-    }
-    setModalIdx(idx)
-  }
-
-  const handleSaveAdhocRate = async () => {
-    if (modalIdx === null) return
-    const rateVal = parseFloat(adhocRate)
-    if (isNaN(rateVal) || !adhocValidFrom || !adhocValidTo) return
-    if (adhocValidTo < adhocValidFrom) { onFlash('Valid To must be on or after Valid From'); return }
-    setAdhocSaving(true)
-    try {
-      const existingAdhocId = savedAdhocIds.get(modalIdx)
-      const rateData = {
-        rate: rateVal,
-        valid_from: adhocValidFrom,
-        valid_to: adhocValidTo,
-        ...(adhocTeus ? { teus: parseFloat(adhocTeus) } : {}),
-        ...(adhocRemark.trim() ? { remark: adhocRemark.trim() } : {}),
-      }
-      let adhocId: number
-      if (existingAdhocId) {
-        // PATCH existing adhoc rate
-        await apiPatchAdhocRate(existingAdhocId, rateData)
-        adhocId = existingAdhocId
-      } else {
-        // POST new — schedule + adhoc_rate in a single transaction
-        const s = sorted[modalIdx]
-        const scheduleWithLinId = {
-          ...s,
-          linId: s.linId ?? (s.scac ? scacToLinId.get(s.scac.toUpperCase()) ?? null : null),
-        }
-        const res = await apiCreateAdhocRate(scheduleWithLinId, rateData)
-        adhocId = res.adhoc_id
-        // Track the schedule_id returned by the backend
-        setSavedScheduleIds(prev => new Map(prev).set(modalIdx, res.schedule_id))
-      }
-      setSavedAdhocIds(prev => new Map(prev).set(modalIdx, adhocId))
-      setSavedAdhocData(prev => new Map(prev).set(modalIdx, rateData))
-      onFlash(existingAdhocId ? 'Adhoc rate updated' : 'Adhoc rate saved')
-      setModalIdx(null)
-    } catch {
-      onFlash('Failed to save adhoc rate')
-    } finally {
-      setAdhocSaving(false)
-    }
-  }
-
-  const handleDeleteAdhocRate = async (idx: number) => {
-    const adhocId = savedAdhocIds.get(idx)
-    if (!adhocId) return
-    setAdhocDeleting(true)
-    try {
-      await apiDeleteAdhocRate(adhocId)
-      setSavedAdhocIds(prev => { const n = new Map(prev); n.delete(idx); return n })
-      setSavedAdhocData(prev => { const n = new Map(prev); n.delete(idx); return n })
-      onFlash('Adhoc rate deleted')
-    } catch {
-      onFlash('Failed to delete adhoc rate')
-    } finally {
-      setAdhocDeleting(false)
-    }
-  }
-
-  const thStyle: React.CSSProperties = {
-    padding: '6px 6px', fontSize: 9, fontWeight: 700, color: '#fff',
-    letterSpacing: 0.3, textAlign: 'left', whiteSpace: 'nowrap',
-    borderLeft: '1px solid rgba(255,255,255,0.2)',
-  }
-  const tdStyle: React.CSSProperties = {
-    padding: '5px 6px', fontSize: 10, color: 'var(--text)',
-    verticalAlign: 'middle', borderBottom: '1px solid var(--border)',
-    borderLeft: '1px solid var(--border)',
-  }
-
-  const COLS = ['CARRIER', 'SERVICE', 'VESSEL / VOYAGE', 'ORIGIN', 'DESTINATION', 'ETD', 'ETA', 'TRANSIT', 'TYPE', 'BK CUTOFF', 'SPECIAL RATE', 'ACTION']
-
-  return (
-    <>
-      {/* Count + Save button */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6, padding: '0 2px' }}>
-        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-          {sorted.length} schedule{sorted.length !== 1 ? 's' : ''} found
-          {selected.size > 0 && <span style={{ fontWeight: 600, color: '#0f8fa8' }}> · {selected.size} selected</span>}
-        </div>
-        <button
-          className="db-btn primary"
-          disabled={selected.size === 0 || saving}
-          onClick={handleSaveSelected}
-          style={{ fontSize: 11, padding: '5px 16px', display: 'flex', alignItems: 'center', gap: 5, opacity: selected.size === 0 ? 0.5 : 1 }}
-        >
-          {saving ? <Loader2 size={12} className="spin" /> : null}
-          Save {selected.size > 0 ? `${selected.size} ` : ''}Selected
-        </button>
-      </div>
-      <div style={{ border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
-        <div style={{ overflowX: 'auto', maxHeight: 540 }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead style={{ position: 'sticky', top: 0, zIndex: 2 }}>
-              <tr style={{ background: 'var(--accent, #0f8fa8)' }}>
-                {/* Select-all checkbox */}
-                <th style={{ ...thStyle, borderLeft: 'none', textAlign: 'center', width: 32 }}>
-                  <input
-                    type="checkbox"
-                    checked={sorted.length > 0 && selected.size === sorted.length}
-                    ref={el => { if (el) el.indeterminate = selected.size > 0 && selected.size < sorted.length }}
-                    onChange={toggleSelectAll}
-                    style={{ cursor: 'pointer', accentColor: '#fff' }}
-                  />
-                </th>
-                {COLS.map(h => (
-                  <th key={h} style={{
-                    ...thStyle,
-                    textAlign: h === 'SPECIAL RATE' || h === 'ACTION' ? 'center' : 'left',
-                  }}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {sorted.length === 0 && (
-                <tr><td colSpan={COLS.length + 1} style={{ padding: 20, textAlign: 'center', fontSize: 11, color: 'var(--text-muted)' }}>No schedules found.</td></tr>
-              )}
-              {sorted.map((s, i) => (
-                <tr key={`${s.scac}-${s.vesselName}-${s.voyageNumber}-${i}`} style={{ background: selected.has(i) ? 'rgba(15,143,168,0.06)' : i % 2 ? 'rgba(100,116,139,0.04)' : 'transparent' }}>
-                  {/* Row selection checkbox */}
-                  <td style={{ ...tdStyle, borderLeft: 'none', textAlign: 'center', width: 32 }}>
-                    <input
-                      type="checkbox"
-                      checked={selected.has(i)}
-                      onChange={() => toggleSelected(i)}
-                      style={{ cursor: 'pointer', accentColor: '#0f8fa8' }}
-                    />
-                  </td>
-                  <td style={{ ...tdStyle, fontWeight: 600 }}>
-                    <div>{s.carrierName || s.scac || '—'}</div>
-                    {s.scac && s.carrierName && <div style={{ fontSize: 8, color: 'var(--text-muted)' }}>{s.scac}</div>}
-                  </td>
-                  <td style={{ ...tdStyle, fontSize: 9 }}>{s.serviceName || '—'}</td>
-                  <td style={tdStyle}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-                      <Ship size={9} style={{ opacity: 0.5, flexShrink: 0 }} />
-                      <span>{s.vesselName || '—'}{s.voyageNumber ? ` / ${s.voyageNumber}` : ''}</span>
+              {filtered.map((row, rowIdx) => (
+                <tr key={row.scheduleId} className={rowIdx % 2 ? 'bg-canvas' : undefined}>
+                  <td className={cn(GRID_TD, 'border-l-0 font-semibold')}>{row.linerName || '-'}</td>
+                  <td className={GRID_TD}>
+                    <div className="flex items-center gap-1">
+                      <Ship size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
+                      <span>{row.vesselName || '-'}{row.voyageNumber ? ` / ${row.voyageNumber}` : ''}</span>
                     </div>
                   </td>
-                  <td style={tdStyle}>
-                    {s.originCityName || s.originUnloc || '—'}
-                    {s.originUnloc && s.originCityName && <div style={{ fontSize: 8, color: 'var(--text-muted)' }}>{s.originUnloc}</div>}
+                  <td className={GRID_TD}>{row.originCity || row.origin || '-'}</td>
+                  <td className={GRID_TD}>{row.destinationCity || row.destination || '-'}</td>
+                  <td className={cn(GRID_TD, 'text-center')}>{fmtDate(row.etd)}</td>
+                  <td className={cn(GRID_TD, 'text-center')}>{fmtDate(row.eta)}</td>
+                  <td className={cn(GRID_TD, 'text-center font-semibold')}>
+                    {row.totalDuration != null ? `${row.totalDuration}d` : '-'}
                   </td>
-                  <td style={tdStyle}>
-                    {s.destinationCityName || s.destinationUnloc || '—'}
-                    {s.destinationUnloc && s.destinationCityName && <div style={{ fontSize: 8, color: 'var(--text-muted)' }}>{s.destinationUnloc}</div>}
-                  </td>
-                  <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>{fmtDate(s.originDepartureDate)}</td>
-                  <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>{fmtDate(s.destinationArrivalDate)}</td>
-                  <td style={{ ...tdStyle, fontWeight: 600, textAlign: 'center' }}>
-                    {s.totalDuration != null ? `${s.totalDuration}d` : '—'}
-                  </td>
-                  <td style={tdStyle}>
-                    {s.scheduleType ? (
-                      <span style={{
-                        fontSize: 9, fontWeight: 600, padding: '2px 6px', borderRadius: 4,
-                        background: s.scheduleType === 'direct' ? 'rgba(22,163,74,0.1)' : 'rgba(217,119,6,0.1)',
-                        color: s.scheduleType === 'direct' ? '#16a34a' : '#d97706',
-                      }}>{s.scheduleType === 'direct' ? 'Direct' : 'T/S'}</span>
-                    ) : '—'}
-                  </td>
-                  <td style={{ ...tdStyle, fontSize: 9, whiteSpace: 'nowrap' }}>{fmtDate(s.bkCutoff)}</td>
-                  {/* Special Rate status */}
-                  <td style={{ ...tdStyle, textAlign: 'center', fontSize: 9 }}>
-                    {savedAdhocIds.has(i) ? (
-                      <span style={{ color: '#16a34a', fontWeight: 600 }}>
-                        ${savedAdhocData.get(i)?.rate?.toLocaleString() ?? '✓'}
-                      </span>
-                    ) : (
-                      <span style={{ color: 'var(--text-muted)' }}>—</span>
-                    )}
-                  </td>
-                  {/* Action button */}
-                  <td style={{ ...tdStyle, textAlign: 'center', whiteSpace: 'nowrap' }}>
-                    <button
-                      type="button"
-                      onClick={() => openAdhocModal(i)}
-                      style={{
-                        fontSize: 9, fontWeight: 600, padding: '3px 10px', borderRadius: 4,
-                        border: '1px solid #0f8fa8', background: 'rgba(15,143,168,0.06)',
-                        color: '#0f8fa8', cursor: 'pointer', whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {savedAdhocIds.has(i) ? 'Edit Rate' : 'Input Rate'}
-                    </button>
-                    {savedAdhocIds.has(i) && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteAdhocRate(i)}
-                        disabled={adhocDeleting}
-                        style={{
-                          fontSize: 9, fontWeight: 600, padding: '3px 8px', borderRadius: 4, marginLeft: 4,
-                          border: '1px solid #dc2626', background: 'rgba(220,38,38,0.06)',
-                          color: '#dc2626', cursor: 'pointer', whiteSpace: 'nowrap',
-                        }}
-                      >
-                        Delete
-                      </button>
-                    )}
-                  </td>
+                  <td className={GRID_TD}>{fmtDate(row.bkCutoff)}</td>
+                  {rateTypes.map(rt =>
+                    containerTypes.map((ct, ctIdx) => {
+                      const cell = row.rates[rt]?.[ct]
+                      return (
+                        <td
+                          key={`${rt}-${ct}`}
+                          title={cell ? cellTooltip(cell) : undefined}
+                          className={cn(GRID_TD, 'text-center', ctIdx === 0 && 'border-l-2 border-l-line')}
+                        >
+                          {cell ? (
+                            <>
+                              <div className="font-bold whitespace-nowrap">
+                                {formatMoney(cell.rate, cell.currency)}
+                              </div>
+                              {cell.note && (
+                                <div className="mx-auto mt-px max-w-[72px] truncate leading-tight text-fg-muted">
+                                  {cell.note}
+                                </div>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-fg-muted">-</span>
+                          )}
+                        </td>
+                      )
+                    })
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       </div>
-
-      {/* Adhoc rate input modal */}
-      {modalIdx !== null && sorted[modalIdx] && (
-        <div
-          style={{
-            position: 'fixed', inset: 0, zIndex: 9999,
-            background: 'rgba(0,0,0,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-          }}
-          onClick={() => setModalIdx(null)}
-        >
-          <div
-            onClick={e => e.stopPropagation()}
-            style={{
-              background: 'var(--bg-card, #fff)', border: '1px solid var(--border)',
-              borderRadius: 12, padding: 28, minWidth: 380, maxWidth: 500,
-              boxShadow: '0 8px 32px rgba(0,0,0,0.18)',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
-              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--text)' }}>
-                {savedAdhocIds.has(modalIdx) ? 'Edit Adhoc Rate' : 'Input Adhoc Rate'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setModalIdx(null)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 2 }}
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 14 }}>
-              {sorted[modalIdx].carrierName || sorted[modalIdx].scac || '—'}
-              {' \u2014 '}
-              {sorted[modalIdx].vesselName || '—'}
-              {sorted[modalIdx].voyageNumber ? ` / ${sorted[modalIdx].voyageNumber}` : ''}
-            </div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 14 }}>
-              {sorted[modalIdx].originCityName || sorted[modalIdx].originUnloc || '—'}
-              {' \u2192 '}
-              {sorted[modalIdx].destinationCityName || sorted[modalIdx].destinationUnloc || '—'}
-              {sorted[modalIdx].originDepartureDate ? ` \u00b7 ETD ${fmtDate(sorted[modalIdx].originDepartureDate)}` : ''}
-            </div>
-            {/* Rate */}
-            <div style={{ marginBottom: 12 }}>
-              <label style={{ display: 'block', fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 3 }}>
-                Rate (USD) <span style={{ color: '#dc2626' }}>*</span>
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                value={adhocRate}
-                onChange={e => setAdhocRate(e.target.value)}
-                placeholder="e.g. 1200.00"
-                style={{
-                  width: '100%', padding: '6px 10px', fontSize: 12, borderRadius: 6,
-                  border: '1px solid var(--border)', background: 'var(--bg-card, #fff)',
-                  color: 'var(--text)', boxSizing: 'border-box',
-                }}
-              />
-            </div>
-            {/* Valid From / Valid To */}
-            <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
-              <div style={{ flex: 1 }}>
-                <label style={{ display: 'block', fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 3 }}>
-                  Valid From <span style={{ color: '#dc2626' }}>*</span>
-                </label>
-                <input
-                  type="date"
-                  value={adhocValidFrom}
-                  onChange={e => setAdhocValidFrom(e.target.value)}
-                  style={{
-                    width: '100%', padding: '6px 10px', fontSize: 12, borderRadius: 6,
-                    border: '1px solid var(--border)', background: 'var(--bg-card, #fff)',
-                    color: 'var(--text)', boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-              <div style={{ flex: 1 }}>
-                <label style={{ display: 'block', fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 3 }}>
-                  Valid To <span style={{ color: '#dc2626' }}>*</span>
-                </label>
-                <input
-                  type="date"
-                  value={adhocValidTo}
-                  onChange={e => setAdhocValidTo(e.target.value)}
-                  style={{
-                    width: '100%', padding: '6px 10px', fontSize: 12, borderRadius: 6,
-                    border: '1px solid var(--border)', background: 'var(--bg-card, #fff)',
-                    color: 'var(--text)', boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-            </div>
-            {/* TEUs */}
-            <div style={{ marginBottom: 12 }}>
-              <label style={{ display: 'block', fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 3 }}>
-                TEUs <span style={{ fontSize: 9, color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span>
-              </label>
-              <input
-                type="number"
-                step="1"
-                min="0"
-                value={adhocTeus}
-                onChange={e => setAdhocTeus(e.target.value)}
-                placeholder="e.g. 10"
-                style={{
-                  width: '100%', padding: '6px 10px', fontSize: 12, borderRadius: 6,
-                  border: '1px solid var(--border)', background: 'var(--bg-card, #fff)',
-                  color: 'var(--text)', boxSizing: 'border-box',
-                }}
-              />
-            </div>
-            {/* Remark */}
-            <div style={{ marginBottom: 16 }}>
-              <label style={{ display: 'block', fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 3 }}>
-                Remark <span style={{ fontSize: 9, color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span>
-              </label>
-              <textarea
-                value={adhocRemark}
-                onChange={e => setAdhocRemark(e.target.value)}
-                rows={2}
-                placeholder="Any notes..."
-                style={{
-                  width: '100%', padding: '6px 10px', fontSize: 12, borderRadius: 6,
-                  border: '1px solid var(--border)', background: 'var(--bg-card, #fff)',
-                  color: 'var(--text)', boxSizing: 'border-box', resize: 'vertical',
-                }}
-              />
-            </div>
-            {/* Buttons */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button
-                type="button"
-                onClick={() => setModalIdx(null)}
-                style={{
-                  fontSize: 11, padding: '5px 16px', borderRadius: 6,
-                  border: '1px solid var(--border)', background: 'var(--bg-card, #fff)',
-                  color: 'var(--text-muted)', cursor: 'pointer',
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveAdhocRate}
-                disabled={adhocSaving || !adhocRate || !adhocValidFrom || !adhocValidTo}
-                style={{
-                  fontSize: 11, fontWeight: 600, padding: '5px 20px', borderRadius: 6,
-                  border: '1px solid #0f8fa8', background: '#0f8fa8',
-                  color: '#fff', cursor: adhocSaving ? 'wait' : 'pointer',
-                  opacity: (!adhocRate || !adhocValidFrom || !adhocValidTo) ? 0.5 : 1,
-                }}
-              >
-                {adhocSaving ? 'Saving...' : 'Save Rate'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </>
+    </div>
   )
 }
 
 // ---------------------------------------------------------------------------
-// Main Schedules page — tabbed: Schedules | Search Schedules
+// Port pair rows (shared by both tabs)
+// ---------------------------------------------------------------------------
+
+function PortPairRows({ pairs, onUpdate, onRemove, onAdd }: {
+  pairs: { origin: string; destination: string }[]
+  onUpdate: (idx: number, field: 'origin' | 'destination', value: string) => void
+  onRemove: (idx: number) => void
+  onAdd: () => void
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className={cn('m-0', labelClass)}>Port Pairs</h3>
+      {pairs.map((pair, idx) => (
+        <div key={idx} className="flex items-start gap-2">
+          <div className="flex-1">
+            <PortCombobox aria-label={`Origin, row ${idx + 1}`} value={pair.origin} onChange={v => onUpdate(idx, 'origin', v)} placeholder="Origin port" />
+          </div>
+          <ArrowRight size={16} aria-hidden="true" className="mt-2 shrink-0 text-fg-muted" />
+          <div className="flex-1">
+            <PortCombobox aria-label={`Destination, row ${idx + 1}`} value={pair.destination} onChange={v => onUpdate(idx, 'destination', v)} placeholder="Destination port" />
+          </div>
+          {pairs.length > 1 && (
+            <Tooltip content={`Remove port pair ${idx + 1}`}>
+              <Button
+                className="w-8 shrink-0 px-0 text-danger"
+                icon={<X size={14} aria-hidden="true" />}
+                aria-label={`Remove port pair ${idx + 1}`}
+                onClick={() => onRemove(idx)}
+              />
+            </Tooltip>
+          )}
+        </div>
+      ))}
+      <div>
+        <Button variant="ghost" size="sm" className="-ml-2.5" icon={<Plus size={14} aria-hidden="true" />} onClick={onAdd}>
+          Add port pair
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Main Schedules page - tabbed: Schedules | Search Schedules
 // ---------------------------------------------------------------------------
 
 interface SchedulesProps {
   onFlash: (msg: string) => void
-  linerList: import('../../types').LinerRecord[]
+  linerList: LinerRecord[]
+  /** False until App has loaded the liners (and when that failed), so the no-SCAC warning waits for real data. */
+  linersLoaded: boolean
 }
 
+/** Liner filter fallback: SCACs for liners stored without one, and the whole list when no liner has a SCAC. */
 const COMMON_SCHEDULE_LINERS = [
   { name: 'Maersk', scac: 'MAEU' },
   { name: 'MSC', scac: 'MSCU' },
@@ -878,11 +431,11 @@ const COMMON_SCHEDULE_LINERS = [
   { name: 'Evergreen', scac: 'EGLV' },
 ]
 
-export default function Schedules({ onFlash, linerList }: SchedulesProps) {
+export default function Schedules({ onFlash, linerList, linersLoaded }: SchedulesProps) {
   const [activeTab, setActiveTab] = useState<'rates' | 'search'>('rates')
 
   // ====================================================================
-  // TAB 1 — Schedule Rates (enriched)
+  // TAB 1 - Schedules (enriched schedule rates)
   // ====================================================================
   const [portPairs, setPortPairs] = useState<{ origin: string; destination: string }[]>([
     { origin: '', destination: '' },
@@ -892,7 +445,9 @@ export default function Schedules({ onFlash, linerList }: SchedulesProps) {
   const updatePair = (idx: number, field: 'origin' | 'destination', value: string) =>
     setPortPairs(prev => prev.map((p, i) => i === idx ? { ...p, [field]: value } : p))
 
+  // Liner filter, sent to the backend as one SCAC ('' = all liners)
   const [dbScac, setDbScac] = useState('')
+  // The SCAC of the last finished search (null = not searched yet)
   const [searchedScac, setSearchedScac] = useState<string | null>(null)
   const searched = searchedScac !== null
   const dbLiners = useMemo(() => {
@@ -907,10 +462,14 @@ export default function Schedules({ onFlash, linerList }: SchedulesProps) {
     }
     return byScac
   }, [linerList])
+  const dbLinerOptions = useMemo(
+    () => [{ value: '', label: 'All liners' }, ...Array.from(dbLiners, ([scac, label]) => ({ value: scac, label }))],
+    [dbLiners],
+  )
 
-  // Cargo ready date + weeks out + direct only — mirrors the API search tab
-  const todayDb = useMemo(() => new Date().toISOString().slice(0, 10), [])
-  const [dbCargoReadyDate, setDbCargoReadyDate] = useState(todayDb)
+  // Cargo ready date + weeks out + direct only - mirrors the Search Schedules tab
+  const today = useMemo(() => todayISO(), [])
+  const [dbCargoReadyDate, setDbCargoReadyDate] = useState(today)
   const [dbWeeksOut, setDbWeeksOut] = useState(4)
   const [dbDirectOnly, setDbDirectOnly] = useState(false)
 
@@ -939,7 +498,7 @@ export default function Schedules({ onFlash, linerList }: SchedulesProps) {
   }
 
   // ====================================================================
-  // TAB 2 — Search Schedules (INTTRA live search)
+  // TAB 2 - Search Schedules (INTTRA live search)
   // ====================================================================
   const [searchPairs, setSearchPairs] = useState<{ origin: string; destination: string }[]>([
     { origin: '', destination: '' },
@@ -949,16 +508,15 @@ export default function Schedules({ onFlash, linerList }: SchedulesProps) {
   const updateSearchPair = (idx: number, field: 'origin' | 'destination', value: string) =>
     setSearchPairs(prev => prev.map((p, i) => i === idx ? { ...p, [field]: value } : p))
 
-  // Carrier selection — store SCACs directly, display liner names via formatLabel
+  // Carrier selection - store SCACs directly, display "Name – SCAC" via formatScacLabel
   const [selectedScacs, setSelectedScacs] = useState<string[]>([])
   const scacLiners = useMemo(() => linerList.filter(l => l.scac), [linerList])
   const scacSuggestions = useMemo(() => [...new Set(scacLiners.map(l => l.scac!))], [scacLiners])
   const formatScacLabel = (scac: string) => {
     const l = scacLiners.find(x => x.scac === scac)
-    return l ? `${l.name} \u2013 ${scac}` : scac
+    return l ? `${l.name} – ${scac}` : scac
   }
 
-  const today = useMemo(() => new Date().toISOString().slice(0, 10), [])
   const [searchDate, setSearchDate] = useState(today)
   const [weeksOut, setWeeksOut] = useState(4)
   const [directOnly, setDirectOnly] = useState(false)
@@ -995,292 +553,156 @@ export default function Schedules({ onFlash, linerList }: SchedulesProps) {
   // Render
   // ====================================================================
 
-  const tabStyle = (active: boolean): React.CSSProperties => ({
-    padding: '8px 20px', fontSize: 12, fontWeight: 600, cursor: 'pointer',
-    border: 'none', background: 'none',
-    color: active ? '#0f8fa8' : 'var(--text-muted)',
-    borderBottom: active ? '2px solid #0f8fa8' : '2px solid transparent',
-    marginBottom: -2, transition: 'color 0.15s, border-color 0.15s',
-  })
+  const tabClass = (active: boolean) => cn(
+    '-mb-0.5 border-0 border-b-2 bg-transparent px-5 py-2 text-control font-semibold transition-colors',
+    active ? 'border-primary text-primary' : 'border-transparent text-fg-muted',
+  )
 
   return (
-    <div style={{ padding: 24, maxWidth: 1400, margin: '0 auto' }}>
+    <div className="mx-auto max-w-[1400px] p-6">
       {/* Page title */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-        <Globe size={18} style={{ color: '#0f8fa8' }} />
-        <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--text)' }}>Ocean Schedules</h2>
+      <div className="mb-4 flex items-center gap-2">
+        <Globe size={18} aria-hidden="true" className="text-primary" />
+        <h2 className="m-0 text-title font-bold text-fg">Ocean Schedules</h2>
       </div>
 
       {/* Tab bar */}
-      <div style={{ display: 'flex', gap: 0, borderBottom: '2px solid var(--border)', marginBottom: 16 }}>
-        <button onClick={() => setActiveTab('rates')} style={tabStyle(activeTab === 'rates')}>
+      <div className="mb-4 flex border-0 border-b-2 border-line-soft">
+        <button type="button" aria-pressed={activeTab === 'rates'} onClick={() => setActiveTab('rates')} className={tabClass(activeTab === 'rates')}>
           Schedules
         </button>
-        <button onClick={() => setActiveTab('search')} style={tabStyle(activeTab === 'search')}>
+        <button type="button" aria-pressed={activeTab === 'search'} onClick={() => setActiveTab('search')} className={tabClass(activeTab === 'search')}>
           Search Schedules
         </button>
       </div>
 
       {/* ================================================================
-          TAB 1 — Schedules
+          TAB 1 - Schedules
           ================================================================ */}
-      <div style={{ display: activeTab === 'rates' ? 'block' : 'none' }}>
+      <div className={activeTab === 'rates' ? 'block' : 'hidden'}>
         {/* Search form */}
-        <div style={{ border: '1px solid var(--border)', borderRadius: 10, padding: 18, marginBottom: 20, background: 'var(--bg-card, #fff)' }}>
-          <div style={{ marginBottom: 14 }}>
-            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 8, letterSpacing: 0.3, textTransform: 'uppercase' }}>
-              Port Pairs
+        <div className={CARD}>
+          <PortPairRows pairs={portPairs} onUpdate={updatePair} onRemove={removePair} onAdd={addPair} />
+
+          {/* Liner + date + options row - mirrors the Search Schedules tab */}
+          <div className="flex flex-wrap items-end gap-4">
+            <Field label="Filter by Liner">
+              {ids => <Select {...ids} className="w-[240px]" value={dbScac} onChange={setDbScac} options={dbLinerOptions} />}
+            </Field>
+            <Field label="Cargo Ready Date">
+              {ids => <DatePicker {...ids} className="w-[160px]" value={dbCargoReadyDate} onChange={setDbCargoReadyDate} />}
+            </Field>
+            <Field label="Weeks Out">
+              {ids => <NumberInput {...ids} className="w-20" value={dbWeeksOut} onChange={e => setDbWeeksOut(Number(e.target.value))} min={1} max={12} />}
+            </Field>
+            <div className="flex h-8 items-center">
+              <Checkbox checked={dbDirectOnly} onChange={setDbDirectOnly}>Direct only</Checkbox>
             </div>
-            {portPairs.map((pair, idx) => (
-              <div key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, marginBottom: 8 }}>
-                <div style={{ flex: 1 }}>
-                  <PortCombobox value={pair.origin} onChange={v => updatePair(idx, 'origin', v)} placeholder="Origin port" />
-                </div>
-                <ArrowRight size={16} style={{ marginTop: 10, color: 'var(--text-muted)', flexShrink: 0 }} />
-                <div style={{ flex: 1 }}>
-                  <PortCombobox value={pair.destination} onChange={v => updatePair(idx, 'destination', v)} placeholder="Destination port" />
-                </div>
-                {portPairs.length > 1 && (
-                  <button type="button" onClick={() => removePair(idx)}
-                    style={{
-                      marginTop: 6, width: 26, height: 26, borderRadius: 6, border: '1px solid var(--border)',
-                      background: 'transparent', color: '#dc2626', cursor: 'pointer', display: 'flex',
-                      alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-                    }}>
-                    <X size={13} />
-                  </button>
-                )}
-              </div>
-            ))}
-            <button type="button" onClick={addPair}
-              style={{
-                fontSize: 11, color: '#0f8fa8', background: 'none', border: 'none', cursor: 'pointer',
-                display: 'flex', alignItems: 'center', gap: 4, padding: '2px 0', fontWeight: 600,
-              }}>
-              <Plus size={12} /> Add port pair
-            </button>
           </div>
 
-          <div style={{ marginBottom: 14 }}>
-            <label htmlFor="schedule-rates-liner" style={{ display: 'block', fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 8, letterSpacing: 0.3, textTransform: 'uppercase' }}>
-              Filter by Liner
-            </label>
-            <select id="schedule-rates-liner" className="lt-input" value={dbScac} onChange={e => setDbScac(e.target.value)}>
-              <option value="">All liners</option>
-              {Array.from(dbLiners, ([scac, label]) => <option key={scac} value={scac}>{label}</option>)}
-            </select>
-          </div>
-
-          {/* Date + options row — mirrors the API search tab */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-end', marginBottom: 14 }}>
-            <div>
-              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 6, letterSpacing: 0.3, textTransform: 'uppercase' }}>
-                Cargo Ready Date
-              </div>
-              <input
-                type="date"
-                value={dbCargoReadyDate}
-                onChange={e => setDbCargoReadyDate(e.target.value)}
-                style={{ width: 160, padding: '7px 10px', fontSize: 12, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-card, #fff)', color: 'var(--text)', outline: 'none' }}
-              />
-            </div>
-            <div>
-              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 6, letterSpacing: 0.3, textTransform: 'uppercase' }}>
-                Weeks Out
-              </div>
-              <input
-                type="number"
-                value={dbWeeksOut}
-                onChange={e => setDbWeeksOut(Number(e.target.value))}
-                min={1}
-                max={12}
-                style={{ width: 80, padding: '7px 10px', fontSize: 12, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-card, #fff)', color: 'var(--text)', outline: 'none' }}
-              />
-            </div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', paddingBottom: 4 }}>
-              <input type="checkbox" checked={dbDirectOnly} onChange={e => setDbDirectOnly(e.target.checked)} />
-              <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600 }}>Direct only</span>
-            </label>
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <button className="db-btn primary" onClick={handleSearch} disabled={!canSearch}
-              style={{
-                fontSize: 11, padding: '6px 20px', display: 'flex', alignItems: 'center', gap: 6,
-              }}>
-              {loading ? <Loader2 size={14} className="spin" /> : <Search size={14} />}
+          <div className="flex justify-end">
+            <Button variant="primary" icon={<Search size={14} aria-hidden="true" />} isPending={loading} onClick={handleSearch} disabled={!canSearch}>
               Search Rates
-            </button>
+            </Button>
           </div>
         </div>
 
         {/* Results */}
-        {loading && pivot.rows.length === 0 && (
-          <div style={{ textAlign: 'center', padding: 32, color: 'var(--text-muted)' }}>
-            <Loader2 size={20} className="spin" style={{ marginBottom: 6 }} />
-            <div style={{ fontSize: 12 }}>Searching schedule rates...</div>
-          </div>
-        )}
+        {loading && pivot.rows.length === 0 && <LoadingState label="Searching schedule rates..." />}
         {!loading && searched && pivot.rows.length === 0 && (
-          <div style={{
-            padding: 20, background: 'rgba(100,116,139,0.04)', border: '1px solid rgba(100,116,139,0.15)',
-            borderRadius: 8, fontSize: 12, color: 'var(--text-muted)', textAlign: 'center',
-          }}>
-            No schedule rates found for the selected port pairs{searchedScac ? ` and ${dbLiners.get(searchedScac) ?? searchedScac}` : ''}.
+          <div className="rounded-card border border-line-soft bg-canvas">
+            <EmptyState title={`No schedule rates found for the selected port pairs${searchedScac ? ` and ${dbLiners.get(searchedScac) ?? searchedScac}` : ''}.`} />
           </div>
         )}
         {pivot.rows.length > 0 && (
           <>
             {loading && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, fontSize: 11, color: 'var(--text-muted)' }}>
-                <Loader2 size={12} className="spin" /> Updating results...
+              <div className="mb-2 flex items-center gap-1.5 text-label text-fg-muted">
+                <Loader2 size={14} aria-hidden="true" className="animate-spin" /> Updating results...
               </div>
             )}
             <PivotRateTable rows={pivot.rows} rateTypes={pivot.rateTypes} containerTypes={pivot.containerTypes} />
           </>
         )}
         {!searched && !loading && (
-          <div style={{ textAlign: 'center', padding: '40px 16px', color: 'var(--text-muted)' }}>
-            <Globe size={28} style={{ marginBottom: 8, opacity: 0.3 }} />
-            <div style={{ fontSize: 12 }}>Enter one or more port pairs and click Search to find schedule rates.</div>
-          </div>
+          <EmptyState icon={<Globe size={28} />} title="Enter one or more port pairs and click Search to find schedule rates." />
         )}
       </div>
 
       {/* ================================================================
-          TAB 2 — Search Schedules (INTTRA)
+          TAB 2 - Search Schedules (INTTRA)
           ================================================================ */}
-      <div style={{ display: activeTab === 'search' ? 'block' : 'none' }}>
+      <div className={activeTab === 'search' ? 'block' : 'hidden'}>
         {/* Search form */}
-        <div style={{ border: '1px solid var(--border)', borderRadius: 10, padding: 18, marginBottom: 20, background: 'var(--bg-card, #fff)' }}>
-          {/* Port pairs */}
-          <div style={{ marginBottom: 14 }}>
-            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 8, letterSpacing: 0.3, textTransform: 'uppercase' }}>
-              Port Pairs
-            </div>
-            {searchPairs.map((pair, idx) => (
-              <div key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, marginBottom: 8 }}>
-                <div style={{ flex: 1 }}>
-                  <PortCombobox value={pair.origin} onChange={v => updateSearchPair(idx, 'origin', v)} placeholder="Origin port" />
-                </div>
-                <ArrowRight size={16} style={{ marginTop: 10, color: 'var(--text-muted)', flexShrink: 0 }} />
-                <div style={{ flex: 1 }}>
-                  <PortCombobox value={pair.destination} onChange={v => updateSearchPair(idx, 'destination', v)} placeholder="Destination port" />
-                </div>
-                {searchPairs.length > 1 && (
-                  <button type="button" onClick={() => removeSearchPair(idx)}
-                    style={{
-                      marginTop: 6, width: 26, height: 26, borderRadius: 6, border: '1px solid var(--border)',
-                      background: 'transparent', color: '#dc2626', cursor: 'pointer', display: 'flex',
-                      alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-                    }}>
-                    <X size={13} />
-                  </button>
-                )}
-              </div>
-            ))}
-            <button type="button" onClick={addSearchPair}
-              style={{
-                fontSize: 11, color: '#0f8fa8', background: 'none', border: 'none', cursor: 'pointer',
-                display: 'flex', alignItems: 'center', gap: 4, padding: '2px 0', fontWeight: 600,
-              }}>
-              <Plus size={12} /> Add port pair
-            </button>
-          </div>
+        <div className={CARD}>
+          <PortPairRows pairs={searchPairs} onUpdate={updateSearchPair} onRemove={removeSearchPair} onAdd={addSearchPair} />
 
           {/* Carrier / SCAC selection */}
-          <div style={{ marginBottom: 14 }}>
-            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 8, letterSpacing: 0.3, textTransform: 'uppercase' }}>
-              Carriers <span style={{ color: '#dc2626', textTransform: 'none' }}>*</span>
-            </div>
-            <TagInput
-              values={selectedScacs}
-              onChange={setSelectedScacs}
-              suggestions={scacSuggestions}
-              placeholder="Type carrier name or SCAC..."
-              formatLabel={formatScacLabel}
-            />
-            <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4 }}>
-              {scacSuggestions.length === 0
-                ? <span style={{ color: '#dc2626' }}>No liners with SCAC codes found. Populate SCAC codes in the liners table.</span>
-                : `Select one or more carriers to search their schedules.${selectedScacs.length > 0 ? ` SCACs: ${selectedScacs.join(', ')}` : ''}`}
-            </div>
-          </div>
+          <Field
+            label="Carriers"
+            required
+            hint={scacSuggestions.length > 0
+              ? `Select one or more carriers to search their schedules.${selectedScacs.length > 0 ? ` SCACs: ${selectedScacs.join(', ')}` : ''}`
+              : linersLoaded ? 'No liners with SCAC codes found. Populate SCAC codes in the liners table.' : undefined}
+          >
+            {ids => (
+              <TagInput
+                {...ids}
+                values={selectedScacs}
+                onChange={setSelectedScacs}
+                suggestions={scacSuggestions}
+                placeholder="Type carrier name or SCAC..."
+                formatLabel={formatScacLabel}
+              />
+            )}
+          </Field>
 
           {/* Date + options row */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-end', marginBottom: 14 }}>
-            <div>
-              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 6, letterSpacing: 0.3, textTransform: 'uppercase' }}>
-                Departure Date <span style={{ color: '#dc2626', textTransform: 'none' }}>*</span>
-              </div>
-              <input
-                type="date"
-                value={searchDate}
-                onChange={e => setSearchDate(e.target.value)}
-                style={{ width: 160, padding: '7px 10px', fontSize: 12, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-card, #fff)', color: 'var(--text)', outline: 'none' }}
-              />
+          <div className="flex flex-wrap items-end gap-4">
+            <Field label="Departure Date" required>
+              {ids => <DatePicker {...ids} className="w-[160px]" value={searchDate} onChange={setSearchDate} />}
+            </Field>
+            <Field label="Weeks Out">
+              {ids => <NumberInput {...ids} className="w-20" value={weeksOut} onChange={e => setWeeksOut(Number(e.target.value))} min={1} max={12} />}
+            </Field>
+            <div className="flex h-8 items-center">
+              <Checkbox checked={directOnly} onChange={setDirectOnly}>Direct only</Checkbox>
             </div>
-            <div>
-              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 6, letterSpacing: 0.3, textTransform: 'uppercase' }}>
-                Weeks Out
-              </div>
-              <input
-                type="number"
-                value={weeksOut}
-                onChange={e => setWeeksOut(Number(e.target.value))}
-                min={1}
-                max={12}
-                style={{ width: 80, padding: '7px 10px', fontSize: 12, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-card, #fff)', color: 'var(--text)', outline: 'none' }}
-              />
-            </div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', paddingBottom: 4 }}>
-              <input type="checkbox" checked={directOnly} onChange={e => setDirectOnly(e.target.checked)} />
-              <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600 }}>Direct only</span>
-            </label>
           </div>
 
           {/* Search button */}
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <button className="db-btn primary" onClick={handleSearchSchedules} disabled={!canSearchSchedules}
-              style={{
-                fontSize: 11, padding: '6px 20px', display: 'flex', alignItems: 'center', gap: 6,
-              }}>
-              {searchLoading ? <Loader2 size={14} className="spin" /> : <Search size={14} />}
+          <div className="flex justify-end">
+            <Button
+              variant="primary"
+              icon={<Search size={14} aria-hidden="true" />}
+              isPending={searchLoading}
+              onClick={handleSearchSchedules}
+              disabled={!canSearchSchedules}
+            >
               Search Schedules
-            </button>
+            </Button>
           </div>
         </div>
 
         {/* Results */}
-        {searchLoading && searchResults.length === 0 && (
-          <div style={{ textAlign: 'center', padding: 32, color: 'var(--text-muted)' }}>
-            <Loader2 size={20} className="spin" style={{ marginBottom: 6 }} />
-            <div style={{ fontSize: 12 }}>Searching schedules...</div>
-          </div>
-        )}
+        {searchLoading && searchResults.length === 0 && <LoadingState label="Searching schedules..." />}
         {!searchLoading && searchSearched && searchResults.length === 0 && (
-          <div style={{
-            padding: 20, background: 'rgba(100,116,139,0.04)', border: '1px solid rgba(100,116,139,0.15)',
-            borderRadius: 8, fontSize: 12, color: 'var(--text-muted)', textAlign: 'center',
-          }}>
-            No schedules found for the selected port pairs and carriers.
+          <div className="rounded-card border border-line-soft bg-canvas">
+            <EmptyState title="No schedules found for the selected port pairs and carriers." />
           </div>
         )}
         {searchResults.length > 0 && (
           <>
             {searchLoading && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, fontSize: 11, color: 'var(--text-muted)' }}>
-                <Loader2 size={12} className="spin" /> Updating results...
+              <div className="mb-2 flex items-center gap-1.5 text-label text-fg-muted">
+                <Loader2 size={14} aria-hidden="true" className="animate-spin" /> Updating results...
               </div>
             )}
             <ScheduleSearchTable data={searchResults} linerList={linerList} onFlash={onFlash} />
           </>
         )}
         {!searchSearched && !searchLoading && (
-          <div style={{ textAlign: 'center', padding: '40px 16px', color: 'var(--text-muted)' }}>
-            <Ship size={28} style={{ marginBottom: 8, opacity: 0.3 }} />
-            <div style={{ fontSize: 12 }}>Select port pairs, carriers, and a departure date, then click Search.</div>
-          </div>
+          <EmptyState icon={<Ship size={28} />} title="Select port pairs, carriers, and a departure date, then click Search." />
         )}
       </div>
     </div>

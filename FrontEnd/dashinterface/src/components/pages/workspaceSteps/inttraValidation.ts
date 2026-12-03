@@ -1,24 +1,13 @@
 /**
- * INTTRA booking business-rule helpers — mirrors validation.py.
+ * INTTRA booking business-rule helpers - mirrors validation.py.
  * Pure functions + lookup tables. No React, no side effects.
  */
 
 // ── Structured validation issue ─────────────────────────────────────────────
+// Declared in src/types/inttra.ts (the api layer returns them too); re-exported here for the step code.
 
-export interface ValidationIssue {
-  severity: 'error' | 'warning'
-  code: string
-  field: string
-  message: string
-  source: string // "INTTRA_GUIDE" | "LOCAL" | "PYDANTIC"
-}
-
-/** Backend validate endpoint response shape. */
-export interface BackendValidationResult {
-  can_submit: boolean
-  errors: ValidationIssue[]
-  warnings: ValidationIssue[]
-}
+import type { ValidationIssue } from '../../../types'
+export type { ValidationIssue, BackendValidationResult } from '../../../types'
 
 // ── Move type → expected equipment haulage ──────────────────────────────────
 export const EXPECTED_HAULAGE: Record<string, string> = {
@@ -203,7 +192,7 @@ export function backendFieldToFormKey(fieldPath: string): string | null {
 
 /**
  * Merge local frontend issues with backend issues.
- * Deduplicate by (code, field) pair — backend issues take precedence.
+ * Deduplicate by (code, field) pair - backend issues take precedence.
  */
 export function mergeValidationIssues(
   local: ValidationIssue[],
@@ -227,7 +216,7 @@ export function computeAdvisories(f: (k: string) => string): ValidationIssue[] {
   const incoterm = f('incoterm')
   const route = routeFromForm(f)
 
-  // 1. Haulage mismatch — BLOCKING ERROR (backend: HAULAGE_MOVE_MISMATCH)
+  // 1. Haulage mismatch - BLOCKING ERROR (backend: HAULAGE_MOVE_MISMATCH)
   const eqCount = parseInt(f('eqCount')) || 0
   for (let i = 0; i < eqCount; i++) {
     const h = f(`eq_${i}_haulage`)
@@ -242,7 +231,7 @@ export function computeAdvisories(f: (k: string) => string): ValidationIssue[] {
     }
   }
 
-  // 2. Missing expected charge types — WARNING
+  // 2. Missing expected charge types - WARNING
   const expected = expectedChargeTypes(moveType)
   const partyCount = parseInt(f('partyCount')) || 0
   const seenTypes = new Set<string>()
@@ -256,13 +245,13 @@ export function computeAdvisories(f: (k: string) => string): ValidationIssue[] {
         severity: 'warning',
         code: 'CHARGE_TYPES_REVIEW',
         field: 'parties[].charges',
-        message: `${moveType} typically requires a ${ct} charge — not found on any party`,
+        message: `${moveType} typically requires a ${ct} charge - not found on any party`,
         source: 'LOCAL',
       })
     }
   }
 
-  // 3. ShipTo recommended for door delivery — WARNING
+  // 3. ShipTo recommended for door delivery - WARNING
   if (moveType === 'PortToDoor' || moveType === 'DoorToDoor') {
     let hasShipTo = false
     for (let p = 0; p < partyCount; p++) { if (f(`party_${p}_role`) === 'ShipTo') hasShipTo = true }
@@ -277,7 +266,7 @@ export function computeAdvisories(f: (k: string) => string): ValidationIssue[] {
     }
   }
 
-  // 4. ShipFrom required for door pickup — BLOCKING ERROR
+  // 4. ShipFrom required for door pickup - BLOCKING ERROR
   if (moveType === 'DoorToPort' || moveType === 'DoorToDoor') {
     let hasShipFrom = false
     for (let p = 0; p < partyCount; p++) { if (f(`party_${p}_role`) === 'ShipFrom') hasShipFrom = true }
@@ -292,7 +281,7 @@ export function computeAdvisories(f: (k: string) => string): ValidationIssue[] {
     }
   }
 
-  // 5. UNLOC format — WARNING (missing from local DB is never a blocking error)
+  // 5. UNLOC format - WARNING (missing from local DB is never a blocking error)
   if (f('receiptIdentifierType') === 'UNLOC' && f('placeOfReceipt') && !UNLOC_RE.test(f('placeOfReceipt'))) {
     issues.push({
       severity: 'warning',
@@ -312,7 +301,7 @@ export function computeAdvisories(f: (k: string) => string): ValidationIssue[] {
     })
   }
 
-  // 6. Incoterm ↔ charge payment term mismatch — WARNING
+  // 6. Incoterm ↔ charge payment term mismatch - WARNING
   if (incoterm && INCOTERM_TERMS[incoterm]) {
     for (let p = 0; p < partyCount; p++) {
       const cc = parseInt(f(`party_${p}_chargeCount`)) || 0
@@ -333,7 +322,7 @@ export function computeAdvisories(f: (k: string) => string): ValidationIssue[] {
     }
   }
 
-  // 7. Per-leg location defaulted — WARNING for non-PortToPort movements
+  // 7. Per-leg location defaulted - WARNING for non-PortToPort movements
   if (moveType !== 'PortToPort') {
     const legCount = parseInt(f('legCount')) || 0
     for (let i = 0; i < legCount; i++) {
@@ -343,7 +332,7 @@ export function computeAdvisories(f: (k: string) => string): ValidationIssue[] {
           issues.push({
             severity: 'warning', code: 'LEG_PORT_DEFAULTED',
             field: `transportLegs[${i}].startLocation`,
-            message: `Leg ${i + 1} load port defaults to Place of Receipt — set explicit port for ${moveType}`,
+            message: `Leg ${i + 1} load port defaults to Place of Receipt - set explicit port for ${moveType}`,
             source: 'LOCAL',
           })
         }
@@ -351,7 +340,7 @@ export function computeAdvisories(f: (k: string) => string): ValidationIssue[] {
           issues.push({
             severity: 'warning', code: 'LEG_PORT_DEFAULTED',
             field: `transportLegs[${i}].endLocation`,
-            message: `Leg ${i + 1} discharge port defaults to Place of Delivery — set explicit port for ${moveType}`,
+            message: `Leg ${i + 1} discharge port defaults to Place of Delivery - set explicit port for ${moveType}`,
             source: 'LOCAL',
           })
         }
@@ -359,7 +348,7 @@ export function computeAdvisories(f: (k: string) => string): ValidationIssue[] {
     }
   }
 
-  // 8. Payment location resolves to invalid UNLOC — WARNING
+  // 8. Payment location resolves to invalid UNLOC - WARNING
   for (let p = 0; p < partyCount; p++) {
     const cc = parseInt(f(`party_${p}_chargeCount`)) || 0
     for (let c = 0; c < cc; c++) {
@@ -393,7 +382,8 @@ export function computeAdvisories(f: (k: string) => string): ValidationIssue[] {
  *   - Plain string detail: {detail: "message"}
  */
 export function parseBackendErrors(rawErrorMessage: string): ValidationIssue[] | null {
-  const jsonMatch = rawErrorMessage.match(/\s\u2014\s(.+)$/)
+  // The JSON follows the first " - " (the separator the submit handler writes) or " \u2014 " (older error text)
+  const jsonMatch = rawErrorMessage.match(/\s[-\u2014]\s(.+)$/)
   if (!jsonMatch) return null
 
   try {

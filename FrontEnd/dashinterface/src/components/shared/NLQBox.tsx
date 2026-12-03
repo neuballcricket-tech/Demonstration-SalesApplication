@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Sparkles, Send } from 'lucide-react'
 import {
   EMPLOYEES, isOverdue, daysOverdue, todayISO,
   type Inquiry, type Task, type MissingItem, type Followup,
 } from '../../types'
+import { cn } from '../../lib/cn'
+import { Button, Input } from '../ui'
 
 interface NLQBoxProps {
   inquiries: Inquiry[]
@@ -32,7 +34,7 @@ const SUGGESTIONS = [
 
 function answer(query: string, inquiries: Inquiry[], tasks: Task[], missingItems: MissingItem[], followups: Followup[]): NLQResult {
   const q = query.toLowerCase().trim()
-  if (!q) return { summary: 'Ask a question — try one of the suggestions below.' }
+  if (!q) return { summary: 'Ask a question - try one of the suggestions below.' }
 
   const empName = (id: number) => EMPLOYEES.find(e => e.id === id)?.name ?? `EMP-${id}`
   const today = todayISO()
@@ -46,7 +48,7 @@ function answer(query: string, inquiries: Inquiry[], tasks: Task[], missingItems
     return {
       summary: `${matched.length} item${matched.length > 1 ? 's' : ''} missing for ${matched[0].customer_name}:`,
       columns: ['Item', 'Since', 'Cutoff', 'Owner'],
-      rows: matched.map(m => ({ cells: [m.missing_item, m.since, m.cutoff_date ?? '—', empName(m.employee_id)] })),
+      rows: matched.map(m => ({ cells: [m.missing_item, m.since, m.cutoff_date ?? '-', empName(m.employee_id)] })),
     }
   }
 
@@ -142,6 +144,7 @@ function answer(query: string, inquiries: Inquiry[], tasks: Task[], missingItems
 }
 
 export default function NLQBox({ inquiries, tasks, missingItems, followups }: NLQBoxProps) {
+  const titleId = useId()
   const [query, setQuery] = useState('')
   const [result, setResult] = useState<NLQResult | null>(null)
 
@@ -151,72 +154,57 @@ export default function NLQBox({ inquiries, tasks, missingItems, followups }: NL
   }
 
   return (
-    <div className="db-chart-card" style={{ marginBottom: 18, borderColor: 'rgba(15,143,168,0.2)' }}>
-      <div className="db-chart-head">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Sparkles size={16} style={{ color: 'var(--accent-light)' }} />
-          <div>
-            <div className="db-chart-title">Ask anything</div>
-            <div className="db-chart-sub">Natural-language queries against your live data</div>
-          </div>
+    <div className="mb-4 rounded-card border border-primary/20 bg-surface p-4">
+      <div className="mb-4 flex items-center gap-2">
+        <Sparkles size={16} aria-hidden="true" className="shrink-0 text-primary" />
+        <div>
+          <div id={titleId} className="text-body font-bold text-fg">Ask anything</div>
+          <div className="mt-0.5 text-label text-fg-muted">Natural-language queries against your live data</div>
         </div>
       </div>
 
-      <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-        <input
+      <div className="mb-3 flex gap-2">
+        <Input
           value={query}
           onChange={e => setQuery(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') run(query) }}
           placeholder='e.g. "Which tasks are overdue?"'
-          className="lt-input"
-          style={{ flex: 1 }}
+          aria-labelledby={titleId}
+          className="min-w-0 flex-1"
         />
-        <button
-          className="db-btn primary"
-          onClick={() => run(query)}
-          disabled={!query.trim()}
-          style={{ display: 'flex', alignItems: 'center', gap: 6, opacity: query.trim() ? 1 : 0.5 }}
-        >
-          <Send size={12} /> Ask
-        </button>
+        <Button variant="primary" icon={<Send size={12} aria-hidden="true" />} onClick={() => run(query)} disabled={!query.trim()}>
+          Ask
+        </Button>
       </div>
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+      <div className="flex flex-wrap gap-2">
         {SUGGESTIONS.map(s => (
-          <button
-            key={s}
-            onClick={() => run(s)}
-            className="lt-tab"
-            style={{ fontSize: 11 }}
-          >
+          <Button key={s} size="sm" className="text-label text-fg-label" onClick={() => run(s)}>
             {s}
-          </button>
+          </Button>
         ))}
       </div>
 
       {result && (
-        <div style={{
-          background: 'rgba(15,143,168,0.03)', border: '1px solid rgba(15,143,168,0.12)',
-          borderRadius: 10, padding: '12px 14px',
-        }}>
-          <div style={{ fontSize: 13, color: 'var(--text)', fontWeight: 600, marginBottom: result.rows ? 10 : 0 }}>
+        <div className="mt-3 rounded-card border border-line-soft bg-canvas px-4 py-3">
+          <div className={cn('text-control font-semibold text-fg', result.rows && 'mb-2')}>
             {result.summary}
           </div>
           {result.columns && result.rows && result.rows.length > 0 && (
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-control">
                 <thead>
-                  <tr style={{ textAlign: 'left', color: 'var(--text-muted)', textTransform: 'uppercase', fontSize: 10, letterSpacing: '0.06em' }}>
+                  <tr>
                     {result.columns.map(c => (
-                      <th key={c} style={{ padding: '6px 8px', borderBottom: '1px solid #e2e8f0' }}>{c}</th>
+                      <th key={c} className="border-0 border-b border-line px-2 py-1.5 text-left text-label font-semibold tracking-label text-fg-label uppercase">{c}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
                   {result.rows.map((r, idx) => (
-                    <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                    <tr key={idx} className="border-0 border-b border-line-soft">
                       {r.cells.map((c, i) => (
-                        <td key={i} style={{ padding: '8px', color: i === 0 ? 'var(--text)' : 'var(--text-secondary)', fontWeight: i === 0 ? 600 : 400 }}>
+                        <td key={i} className={cn('p-2', i === 0 ? 'font-semibold text-fg' : 'text-fg-label')}>
                           {c}
                         </td>
                       ))}

@@ -1,0 +1,40 @@
+{
+  "src/App.tsx": {
+    "react-hooks/purity": {
+      "count": 1
+    },
+    "react-hooks/refs": {
+      "count": 4
+    }
+  },
+  "src/components/pages/RateCheck.tsx": {
+    "react-hooks/refs": {
+      "count": 4
+    }
+  },
+  "src/components/pages/RateList.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/components/pages/Schedules.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/components/pages/rateCheck/SelectablePivotRateTable.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/components/shared/CustomerEditModal.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/useWebSocket.ts": {
+    "react-hooks/immutability": {
+      "count": 1
+    }
+  }
+}

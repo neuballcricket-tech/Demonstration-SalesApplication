@@ -1,11 +1,50 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { ClipboardList, CheckCircle2, AlertTriangle, ListPlus, History, Phone, Zap, Lock } from 'lucide-react'
 import {
   EMPLOYEES, isOverdue, daysOverdue, todayISO, isSpotInquiry,
   type Inquiry, type Task, type MissingItem, type Followup,
 } from '../../types'
 import { useRole } from '../../RoleContext'
-import { PAGE_WRAPPER, PAGE_TITLE_ROW, PAGE_TITLE_ICON, PAGE_TITLE_H2, CARD, SECTION_LABEL, INPUT_STYLE, TABLE_TH } from './pageStyles'
+import { Badge, Button, Checkbox, ComboBox, DatePicker, EmptyState, Input, Select, Tooltip, type Option } from '../ui'
+import { cn } from '../../lib/cn'
+
+const EMPLOYEE_OPTIONS: Option[] = EMPLOYEES.map(e => ({ value: String(e.id), label: e.name }))
+
+const CARD = 'rounded-card border border-line-soft bg-surface p-4'
+const SECTION_TITLE = 'm-0 text-label font-bold tracking-label text-fg-label uppercase'
+const SECTION_HINT = 'text-label text-fg-muted'
+const TH = 'border-0 border-b border-line px-2 py-2 text-left align-bottom text-label font-semibold tracking-label text-fg-label uppercase'
+const TD = 'px-2 py-3 align-middle'
+const ROW = 'border-0 border-b border-line-soft'
+
+/** Chase count colour: 5+ danger, 2+ warning, otherwise success (text for the count, background for the bar). */
+const chaseTone = (chases: number) =>
+  chases >= 5 ? { text: 'text-danger', bar: 'bg-danger' } : chases >= 2 ? { text: 'text-warning', bar: 'bg-warning' } : { text: 'text-success', bar: 'bg-success' }
+
+/** Card heading: optional icon, title and one-line hint, with an optional badge on the right. */
+function SectionHeader({ icon, title, hint, badge }: { icon?: ReactNode; title: string; hint: ReactNode; badge?: ReactNode }) {
+  return (
+    <div className="mb-3.5 flex items-center justify-between gap-3">
+      <div className="flex items-center gap-2">
+        {icon}
+        <div>
+          <h3 className={cn(SECTION_TITLE, 'mb-1')}>{title}</h3>
+          <div className={SECTION_HINT}>{hint}</div>
+        </div>
+      </div>
+      {badge}
+    </div>
+  )
+}
+
+/** A disabled button cannot be hovered or focused, so it keeps a native title instead of the Tooltip. */
+function CompleteTaskButton({ allowed, onClick }: { allowed: boolean; onClick: () => void }) {
+  const label = allowed ? 'Complete task' : 'Restricted - requires CS, Sales, or Procurement role'
+  const button = (
+    <Button size="sm" className="w-7 px-0" icon={<CheckCircle2 size={14} aria-hidden="true" />} aria-label={label} title={allowed ? undefined : label} disabled={!allowed} onClick={onClick} />
+  )
+  return allowed ? <Tooltip content={label}>{button}</Tooltip> : button
+}
 
 interface FollowupsProps {
   inquiries: Inquiry[]
@@ -41,6 +80,7 @@ export default function Followups({
 
   const empName = (id: number) => EMPLOYEES.find(e => e.id === id)?.name ?? `EMP-${id}`
   const customerOptions = Array.from(new Set(inquiries.map(i => i.customer_name)))
+  const customerItems = customerOptions.filter(Boolean).map(value => ({ value }))
 
   const handleLogFollowup = () => {
     if (!followupCustomer.trim()) return
@@ -79,54 +119,38 @@ export default function Followups({
   )
 
   return (
-    <div style={PAGE_WRAPPER}>
-      <div style={PAGE_TITLE_ROW}>
-        <ClipboardList size={18} style={PAGE_TITLE_ICON} />
-        <h2 style={PAGE_TITLE_H2}>Operations</h2>
-        <span style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 8 }}>
+    <div className="mx-auto max-w-[1200px] p-6">
+      <div className="mb-4 flex items-center gap-2">
+        <ClipboardList size={18} aria-hidden="true" className="text-primary" />
+        <h2 className="m-0 text-title font-bold text-fg">Operations</h2>
+        <span className="ml-2 text-label text-fg-muted">
           Follow-ups, tasks, urgent spot rates, and most-chased inquiries
         </span>
       </div>
 
-      {/* Phase 4.2: Spot Rate / Urgent — only render if we actually have any */}
+      {/* Phase 4.2: Spot Rate / Urgent - only render if we actually have any */}
       {spotInquiries.length > 0 && (
-        <div style={{ ...CARD, marginBottom: 22, borderColor: 'rgba(220,38,38,0.25)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Zap size={15} style={{ color: '#dc2626' }} />
-              <div>
-                <div style={SECTION_LABEL}>Spot Rate / Urgent — Time Critical</div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Confirm within 15 minutes · spot-rate validity windows are short</div>
-              </div>
-            </div>
-            <span className="lt-pill overdue">{spotInquiries.length} urgent</span>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div className={cn(CARD, 'mb-4 border-danger-line')}>
+          <SectionHeader
+            icon={<Zap size={15} aria-hidden="true" className="text-danger" />}
+            title="Spot Rate / Urgent - Time Critical"
+            hint="Confirm within 15 minutes · spot-rate validity windows are short"
+            badge={<Badge tone="danger">{spotInquiries.length} urgent</Badge>}
+          />
+          <div className="flex flex-col gap-2">
             {spotInquiries.map(i => (
-              <div
-                key={i.id}
-                style={{
-                  padding: '10px 12px',
-                  background: 'rgba(220,38,38,0.04)',
-                  border: '1px solid rgba(220,38,38,0.15)',
-                  borderRadius: 8,
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 12,
-                }}
-              >
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 3 }}>
-                    <span style={{ color: 'var(--text)', fontWeight: 700, fontSize: 13 }}>{i.customer_name}</span>
-                    <span style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'monospace' }}>{i.id}</span>
-                    <span className="lt-pill overdue">SPOT · 15-min window</span>
+              <div key={i.id} className="flex items-center justify-between gap-3 rounded-card border border-danger-line bg-danger-bg px-3 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="mb-1 flex items-center gap-2">
+                    <span className="text-control font-bold text-fg">{i.customer_name}</span>
+                    <span className="font-mono text-label text-fg-muted">{i.id}</span>
+                    <Badge tone="danger">SPOT · 15-min window</Badge>
                   </div>
-                  <div style={{ fontSize: 12, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <div className="truncate text-label text-fg-label">
                     {i.origin} → {i.destination} · {i.request} · via {i.channel}
                   </div>
                 </div>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                <span className="text-label whitespace-nowrap text-fg-muted">
                   {empName(i.employee_id)}
                 </span>
               </div>
@@ -135,49 +159,34 @@ export default function Followups({
         </div>
       )}
 
-      {/* Phase 4.1: Most-chased inquiries — surfaces the procurement chase load */}
+      {/* Phase 4.1: Most-chased inquiries - surfaces the procurement chase load */}
       {mostChased.length > 0 && (
-        <div style={{ ...CARD, marginBottom: 22 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
-            <Phone size={14} style={{ color: '#d97706' }} />
-            <div>
-              <div style={SECTION_LABEL}>Most-Chased Pending Inquiries</div>
-              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>How many times sales has followed up — high counts = procurement bottleneck</div>
-            </div>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div className={cn(CARD, 'mb-4')}>
+          <SectionHeader
+            icon={<Phone size={14} aria-hidden="true" className="text-warning" />}
+            title="Most-Chased Pending Inquiries"
+            hint="How many times sales has followed up - high counts = procurement bottleneck"
+          />
+          <div className="flex flex-col gap-2">
             {mostChased.map(({ inquiry: i, chases }) => {
               const intensity = Math.min(1, chases / 10)
-              const barColor = chases >= 5 ? '#dc2626' : chases >= 2 ? '#d97706' : '#16a34a'
+              const tone = chaseTone(chases)
               return (
-                <div
-                  key={i.id}
-                  style={{
-                    padding: '10px 12px',
-                    background: '#ffffff',
-                    border: '1px solid var(--border)',
-                    borderRadius: 8,
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 6, gap: 12 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
-                      <span style={{ color: 'var(--text)', fontWeight: 700, fontSize: 13 }}>{i.customer_name}</span>
-                      <span style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'monospace' }}>{i.id}</span>
-                      <span style={{ fontSize: 11, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <div key={i.id} className="rounded-card border border-line-soft bg-surface px-3 py-2.5">
+                  <div className="mb-1.5 flex items-baseline justify-between gap-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                      <span className="text-control font-bold text-fg">{i.customer_name}</span>
+                      <span className="font-mono text-label text-fg-muted">{i.id}</span>
+                      <span className="truncate text-label text-fg-muted">
                         {i.origin} → {i.destination}
                       </span>
                     </div>
-                    <span style={{ color: barColor, fontWeight: 800, fontSize: 13, whiteSpace: 'nowrap' }}>
+                    <span className={cn('text-control font-extrabold whitespace-nowrap', tone.text)}>
                       {chases} {chases === 1 ? 'chase' : 'chases'}
                     </span>
                   </div>
-                  <div style={{ height: 4, background: 'rgba(0,0,0,0.03)', borderRadius: 999, overflow: 'hidden' }}>
-                    <div style={{
-                      width: `${intensity * 100}%`,
-                      height: '100%',
-                      background: barColor,
-                      transition: 'width 0.3s',
-                    }} />
+                  <div className="h-1 overflow-hidden rounded-full bg-canvas">
+                    <div className={cn('h-full transition-[width] duration-300', tone.bar)} style={{ width: `${intensity * 100}%` }} />
                   </div>
                 </div>
               )
@@ -187,92 +196,85 @@ export default function Followups({
       )}
 
       {/* Section 1: Add Follow-up */}
-      <div style={{ ...CARD, marginBottom: 18 }}>
-        <div style={{ ...SECTION_LABEL, marginBottom: 6 }}>Log Follow-up</div>
-        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 14 }}>Every entry creates a row in fact_followups · check "complete" to also close the inquiry</div>
+      <div className={cn(CARD, 'mb-4')}>
+        <h3 className={cn(SECTION_TITLE, 'mb-1.5')}>Log Follow-up</h3>
+        <div className={cn(SECTION_HINT, 'mb-3.5')}>Every entry creates a row in fact_followups · check "complete" to also close the inquiry</div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.6fr 1fr auto', gap: 12, alignItems: 'flex-start', marginBottom: 12 }}>
-          <input
-            list="customer-options"
+        <div className="mb-3 grid grid-cols-[1fr_1.6fr_1fr_auto] items-start gap-3">
+          <ComboBox
+            aria-label="Follow-up customer"
             value={followupCustomer}
-            onChange={e => setFollowupCustomer(e.target.value)}
+            onChange={setFollowupCustomer}
+            items={customerItems}
             placeholder="Select / type customer"
-            style={INPUT_STYLE}
           />
-          <datalist id="customer-options">
-            {customerOptions.map(c => <option key={c} value={c} />)}
-          </datalist>
-          <input
+          <Input
+            aria-label="Follow-up note"
             value={followupNote}
             onChange={e => setFollowupNote(e.target.value)}
             placeholder='Note (e.g. "Called, awaiting SI")'
-            style={INPUT_STYLE}
           />
-          <select
-            value={followupEmployee}
-            onChange={e => setFollowupEmployee(Number(e.target.value))}
-            style={INPUT_STYLE}
-          >
-            {EMPLOYEES.map(emp => <option key={emp.id} value={emp.id}>{emp.name}</option>)}
-          </select>
-          <button
-            className="db-btn primary"
+          <Select
+            aria-label="Follow-up employee"
+            value={String(followupEmployee)}
+            onChange={v => setFollowupEmployee(Number(v))}
+            options={EMPLOYEE_OPTIONS}
+          />
+          <Button
+            variant="primary"
             onClick={() => canCreateFollowup && handleLogFollowup()}
             disabled={!canCreateFollowup}
-            title={canCreateFollowup ? 'Log follow-up' : 'Restricted — requires CS, Sales, or Procurement role'}
-            style={{ display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap', opacity: canCreateFollowup ? 1 : 0.4, cursor: canCreateFollowup ? 'pointer' : 'not-allowed' }}
+            title={canCreateFollowup ? 'Log follow-up' : 'Restricted - requires CS, Sales, or Procurement role'}
+            icon={canCreateFollowup ? <CheckCircle2 size={14} aria-hidden="true" /> : <Lock size={12} aria-hidden="true" />}
           >
-            {canCreateFollowup ? <CheckCircle2 size={12} /> : <Lock size={10} />} Log Follow-up
-          </button>
+            Log Follow-up
+          </Button>
         </div>
 
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--text-secondary)', cursor: 'pointer' }}>
-          <input
-            type="checkbox"
-            checked={completionFlag}
-            onChange={e => setCompletionFlag(e.target.checked)}
-          />
+        <Checkbox checked={completionFlag} onChange={setCompletionFlag}>
           Mark inquiry as Completed
-        </label>
+        </Checkbox>
       </div>
 
       {/* Section 1b: Recent follow-ups history */}
-      <div style={{ ...CARD, marginBottom: 18 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
-          <History size={14} style={{ color: '#0f8fa8' }} />
-          <div>
-            <div style={SECTION_LABEL}>Recent Follow-ups</div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{followups.length} records · most recent first</div>
-          </div>
-        </div>
+      <div className={cn(CARD, 'mb-4')}>
+        <SectionHeader
+          icon={<History size={14} aria-hidden="true" className="text-primary" />}
+          title="Recent Follow-ups"
+          hint={<>{followups.length} records · most recent first</>}
+        />
 
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-control">
             <thead>
               <tr>
-                <th style={{ ...TABLE_TH, borderBottom: '1px solid var(--border)' }}>When</th>
-                <th style={{ ...TABLE_TH, borderBottom: '1px solid var(--border)' }}>Customer</th>
-                <th style={{ ...TABLE_TH, borderBottom: '1px solid var(--border)' }}>Note</th>
-                <th style={{ ...TABLE_TH, borderBottom: '1px solid var(--border)' }}>Employee</th>
-                <th style={{ ...TABLE_TH, borderBottom: '1px solid var(--border)' }}>Closed inquiry?</th>
+                <th className={TH}>When</th>
+                <th className={TH}>Customer</th>
+                <th className={TH}>Note</th>
+                <th className={TH}>Employee</th>
+                <th className={TH}>Closed inquiry?</th>
               </tr>
             </thead>
             <tbody>
               {followups.map(f => (
-                <tr key={f.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                  <td style={{ padding: '12px 8px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{f.created_at}</td>
-                  <td style={{ padding: '12px 8px', color: 'var(--text)', fontWeight: 600 }}>{f.customer_name}</td>
-                  <td style={{ padding: '12px 8px', color: 'var(--text-secondary)' }}>{f.note}</td>
-                  <td style={{ padding: '12px 8px', color: 'var(--text-secondary)' }}>{empName(f.employee_id)}</td>
-                  <td style={{ padding: '12px 8px' }}>
-                    <span className={`lt-pill ${f.completion_flag ? 'completed' : 'pending'}`}>
+                <tr key={f.id} className={ROW}>
+                  <td className={cn(TD, 'whitespace-nowrap text-fg-muted')}>{f.created_at}</td>
+                  <td className={cn(TD, 'font-semibold text-fg')}>{f.customer_name}</td>
+                  <td className={cn(TD, 'text-fg-label')}>{f.note}</td>
+                  <td className={cn(TD, 'text-fg-label')}>{empName(f.employee_id)}</td>
+                  <td className={TD}>
+                    <Badge tone={f.completion_flag ? 'success' : 'warning'}>
                       {f.completion_flag ? 'Yes' : 'No'}
-                    </span>
+                    </Badge>
                   </td>
                 </tr>
               ))}
               {followups.length === 0 && (
-                <tr><td colSpan={5} style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>No follow-ups logged yet.</td></tr>
+                <tr>
+                  <td colSpan={5} className="p-0">
+                    <EmptyState title="No follow-ups logged yet." />
+                  </td>
+                </tr>
               )}
             </tbody>
           </table>
@@ -280,55 +282,54 @@ export default function Followups({
       </div>
 
       {/* Section 2: Tasks */}
-      <div style={{ ...CARD, marginBottom: 18 }}>
-        <div style={{ ...SECTION_LABEL, marginBottom: 6 }}>Tasks</div>
-        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 14 }}>
+      <div className={cn(CARD, 'mb-4')}>
+        <h3 className={cn(SECTION_TITLE, 'mb-1.5')}>Tasks</h3>
+        <div className={cn(SECTION_HINT, 'mb-3.5')}>
           {tasks.filter(t => t.status === 'pending').length} pending · {tasks.filter(t => t.status === 'pending' && isOverdue(t.due_date)).length} overdue · {tasks.filter(t => t.status === 'completed').length} completed
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr 140px 1fr auto', gap: 10, marginBottom: 14 }}>
-          <input
-            list="customer-options"
+        <div className="mb-3.5 grid grid-cols-[1fr_1.4fr_160px_1fr_auto] items-start gap-3">
+          <ComboBox
+            aria-label="Task customer"
             value={taskCustomer}
-            onChange={e => setTaskCustomer(e.target.value)}
+            onChange={setTaskCustomer}
+            items={customerItems}
             placeholder="Customer"
-            style={INPUT_STYLE}
           />
-          <input
+          <Input
+            aria-label="Task"
             value={taskText}
             onChange={e => setTaskText(e.target.value)}
             placeholder="Task (e.g. Send Quotation)"
-            style={INPUT_STYLE}
           />
-          <input type="date" value={taskDue} onChange={e => setTaskDue(e.target.value)} style={INPUT_STYLE} />
-          <select
-            value={taskEmployee}
-            onChange={e => setTaskEmployee(Number(e.target.value))}
-            style={INPUT_STYLE}
-          >
-            {EMPLOYEES.map(emp => <option key={emp.id} value={emp.id}>{emp.name}</option>)}
-          </select>
-          <button
-            className="db-btn primary"
+          <DatePicker aria-label="Task due date" value={taskDue} onChange={setTaskDue} />
+          <Select
+            aria-label="Task employee"
+            value={String(taskEmployee)}
+            onChange={v => setTaskEmployee(Number(v))}
+            options={EMPLOYEE_OPTIONS}
+          />
+          <Button
+            variant="primary"
             onClick={() => canCreateTask && handleAddTask()}
             disabled={!canCreateTask || !taskCustomer.trim() || !taskText.trim()}
-            title={canCreateTask ? 'Add task' : 'Restricted — requires CS, Sales, or Procurement role'}
-            style={{ display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap', opacity: canCreateTask && taskCustomer.trim() && taskText.trim() ? 1 : 0.4, cursor: canCreateTask ? 'pointer' : 'not-allowed' }}
+            title={canCreateTask ? 'Add task' : 'Restricted - requires CS, Sales, or Procurement role'}
+            icon={canCreateTask ? <ListPlus size={14} aria-hidden="true" /> : <Lock size={12} aria-hidden="true" />}
           >
-            {canCreateTask ? <ListPlus size={12} /> : <Lock size={10} />} Add Task
-          </button>
+            Add Task
+          </Button>
         </div>
 
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-control">
             <thead>
               <tr>
-                <th style={{ ...TABLE_TH, borderBottom: '1px solid var(--border)' }}>Customer</th>
-                <th style={{ ...TABLE_TH, borderBottom: '1px solid var(--border)' }}>Task</th>
-                <th style={{ ...TABLE_TH, borderBottom: '1px solid var(--border)' }}>Status</th>
-                <th style={{ ...TABLE_TH, borderBottom: '1px solid var(--border)' }}>Due Date</th>
-                <th style={{ ...TABLE_TH, borderBottom: '1px solid var(--border)' }}>Employee</th>
-                <th style={{ ...TABLE_TH, borderBottom: '1px solid var(--border)' }}></th>
+                <th className={TH}>Customer</th>
+                <th className={TH}>Task</th>
+                <th className={TH}>Status</th>
+                <th className={TH}>Due Date</th>
+                <th className={TH}>Employee</th>
+                <th className={TH}><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
@@ -337,36 +338,34 @@ export default function Followups({
                 const overdue = isPending && isOverdue(t.due_date)
                 const dueToday = isPending && t.due_date === today
                 return (
-                  <tr key={t.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                    <td style={{ padding: '12px 8px', color: 'var(--text)', fontWeight: 600 }}>{t.customer_name}</td>
-                    <td style={{ padding: '12px 8px', color: 'var(--text-secondary)' }}>{t.task}</td>
-                    <td style={{ padding: '12px 8px' }}>
-                      <span className={`lt-pill ${isPending ? 'pending' : 'completed'}`}>
-                        {isPending ? 'Pending' : 'Completed'}
-                      </span>
-                      {overdue && <span className="lt-pill overdue" style={{ marginLeft: 6 }}>{daysOverdue(t.due_date)}d overdue</span>}
-                      {dueToday && <span className="lt-pill due-today" style={{ marginLeft: 6 }}>Due today</span>}
+                  <tr key={t.id} className={ROW}>
+                    <td className={cn(TD, 'font-semibold text-fg')}>{t.customer_name}</td>
+                    <td className={cn(TD, 'text-fg-label')}>{t.task}</td>
+                    <td className={TD}>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={isPending ? 'warning' : 'success'}>
+                          {isPending ? 'Pending' : 'Completed'}
+                        </Badge>
+                        {overdue && <Badge tone="danger">{daysOverdue(t.due_date)}d overdue</Badge>}
+                        {dueToday && <Badge tone="info">Due today</Badge>}
+                      </div>
                     </td>
-                    <td style={{ padding: '12px 8px', color: overdue ? '#dc2626' : 'var(--text-muted)', fontWeight: overdue ? 600 : 400 }}>{t.due_date}</td>
-                    <td style={{ padding: '12px 8px', color: 'var(--text-secondary)' }}>{empName(t.employee_id)}</td>
-                    <td style={{ padding: '12px 8px' }}>
+                    <td className={cn(TD, overdue ? 'font-semibold text-danger' : 'text-fg-muted')}>{t.due_date}</td>
+                    <td className={cn(TD, 'text-fg-label')}>{empName(t.employee_id)}</td>
+                    <td className={TD}>
                       {isPending && (
-                        <button
-                          className="lt-icon-btn"
-                          title={canCompleteTask ? 'Complete task' : 'Restricted — requires CS, Sales, or Procurement role'}
-                          onClick={() => canCompleteTask && onCompleteTask(t.id)}
-                          disabled={!canCompleteTask}
-                          style={{ opacity: canCompleteTask ? 1 : 0.4, cursor: canCompleteTask ? 'pointer' : 'not-allowed' }}
-                        >
-                          <CheckCircle2 size={12} />
-                        </button>
+                        <CompleteTaskButton allowed={canCompleteTask} onClick={() => canCompleteTask && onCompleteTask(t.id)} />
                       )}
                     </td>
                   </tr>
                 )
               })}
               {tasks.length === 0 && (
-                <tr><td colSpan={6} style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>No tasks yet.</td></tr>
+                <tr>
+                  <td colSpan={6} className="p-0">
+                    <EmptyState title="No tasks yet." />
+                  </td>
+                </tr>
               )}
             </tbody>
           </table>
@@ -374,27 +373,23 @@ export default function Followups({
       </div>
 
       {/* Section 3: Missing Tasks */}
-      <div style={{ ...CARD, borderColor: 'rgba(217,119,6,0.25)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <AlertTriangle size={16} style={{ color: '#d97706' }} />
-            <div>
-              <div style={SECTION_LABEL}>Missing Tasks</div>
-              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Customers with outstanding documents or actions blocking the deal · cutoff dates flagged</div>
-            </div>
-          </div>
-          <span className="lt-pill pending">{missingItems.length} items</span>
-        </div>
+      <div className={cn(CARD, 'border-warning-line')}>
+        <SectionHeader
+          icon={<AlertTriangle size={16} aria-hidden="true" className="text-warning" />}
+          title="Missing Tasks"
+          hint="Customers with outstanding documents or actions blocking the deal · cutoff dates flagged"
+          badge={<Badge tone="warning">{missingItems.length} items</Badge>}
+        />
 
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-control">
             <thead>
               <tr>
-                <th style={{ ...TABLE_TH, borderBottom: '1px solid var(--border)' }}>Customer</th>
-                <th style={{ ...TABLE_TH, borderBottom: '1px solid var(--border)' }}>Missing Item</th>
-                <th style={{ ...TABLE_TH, borderBottom: '1px solid var(--border)' }}>Outstanding Since</th>
-                <th style={{ ...TABLE_TH, borderBottom: '1px solid var(--border)' }}>Cutoff</th>
-                <th style={{ ...TABLE_TH, borderBottom: '1px solid var(--border)' }}>Owner</th>
+                <th className={TH}>Customer</th>
+                <th className={TH}>Missing Item</th>
+                <th className={TH}>Outstanding Since</th>
+                <th className={TH}>Cutoff</th>
+                <th className={TH}>Owner</th>
               </tr>
             </thead>
             <tbody>
@@ -402,27 +397,33 @@ export default function Followups({
                 const overdue = isOverdue(m.cutoff_date)
                 const dueToday = m.cutoff_date === today
                 return (
-                  <tr key={m.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                    <td style={{ padding: '12px 8px', color: 'var(--text)', fontWeight: 600 }}>{m.customer_name}</td>
-                    <td style={{ padding: '12px 8px', color: '#d97706', fontWeight: 600 }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                        <AlertTriangle size={11} /> {m.missing_item}
+                  <tr key={m.id} className={ROW}>
+                    <td className={cn(TD, 'font-semibold text-fg')}>{m.customer_name}</td>
+                    <td className={cn(TD, 'font-semibold text-warning')}>
+                      <span className="inline-flex items-center gap-1.5">
+                        <AlertTriangle size={12} aria-hidden="true" /> {m.missing_item}
                       </span>
                     </td>
-                    <td style={{ padding: '12px 8px', color: 'var(--text-muted)' }}>{m.since}</td>
-                    <td style={{ padding: '12px 8px' }}>
-                      <span style={{ color: overdue ? '#dc2626' : 'var(--text-muted)', fontWeight: overdue ? 600 : 400 }}>
-                        {m.cutoff_date ?? '—'}
-                      </span>
-                      {overdue && <span className="lt-pill overdue" style={{ marginLeft: 6 }}>{daysOverdue(m.cutoff_date)}d past</span>}
-                      {dueToday && <span className="lt-pill due-today" style={{ marginLeft: 6 }}>Cutoff today</span>}
+                    <td className={cn(TD, 'text-fg-muted')}>{m.since}</td>
+                    <td className={TD}>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className={overdue ? 'font-semibold text-danger' : 'text-fg-muted'}>
+                          {m.cutoff_date ?? '-'}
+                        </span>
+                        {overdue && <Badge tone="danger">{daysOverdue(m.cutoff_date)}d past</Badge>}
+                        {dueToday && <Badge tone="info">Cutoff today</Badge>}
+                      </div>
                     </td>
-                    <td style={{ padding: '12px 8px', color: 'var(--text-secondary)' }}>{empName(m.employee_id)}</td>
+                    <td className={cn(TD, 'text-fg-label')}>{empName(m.employee_id)}</td>
                   </tr>
                 )
               })}
               {missingItems.length === 0 && (
-                <tr><td colSpan={5} style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>Nothing missing — all customers up to date.</td></tr>
+                <tr>
+                  <td colSpan={5} className="p-0">
+                    <EmptyState title="Nothing missing - all customers up to date." />
+                  </td>
+                </tr>
               )}
             </tbody>
           </table>
