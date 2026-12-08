@@ -35,19 +35,19 @@ export default function WorkflowStepper({ currentStage, onAdvance }: WorkflowSte
                 <div
                   className="wf-tl-dot"
                   style={{
-                    background: done ? roleColor : active ? roleColor : 'var(--border)',
-                    borderColor: done || active ? roleColor : 'var(--border)',
+                    background: done ? roleColor : active ? roleColor : 'var(--color-line-soft)',
+                    borderColor: done || active ? roleColor : 'var(--color-line-soft)',
                     boxShadow: active ? `0 0 0 3px ${roleColor}20` : undefined,
                   }}
                 >
                   {done ? <Check size={9} strokeWidth={3} color="#fff" /> : (
-                    <span style={{ fontSize: 8, color: active ? '#fff' : 'var(--text-muted)', fontWeight: 700 }}>
+                    <span style={{ fontSize: 11, color: active ? '#fff' : 'var(--color-fg-muted)', fontWeight: 700 }}>
                       {stage.step}
                     </span>
                   )}
                 </div>
                 {!isLast && (
-                  <div className="wf-tl-line" style={{ background: done ? roleColor : 'var(--border)' }} />
+                  <div className="wf-tl-line" style={{ background: done ? roleColor : 'var(--color-line-soft)' }} />
                 )}
               </div>
 
@@ -56,7 +56,7 @@ export default function WorkflowStepper({ currentStage, onAdvance }: WorkflowSte
                 <span
                   className="wf-tl-label"
                   style={{
-                    color: active ? 'var(--text)' : done ? 'var(--text-secondary)' : 'var(--text-muted)',
+                    color: active ? 'var(--color-fg)' : done ? 'var(--color-fg-label)' : 'var(--color-fg-muted)',
                     fontWeight: active ? 700 : done ? 500 : 400,
                   }}
                 >

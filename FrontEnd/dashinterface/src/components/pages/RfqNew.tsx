@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { ListChecks, Plus, Trash2, Upload, FileSpreadsheet } from 'lucide-react'
 import PortCombobox from '../shared/PortCombobox'
 import SearchCombobox from '../shared/SearchCombobox'
 import { CONTAINER_TYPES, CONTAINER_TYPE_LABELS, type ClientRecord, type ContainerType } from '../../types'
 import { apiCreateRfq, apiPreviewRfq, type RfqLinePayload } from '../../api'
-import { PAGE_WRAPPER, PAGE_TITLE_ROW, PAGE_TITLE_ICON, PAGE_TITLE_H2, CARD, FIELD_LABEL, INPUT_STYLE } from './pageStyles'
+import { Badge, Button, Field, FileButton, Input, NumberInput, Select, Tooltip, type Option } from '../ui'
+import { labelClass } from '../ui/controlStyles'
+import { cn } from '../../lib/cn'
 
 interface Row { origin: string; destination: string; containerType: ContainerType; qty: number }
 
@@ -15,13 +17,23 @@ const blankRow = (origin = ''): Row => ({
 // backend expects codes like 40HC, the UI shows "40 HC"
 const toBackendType = (t: string) => t.replace(/\s+/g, '')
 
+const CONTAINER_OPTIONS: Option[] = CONTAINER_TYPES.map(ct => ({ value: ct, label: CONTAINER_TYPE_LABELS[ct] }))
+
+// Shared by the routes header and every route row, so the columns line up
+const ROUTE_GRID = 'grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_150px_90px_32px] gap-4 px-2'
+
 interface Props {
   clientList: ClientRecord[]
   onFlash: (msg: string) => void
   onGoBack: () => void
 }
 
+function FieldError({ id, message }: { id?: string; message?: string }) {
+  return message ? <div id={id} className="mt-1 text-label text-danger">{message}</div> : null
+}
+
 export default function RfqNew({ clientList, onFlash, onGoBack }: Props) {
+  const id = useId()
   const [customer, setCustomer] = useState('')
   const [contactName, setContactName] = useState('')
   const [contactEmail, setContactEmail] = useState('')
@@ -76,7 +88,7 @@ export default function RfqNew({ clientList, onFlash, onGoBack }: Props) {
   const update = (i: number, patch: Partial<Row>) =>
     setRows(prev => prev.map((r, x) => (x === i ? { ...r, ...patch } : r)))
 
-  // Copy row 1's origin into every row — tenders usually share one origin
+  // Copy row 1's origin into every row - tenders usually share one origin
   const fillOrigin = () => {
     const o = rows[0]?.origin
     if (o) setRows(prev => prev.map(r => ({ ...r, origin: o })))
@@ -93,15 +105,19 @@ export default function RfqNew({ clientList, onFlash, onGoBack }: Props) {
       const d = r.destination.trim().toUpperCase()
 
       if (!o) e[`r${i}.origin`] = 'Required'
-      else if (!CODE.test(o)) e[`r${i}.origin`] = `"${r.origin}" is not a port code — pick one`
+      else if (!CODE.test(o)) e[`r${i}.origin`] = `"${r.origin}" is not a port code - pick one`
 
       if (!d) e[`r${i}.destination`] = 'Required'
-      else if (!CODE.test(d)) e[`r${i}.destination`] = `"${r.destination}" is not a port code — pick one`
+      else if (!CODE.test(d)) e[`r${i}.destination`] = `"${r.destination}" is not a port code - pick one`
       else if (d === o) e[`r${i}.destination`] = 'Same as origin'
       if (!r.qty || r.qty < 1) e[`r${i}.qty`] = 'Must be 1 or more'
     })
     return e
   }
+
+  // Ties a control to its FieldError (Field does this itself)
+  const errorProps = (key: string) =>
+    errors[key] ? { 'aria-invalid': true as const, 'aria-describedby': `${id}-${key}-error` } : {}
 
   const save = async () => {
     const found = validate()
@@ -127,7 +143,7 @@ export default function RfqNew({ clientList, onFlash, onGoBack }: Props) {
         contact: { name: contactName.trim(), email: contactEmail.trim() || undefined },
         lines,
       })
-      onFlash(`RFQ-${res.rfq_ref} created — ${res.line_count} routes`)
+      onFlash(`RFQ-${res.rfq_ref} created - ${res.line_count} routes`)
       onGoBack()
     } catch (err) {
       onFlash(`Failed: ${(err as Error).message}`)
@@ -136,140 +152,150 @@ export default function RfqNew({ clientList, onFlash, onGoBack }: Props) {
     }
   }
 
-  const Err = ({ k }: { k: string }) =>
-    errors[k] ? <div style={{ color: '#dc2626', fontSize: 11, marginTop: 3 }}>{errors[k]}</div> : null
-
   return (
-    <div style={PAGE_WRAPPER}>
-      <div style={PAGE_TITLE_ROW}>
-        <ListChecks size={18} style={PAGE_TITLE_ICON} />
-        <h2 style={PAGE_TITLE_H2}>New RFQ</h2>
-        <span style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 8 }}>
+    <div className="mx-auto max-w-[1200px] p-6">
+      <div className="mb-4 flex items-center gap-2">
+        <ListChecks size={18} aria-hidden="true" className="text-primary" />
+        <h2 className="m-0 text-title font-bold text-fg">New RFQ</h2>
+        <span className="ml-2 text-label text-fg-muted">
           One customer, many routes. Each route becomes its own inquiry.
         </span>
       </div>
 
-      <div style={CARD}>
+      <div className="rounded-card border border-line-soft bg-surface p-4">
+        {/* Upload a tender spreadsheet */}
+        <div className="mb-5 flex flex-wrap items-start gap-3 rounded-card border border-dashed border-line px-4 py-3">
+          <div className="flex min-h-8 flex-wrap items-center gap-3 text-control">
+            <FileSpreadsheet size={18} aria-hidden="true" className="text-primary" />
+            <div id={`${id}-upload`} className="font-semibold text-fg">Upload tender spreadsheet</div>
+            <FileButton
+              accept=".xlsx,.xls"
+              isDisabled={uploading}
+              aria-describedby={`${id}-upload`}
+              onSelect={files => { const f = files[0]; if (f) handleFile(f) }}
+            >
+              Choose file
+            </FileButton>
+            {uploading && <span className="text-fg-muted">Reading…</span>}
+            {uploadNote && <span className="text-primary">{uploadNote}</span>}
+          </div>
 
-
-      {/* Upload a tender spreadsheet */}
-        <div style={{
-          border: '1px dashed var(--border)', borderRadius: 10,
-          padding: '14px 16px', marginBottom: 20, display: 'flex',
-          alignItems: 'center', gap: 14, flexWrap: 'wrap',
-        }}>
-          <FileSpreadsheet size={18} style={{ color: 'var(--accent)' }} />
-          <div style={{ fontSize: 13, fontWeight: 600 }}>Upload tender spreadsheet</div>
-          <input
-            type="file"
-            accept=".xlsx,.xls"
-            disabled={uploading}
-            onChange={e => { const f = e.target.files?.[0]; if (f) handleFile(f); e.target.value = '' }}
-            style={{ fontSize: 12 }}
-          />
-          {uploading && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Reading…</span>}
-          {uploadNote && <span style={{ fontSize: 12, color: 'var(--accent)' }}>{uploadNote}</span>}
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>
-            <label style={{ ...FIELD_LABEL, margin: 0, display: 'inline' }}>Destination</label>
-            <div style={{ width: 200 }}>
-              <PortCombobox value={destination} onChange={setDestination} placeholder="e.g. Hamburg" />
+          <div className="ml-auto flex items-start gap-2">
+            <label id={`${id}-fill`} htmlFor={`${id}-fill-input`} className={cn(labelClass, 'flex h-8 items-center')}>Destination</label>
+            <div className="w-[200px]">
+              <PortCombobox id={`${id}-fill-input`} aria-labelledby={`${id}-fill`} value={destination} onChange={setDestination} placeholder="e.g. Hamburg" />
             </div>
-            <button className="db-btn" style={{ fontSize: 12 }} onClick={fillDestination}>
-              Apply to all
-            </button>
+            <Button onClick={fillDestination}>Apply to all</Button>
           </div>
         </div>
 
         {/* Customer + contact */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 14, marginBottom: 22 }}>
-          <div>
-            <label style={FIELD_LABEL}>
-              Customer <span style={{ color: '#dc2626' }}>*</span>
-              {matchedCli && <span style={{ marginLeft: 8, fontSize: 11, color: '#16a34a', fontWeight: 500 }}>✓ found</span>}
-            </label>
-            <SearchCombobox
-              value={customer}
-              onChange={setCustomer}
-              items={clientList.map(c => ({ label: c.name, sublabel: c.city ?? undefined }))}
-              placeholder="Type or select customer"
-            />
-            <Err k="customer" />
+        <div className="mb-5 grid grid-cols-3 items-start gap-4">
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-2">
+              <label id={`${id}-customer`} htmlFor={`${id}-customer-input`} className={labelClass}>
+                Customer<span aria-hidden="true" className="ml-0.5 text-danger">*</span>
+              </label>
+              {/* Negative margin: the badge must not make this label row taller than its neighbours */}
+              {matchedCli && <Badge tone="success" className="-my-1">✓ found</Badge>}
+            </div>
+            <div>
+              <SearchCombobox
+                id={`${id}-customer-input`}
+                aria-labelledby={`${id}-customer`}
+                aria-required
+                {...errorProps('customer')}
+                value={customer}
+                onChange={setCustomer}
+                items={clientList.map(c => ({ label: c.name, sublabel: c.city ?? undefined }))}
+                placeholder="Type or select customer"
+              />
+              <FieldError id={`${id}-customer-error`} message={errors.customer} />
+            </div>
           </div>
-          <div>
-            <label style={FIELD_LABEL}>Contact Person <span style={{ color: '#dc2626' }}>*</span></label>
-            <input style={INPUT_STYLE} value={contactName}
-                   onChange={e => setContactName(e.target.value)} maxLength={100} placeholder="e.g. John Silva" />
-            <Err k="contact" />
-          </div>
-          <div>
-            <label style={FIELD_LABEL}>Contact Email</label>
-            <input style={INPUT_STYLE} value={contactEmail}
-                   onChange={e => setContactEmail(e.target.value)} maxLength={120} placeholder="e.g. john@acme.com" />
-          </div>
+          <Field label="Contact Person" required error={errors.contact}>
+            {ids => <Input {...ids} value={contactName} onChange={e => setContactName(e.target.value)} maxLength={100} placeholder="e.g. John Silva" />}
+          </Field>
+          <Field label="Contact Email">
+            {ids => <Input {...ids} value={contactEmail} onChange={e => setContactEmail(e.target.value)} maxLength={120} placeholder="e.g. john@acme.com" />}
+          </Field>
         </div>
 
         {/* Routes */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-          <strong style={{ fontSize: 14 }}>Routes ({rows.length})</strong>
-          <button className="db-btn" style={{ fontSize: 12 }} onClick={fillOrigin}>
-            Copy origin to all
-          </button>
-          <button className="db-btn" style={{ fontSize: 12, marginLeft: 'auto' }}
-                  onClick={() => setRows(p => [...p, blankRow(p[0]?.origin ?? '')])}>
-            <Plus size={13} /> Add route
-          </button>
+        <div className="mb-3 flex items-center gap-3">
+          <strong className="text-body text-fg">Routes ({rows.length})</strong>
+          <Button onClick={fillOrigin}>Copy origin to all</Button>
+          <Button
+            className="ml-auto"
+            icon={<Plus size={14} aria-hidden="true" />}
+            onClick={() => setRows(p => [...p, blankRow(p[0]?.origin ?? '')])}
+          >
+            Add route
+          </Button>
         </div>
-        <Err k="rows" />
+        <FieldError message={errors.rows} />
+
+        {rows.length > 0 && (
+          <div className={cn(ROUTE_GRID, labelClass)}>
+            <span id={`${id}-origin`}>Origin</span>
+            <span id={`${id}-destination`}>Destination</span>
+            <span id={`${id}-container`}>Container</span>
+            <span id={`${id}-qty`}>Qty</span>
+          </div>
+        )}
 
         {rows.map((r, i) => (
-          <div key={i} style={{
-            display: 'grid', gridTemplateColumns: '1fr 1fr 150px 90px 36px',
-            gap: 10, alignItems: 'start', padding: '10px 6px',
-            borderBottom: '1px solid var(--border)',
-            background: (
-              (r.origin.trim() !== '' && !/^[A-Z]{2}[A-Z0-9]{3}$/.test(r.origin.trim().toUpperCase())) ||
-              (r.destination.trim() !== '' && !/^[A-Z]{2}[A-Z0-9]{3}$/.test(r.destination.trim().toUpperCase()))
-            ) ? 'rgba(220,38,38,0.06)' : undefined,
-          }}>
+          <div
+            key={i}
+            role="group"
+            aria-label={`Route ${i + 1}`}
+            className={cn(
+              ROUTE_GRID,
+              'items-start border-0 border-b border-line-soft py-2',
+              (
+                (r.origin.trim() !== '' && !/^[A-Z]{2}[A-Z0-9]{3}$/.test(r.origin.trim().toUpperCase())) ||
+                (r.destination.trim() !== '' && !/^[A-Z]{2}[A-Z0-9]{3}$/.test(r.destination.trim().toUpperCase()))
+              ) && 'bg-danger-bg',
+            )}
+          >
             <div>
-              {i === 0 && <label style={FIELD_LABEL}>Origin</label>}
-              <PortCombobox value={r.origin} onChange={v => update(i, { origin: v })} placeholder="e.g. Colombo" />
-              <Err k={`r${i}.origin`} />
-            </div>
-            <div>
-              {i === 0 && <label style={FIELD_LABEL}>Destination</label>}
-              <PortCombobox value={r.destination} onChange={v => update(i, { destination: v })} placeholder="e.g. Hamburg" />
-              <Err k={`r${i}.destination`} />
+              <PortCombobox aria-labelledby={`${id}-origin`} {...errorProps(`r${i}.origin`)} value={r.origin} onChange={v => update(i, { origin: v })} placeholder="e.g. Colombo" />
+              <FieldError id={`${id}-r${i}.origin-error`} message={errors[`r${i}.origin`]} />
             </div>
             <div>
-              {i === 0 && <label style={FIELD_LABEL}>Container</label>}
-              <select style={INPUT_STYLE} value={r.containerType}
-                      onChange={e => update(i, { containerType: e.target.value as ContainerType })}>
-                {CONTAINER_TYPES.map(ct => <option key={ct} value={ct}>{CONTAINER_TYPE_LABELS[ct]}</option>)}
-              </select>
+              <PortCombobox aria-labelledby={`${id}-destination`} {...errorProps(`r${i}.destination`)} value={r.destination} onChange={v => update(i, { destination: v })} placeholder="e.g. Hamburg" />
+              <FieldError id={`${id}-r${i}.destination-error`} message={errors[`r${i}.destination`]} />
             </div>
+            <Select
+              aria-labelledby={`${id}-container`}
+              value={r.containerType}
+              onChange={v => update(i, { containerType: v as ContainerType })}
+              options={CONTAINER_OPTIONS}
+            />
             <div>
-              {i === 0 && <label style={FIELD_LABEL}>Qty</label>}
-              <input type="number" min={1} style={INPUT_STYLE} value={r.qty}
-                     onChange={e => update(i, { qty: Math.max(1, Number(e.target.value)) })} />
-              <Err k={`r${i}.qty`} />
+              <NumberInput aria-labelledby={`${id}-qty`} {...errorProps(`r${i}.qty`)} min={1} value={r.qty} onChange={e => update(i, { qty: Math.max(1, Number(e.target.value)) })} />
+              <FieldError id={`${id}-r${i}.qty-error`} message={errors[`r${i}.qty`]} />
             </div>
-            <div style={{ paddingTop: i === 0 ? 22 : 0 }}>
-              <button className="db-btn" title="Remove"
-                      onClick={() => setRows(p => p.filter((_, x) => x !== i))}
-                      disabled={rows.length === 1}>
-                <Trash2 size={13} />
-              </button>
-            </div>
+            {rows.length === 1 ? (
+              <Button className="w-8 px-0" icon={<Trash2 size={14} aria-hidden="true" />} aria-label={`Remove route ${i + 1}`} title={`Remove route ${i + 1}`} disabled />
+            ) : (
+              <Tooltip content={`Remove route ${i + 1}`}>
+                <Button
+                  className="w-8 px-0 text-danger"
+                  icon={<Trash2 size={14} aria-hidden="true" />}
+                  aria-label={`Remove route ${i + 1}`}
+                  onClick={() => setRows(p => p.filter((_, x) => x !== i))}
+                />
+              </Tooltip>
+            )}
           </div>
         ))}
 
-        <div style={{ display: 'flex', gap: 10, marginTop: 20 }}>
-          <button className="db-btn primary" onClick={save} disabled={saving}>
-            <Upload size={14} /> {saving ? 'Creating…' : `Create RFQ (${rows.length} routes)`}
-          </button>
-          <button className="db-btn" onClick={onGoBack}>Cancel</button>
+        <div className="mt-5 flex gap-2">
+          <Button variant="primary" icon={<Upload size={14} aria-hidden="true" />} isPending={saving} onClick={save}>
+            {saving ? 'Creating…' : `Create RFQ (${rows.length} routes)`}
+          </Button>
+          <Button onClick={onGoBack}>Cancel</Button>
         </div>
       </div>
     </div>

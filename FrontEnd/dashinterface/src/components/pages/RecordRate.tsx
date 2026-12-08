@@ -1,21 +1,42 @@
-import { useState, useEffect } from 'react'
-import { ArrowLeft, Check, DollarSign, FileDown, FileText, FileSpreadsheet, Plus, Upload, X } from 'lucide-react'
+import { useState, useEffect, type ReactNode } from 'react'
+import { ArrowLeft, Check, DollarSign, FileText, FileSpreadsheet, Plus } from 'lucide-react'
 import {
   RATE_SOURCE_COLORS, linerDisplay,
   type LinerRecord, type TradeLaneRecord, type EmployeeRecord, type ClientRecord,
   type RateSourceType,
 } from '../../types'
-import { apiGetTradeLanes, apiGetEmployeesDb, apiGetClientsDb, apiCreateTariffRate, apiCreateContractedRate, apiCreateNacRate, apiUploadBulkTariffRates, apiIngestTariffRates, type BulkTariffRow, type BulkTariffUploadResult, type TariffSheetType } from '../../api'
+import { apiGetTradeLanes, apiGetEmployeesDb, apiGetClientsDb, apiCreateTariffRate, apiCreateContractedRate, apiCreateNacRate, BACKEND_ACTOR_ID } from '../../api'
 import TagInput from '../shared/TagInput'
 import PortCombobox from '../shared/PortCombobox'
-import { FIELD_LABEL, INPUT_STYLE } from './pageStyles'
+import { BulkTariffUpload } from './recordRate/BulkTariffUpload'
+import { RemoveButton } from './recordRate/RemoveButton'
+import { Button, ComboBox, DatePicker, Field, Input, NumberInput, Select, Tooltip, uniqueItems, type Option } from '../ui'
+import { labelClass } from '../ui/controlStyles'
+import { cn } from '../../lib/cn'
 
-const TARIFF_SHEET_FORMATS = {
-  standardized: 'Standardized',
-  one_lanka: 'ONE (ONEY)',
-  pil: 'PIL (PABV)',
-  laec: 'LAEC',
-} satisfies Record<TariffSheetType, string>
+const TARIFF_CONTAINER_OPTIONS: Option[] = ['20GP', '40GP', '40HC', '20 Reefer', '40 Reefer', '20 Flat Rack', '40 Flat Rack', '20 Open Tops', '40 Open Tops'].map(v => ({ value: v, label: v }))
+const CONTRACTED_CONTAINER_OPTIONS: Option[] = ['20GP', '40GP', '40HC'].map(v => ({ value: v, label: v }))
+const CURRENCY_OPTIONS: Option[] = ['USD', 'EUR', 'LKR', 'GBP', 'SGD'].map(v => ({ value: v, label: v }))
+/** Section heading with a dot in the rate type's colour. */
+function SectionHead({ color, className, action, children }: { color: string; className?: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <div className={cn('col-span-full mt-2 flex items-center gap-2 border-b border-line-soft pb-2 text-label font-bold tracking-label text-fg-muted uppercase', className)}>
+      <span className="size-1.5 shrink-0 rounded-full" style={{ background: color }} />
+      {children}
+      {action && <span className="ml-auto">{action}</span>}
+    </div>
+  )
+}
+
+/** Column heading above the container-rate rows. */
+function ColumnLabel({ required, children }: { required?: boolean; children: ReactNode }) {
+  return (
+    <span className={labelClass}>
+      {children}
+      {required && <span aria-hidden="true" className="ml-0.5 text-danger">*</span>}
+    </span>
+  )
+}
 
 interface TariffContainerRate {
   containerType: string
@@ -65,28 +86,23 @@ export default function RecordRate({ onFlash, onGoBack, linerList }: RecordRateP
   const [, setRrContractedVolume] = useState('')
   const [rrNote, setRrNote] = useState('')
   const [rrSpecialRemark, setRrSpecialRemark] = useState('')
-  // Tariff — per-container rates
+  // Tariff - per-container rates
   const [rrTariffContainers, setRrTariffContainers] = useState<TariffContainerRate[]>([emptyTariffContainer()])
-  // Contracted — per-container rates
+  // Contracted - per-container rates
   const [rrContractedContainers, setRrContractedContainers] = useState<ContractedContainerRate[]>([emptyContractedContainer()])
-  // NAC — per-container rates (same shape as Contracted)
+  // NAC - per-container rates (same shape as Contracted)
   const [rrNacContainers, setRrNacContainers] = useState<ContractedContainerRate[]>([emptyContractedContainer()])
   // NAC extras
   const [rrNacRefNo, setRrNacRefNo] = useState('')
   const [rrNacCustomerName, setRrNacCustomerName] = useState('')
-  // Contracted — applicable customers
+  // Contracted - applicable customers
   const [rrApplicableCustomers, setRrApplicableCustomers] = useState<string[]>([])
 
   // Bulk upload state
   const [entryMode, setEntryMode] = useState<'manual' | 'bulk'>('manual')
-  const [bulkRows, setBulkRows] = useState<BulkTariffRow[]>([])
-  const [bulkUploading, setBulkUploading] = useState(false)
-  const [bulkSaving, setBulkSaving] = useState(false)
-  const [bulkNote, setBulkNote] = useState('')
-  const [bulkResult, setBulkResult] = useState<BulkTariffUploadResult | null>(null)
-  const [bulkSheetType, setBulkSheetType] = useState<TariffSheetType>('standardized')
-  const bulkBusy = bulkUploading || bulkSaving
-
+  // An Excel upload or save is running: switching rate type or entry mode would drop its result
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [saving, setSaving] = useState(false)
   // Reference data
   const [tradeLaneList, setTradeLaneList] = useState<TradeLaneRecord[]>([])
   const [tradeLaneStatus, setTradeLaneStatus] = useState<'loading' | 'loaded' | 'error'>('loading')
@@ -118,15 +134,14 @@ export default function RecordRate({ onFlash, onGoBack, linerList }: RecordRateP
     setRrTariffContainers([emptyTariffContainer()])
     setRrContractedContainers([emptyContractedContainer()])
     setRrNacContainers([emptyContractedContainer()])
-    setEntryMode('manual'); setBulkRows([]); setBulkNote('')
-    setBulkResult(null); setBulkSheetType('standardized')
+    setEntryMode('manual')
   }
 
   // Name resolution helpers for review
-  const linerName = linerList.find(l => l.lin_id === rrLinerId)?.name ?? '—'
+  const linerName = linerList.find(l => l.lin_id === rrLinerId)?.name ?? '-'
   const selectedTradeLane = tradeLaneList.find(t => t.trln_id === rrTradeLaneId)
-  const laneName = selectedTradeLane?.trln_name ?? '—'
-  const salesName = dbEmployeeList.find(e => e.emp_id === rrSalesPersonId)?.name ?? '—'
+  const laneName = selectedTradeLane?.trln_name ?? '-'
+  const salesName = dbEmployeeList.find(e => e.emp_id === rrSalesPersonId)?.name ?? '-'
 
   // Tariff container helpers
   const updateTariffContainer = (idx: number, patch: Partial<TariffContainerRate>) =>
@@ -146,69 +161,26 @@ export default function RecordRate({ onFlash, onGoBack, linerList }: RecordRateP
   const addNacContainer = () => setRrNacContainers(prev => [...prev, emptyContractedContainer()])
   const removeNacContainer = (idx: number) => setRrNacContainers(prev => prev.filter((_, i) => i !== idx))
 
-  const showBulkResult = (result: BulkTariffUploadResult) => {
-    setBulkRows([])
-    setBulkNote('')
-    setBulkResult(result)
-  }
-
-  const handleBulkFile = async (file: File) => {
-    if (bulkBusy) return
-    if (!file.name.toLowerCase().endsWith('.xlsx')) {
-      onFlash('Choose an Excel .xlsx file')
-      return
-    }
-    setBulkUploading(true)
-    setBulkRows([])
-    setBulkNote('')
-    setBulkResult(null)
-    try {
-      const result = await apiUploadBulkTariffRates(file, bulkSheetType)
-      if ('inserted_count' in result) {
-        showBulkResult(result)
-        return
-      }
-      if (bulkSheetType === 'standardized') throw new Error('Expected an upload result from the server')
-      const rows = Array.isArray(result) ? result : result.rows
-      if (!Array.isArray(rows)) throw new Error('The server did not return rows to review')
-      setBulkRows(rows)
-      setBulkNote(rows.length ? `${rows.length} rate(s) ready for review` : 'No tariff rates found in that file')
-    } catch (e) {
-      onFlash(`Tariff upload failed: ${(e as Error).message}`)
-    } finally {
-      setBulkUploading(false)
-    }
-  }
-
-  const handleBulkSave = async () => {
-    if (bulkBusy || bulkRows.length === 0) return
-    setBulkSaving(true)
-    try {
-      showBulkResult(await apiIngestTariffRates(bulkRows))
-    } catch (e) {
-      onFlash(`Bulk save failed: ${(e as Error).message}`)
-    } finally {
-      setBulkSaving(false)
-    }
-  }
-
-  const removeBulkRow = (idx: number) => setBulkRows(prev => prev.filter((_, i) => i !== idx))
-
-  const handleSave = () => {
-    if (!canSave || !selectedTradeLane) return
+  const handleSave = async () => {
+    // The backend requires a valid trade lane on every rate (Review & Save stays disabled without one)
+    if (saving || !canSave || !selectedTradeLane) return
+    const trLnId = selectedTradeLane.trln_id
+    const salespersonId = rrSalesPersonId !== '' ? rrSalesPersonId : BACKEND_ACTOR_ID
     const summarise = (arr: (TariffContainerRate | ContractedContainerRate)[]) =>
       arr.filter(c => c.rate !== '').map(c => `${c.containerType || '?'}: ${c.rate} ${c.currency}`).join(', ')
     const containers = rrType === 'Tariff Rate' ? rrTariffContainers : rrType === 'Contracted' ? rrContractedContainers : rrNacContainers
-    onFlash(`Rate recorded: ${rrType} · ${linerName} · ${laneName} · ${summarise(containers)}`)
 
-    // Fire API POSTs in background — one per container row that has a rate
+    // One POST per container row that has a rate
+    type SaveJob = { row: TariffContainerRate | ContractedContainerRate; request: () => Promise<unknown> }
+    let jobs: SaveJob[]
     if (rrType === 'Tariff Rate') {
-      rrTariffContainers.filter(c => c.rate !== '').forEach(ct => {
-        apiCreateTariffRate({
+      jobs = rrTariffContainers.filter(c => c.rate !== '').map(ct => ({
+        row: ct,
+        request: () => apiCreateTariffRate({
           lin_id: rrLinerId !== '' ? rrLinerId : undefined,
-          tr_ln_id: selectedTradeLane.trln_id,
-          updated_by: 6,
-          salesperson: 6,
+          tr_ln_id: trLnId,
+          updated_by: BACKEND_ACTOR_ID,
+          salesperson: salespersonId,
           origin: rrOrigin,
           destination: rrDestination,
           valid_from: rrValidFrom || undefined,
@@ -220,25 +192,26 @@ export default function RecordRate({ onFlash, onGoBack, linerList }: RecordRateP
           free_time: rrFreeTime.trim() || undefined,
           note: rrNote || undefined,
           special_remark: rrSpecialRemark || undefined,
-        }).catch(err => console.error('[RecordRate] tariff POST failed:', err))
-      })
+        }),
+      }))
     } else if (rrType === 'Contracted') {
-      rrContractedContainers.filter(c => c.rate !== '').forEach(cc => {
-        apiCreateContractedRate({
+      jobs = rrContractedContainers.filter(c => c.rate !== '').map(cc => ({
+        row: cc,
+        request: () => apiCreateContractedRate({
           lin_id: rrLinerId !== '' ? rrLinerId : undefined,
-          tr_ln_id: selectedTradeLane.trln_id,
+          tr_ln_id: trLnId,
           contract_ref_id: rrContractId || undefined,
           valid_from: rrValidFrom || undefined,
           valid_to: rrValidTo || undefined,
           contracted_volume: cc.contractedVolume.trim() ? (parseInt(cc.contractedVolume) || 0) : 0,
           container_type: cc.containerType || undefined,
-          updated_by: 6,
+          updated_by: BACKEND_ACTOR_ID,
           origin: rrOrigin,
           destination: rrDestination,
           rate: cc.rate,
           currency: cc.currency,
-          emp_id_sales: 6,
-          emp_id_cs: 6,
+          emp_id_sales: salespersonId,
+          emp_id_cs: BACKEND_ACTOR_ID,
           free_time: rrFreeTime.trim() || undefined,
           max_weight: cc.weight.trim() ? parseInt(cc.weight) : undefined,
           note: rrNote || undefined,
@@ -248,16 +221,17 @@ export default function RecordRate({ onFlash, onGoBack, linerList }: RecordRateP
                 .map(name => dbClientList.find(c => c.name === name)?.cli_id)
                 .filter((id): id is number => id !== undefined)
             : undefined,
-        }).catch(err => console.error('[RecordRate] contracted POST failed:', err))
-      })
+        }),
+      }))
     } else {
       // NAC
       const cliId = dbClientList.find(c => c.name === rrNacCustomerName)?.cli_id
-      rrNacContainers.filter(c => c.rate !== '').forEach(nc => {
-        apiCreateNacRate({
+      jobs = rrNacContainers.filter(c => c.rate !== '').map(nc => ({
+        row: nc,
+        request: () => apiCreateNacRate({
           cli_id: cliId,
           lin_id: rrLinerId !== '' ? rrLinerId : undefined,
-          tr_ln_id: selectedTradeLane.trln_id,
+          tr_ln_id: trLnId,
           nac_ref_id: rrNacRefNo || undefined,
           origin: rrOrigin,
           destination: rrDestination,
@@ -267,17 +241,39 @@ export default function RecordRate({ onFlash, onGoBack, linerList }: RecordRateP
           rate: nc.rate,
           currency: nc.currency,
           contracted_volume: nc.contractedVolume.trim() ? (parseInt(nc.contractedVolume) || 0) : 0,
-          emp_id_sales: 6,
-          emp_id_cs: 6,
+          emp_id_sales: salespersonId,
+          emp_id_cs: BACKEND_ACTOR_ID,
           free_time: rrFreeTime.trim() || undefined,
           max_weight: nc.weight.trim() ? parseInt(nc.weight) : undefined,
           note: rrNote || undefined,
           special_remark: rrSpecialRemark || undefined,
-        }).catch(err => console.error('[RecordRate] NAC POST failed:', err))
-      })
+        }),
+      }))
     }
 
-    resetForm()
+    setSaving(true)
+    try {
+      const results = await Promise.allSettled(jobs.map(j => j.request()))
+      const failed = jobs.filter((_, i) => results[i].status === 'rejected')
+      if (failed.length === 0) {
+        onFlash(`Rate recorded: ${rrType} · ${linerName} · ${laneName} · ${summarise(containers)}`)
+        resetForm()
+        return
+      }
+      // Keep only the rows that did not save, so pressing Save again cannot create duplicates
+      const failedRows = new Set<object>(failed.map(j => j.row))
+      const keepUnsaved = <T extends { rate: number | '' }>(rows: T[]) => rows.filter(r => r.rate === '' || failedRows.has(r))
+      if (rrType === 'Tariff Rate') setRrTariffContainers(rows => keepUnsaved(rows))
+      else if (rrType === 'Contracted') setRrContractedContainers(rows => keepUnsaved(rows))
+      else setRrNacContainers(rows => keepUnsaved(rows))
+      const reasons = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected').map(r => r.reason)
+      console.error('[RecordRate] rate save failed:', reasons)
+      const firstReason = reasons[0] instanceof Error ? reasons[0].message : String(reasons[0])
+      const saved = jobs.length - failed.length
+      onFlash(`${saved} of ${jobs.length} rate row(s) saved, ${failed.length} failed. Fix and press Confirm & Save again. (${firstReason.slice(0, 140)})`)
+    } finally {
+      setSaving(false)
+    }
   }
 
   const hasRate = rrType === 'Tariff Rate'
@@ -285,555 +281,343 @@ export default function RecordRate({ onFlash, onGoBack, linerList }: RecordRateP
     : rrType === 'Contracted'
       ? rrContractedContainers.some(c => c.rate !== '')
       : rrNacContainers.some(c => c.rate !== '')
-  const canSave = Boolean(selectedTradeLane && rrOrigin && rrDestination && hasRate)
-  const selectStyle = { width: '100%', padding: '10px 12px', fontSize: 13, borderRadius: 8 } as const
-  const secHead: React.CSSProperties = { gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', borderBottom: '1px solid var(--border)', paddingBottom: 6, marginTop: 10 }
-  const secDot = (color: string): React.CSSProperties => ({ width: 6, height: 6, borderRadius: '50%', background: color, flexShrink: 0 })
+  // The backend requires contract_ref_id on a Contracted rate
+  const hasContractRef = rrType !== 'Contracted' || rrContractId.trim() !== ''
+  const canSave = Boolean(selectedTradeLane && rrOrigin && rrDestination && hasRate && hasContractRef)
 
+  // Options for the shared controls
+  const linerOptions: Option[] = linerList.map(l => ({ value: String(l.lin_id), label: `${linerDisplay(l)}${l.is_on_intra ? ' (INTTRA)' : ''}${l.has_portal ? ' (Portal)' : ''}` }))
+  // A lane without an id cannot be saved, so it is not offered
+  const tradeLaneOptions: Option[] = tradeLaneList.filter(t => t.trln_id != null).map(t => ({ value: String(t.trln_id), label: t.trln_name }))
+  const salesOptions: Option[] = dbEmployeeList.map(e => ({ value: String(e.emp_id), label: `${e.name}${e.desig ? ` (${e.desig})` : ''}` }))
+  // Optional salesperson: the empty choice stays selectable
+  const optionalSalesOptions: Option[] = [{ value: '', label: '- Select salesperson -' }, ...salesOptions]
+  const serviceLaneItems = uniqueItems(tradeLaneList.map(t => ({ value: t.trln_name })))
+  const clientItems = uniqueItems(dbClientList.map(c => ({ value: c.name })))
+  const toId = (v: string): number | '' => v === '' ? '' : Number(v)
+  const tradeLanePlaceholder = tradeLaneStatus === 'loading' ? 'Loading trade lanes…'
+    : tradeLaneStatus === 'error' ? 'Could not load trade lanes'
+      : tradeLaneOptions.length ? '- Select trade lane -' : 'No trade lanes available'
+  // Shown in the Route section of every rate type
   const tradeLaneField = (
-    <div>
-      <label htmlFor="record-rate-trade-lane" style={FIELD_LABEL}>Trade Lane <span style={{ color: '#dc2626' }}>*</span></label>
-      <select id="record-rate-trade-lane" style={{ ...INPUT_STYLE, ...selectStyle }} value={rrTradeLaneId} onChange={e => setRrTradeLaneId(e.target.value === '' ? '' : Number(e.target.value))} required>
-        <option value="" style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text)' }}>
-          {tradeLaneStatus === 'loading' ? 'Loading trade lanes…' : tradeLaneStatus === 'error' ? 'Could not load trade lanes' : tradeLaneList.length ? 'Select trade lane' : 'No trade lanes available'}
-        </option>
-        {tradeLaneList.map(lane => (
-          <option key={lane.trln_id} value={lane.trln_id} style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text)' }}>{lane.trln_name}</option>
-        ))}
-      </select>
-    </div>
+    <Field label="Trade Lane" required>
+      {ids => <Select {...ids} value={String(rrTradeLaneId)} onChange={v => setRrTradeLaneId(toId(v))} placeholder={tradeLanePlaceholder} options={tradeLaneOptions} />}
+    </Field>
   )
 
   return (
-    <div style={{ padding: 24, maxWidth: 1200, margin: '0 auto' }}>
+    <div className="mx-auto max-w-[1200px] p-6">
       {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
-        <button className="lt-icon-btn" onClick={mode === 'review' ? () => setMode('edit') : onGoBack} title={mode === 'review' ? 'Back to Edit' : 'Back to Workspace'} style={{ padding: 6 }}>
-          <ArrowLeft size={18} />
-        </button>
+      <div className="mb-5 flex items-center gap-3">
+        <Tooltip content={mode === 'review' ? 'Back to Edit' : 'Back to Workspace'}>
+          <Button
+            size="sm"
+            className="w-7 px-0"
+            icon={<ArrowLeft size={16} aria-hidden="true" />}
+            aria-label={mode === 'review' ? 'Back to Edit' : 'Back to Workspace'}
+            onClick={mode === 'review' ? () => setMode('edit') : onGoBack}
+          />
+        </Tooltip>
         <div>
-          <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 8 }}>
-            {mode === 'review' ? <><FileText size={18} style={{ color: '#0f8fa8' }} /> Review Rate</> : <><DollarSign size={18} style={{ color: '#0f8fa8' }} /> Record Rate</>}
+          <div className="flex items-center gap-2 text-title font-bold text-fg">
+            {mode === 'review' ? <><FileText size={18} className="text-primary" aria-hidden="true" /> Review Rate</> : <><DollarSign size={18} className="text-primary" aria-hidden="true" /> Record Rate</>}
           </div>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+          <div className="mt-0.5 text-control text-fg-muted">
             {mode === 'review'
               ? 'Verify the details below. Click Back to make changes, or Confirm to save.'
-              : 'Add a new rate to the database — select rate type and fill in the details.'}
+              : 'Add a new rate to the database - select rate type and fill in the details.'}
           </div>
         </div>
       </div>
 
       {/* Form / Review */}
-      <div style={{ background: 'var(--bg-card, #fff)', border: '1px solid var(--border)', borderRadius: 10, padding: 18 }}>
+      <div className="rounded-card border border-line-soft bg-surface p-4">
 
         {mode === 'edit' && <>
         {/* Rate Type Selector */}
-        <div style={{ marginBottom: 14 }}>
-          <label style={FIELD_LABEL}>Rate Type <span style={{ color: '#dc2626' }}>*</span></label>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+        <div className="mb-4 flex flex-col gap-1">
+          <span id="rr-rate-type-label" className={labelClass}>Rate Type<span aria-hidden="true" className="ml-0.5 text-danger">*</span></span>
+          <div role="group" aria-labelledby="rr-rate-type-label" aria-description="Required" className="flex flex-wrap gap-2">
             {(['Tariff Rate', 'Contracted', 'NAC'] as RateSourceType[]).map(t => (
-              <button
+              <Button
                 key={t}
-                className="db-btn"
-                style={{
-                  fontSize: 11, padding: '5px 10px', borderRadius: 6,
-                  background: rrType === t ? RATE_SOURCE_COLORS[t] : 'var(--bg-card)',
-                  color: rrType === t ? '#fff' : 'var(--text-secondary)',
-                  border: rrType === t ? `1px solid ${RATE_SOURCE_COLORS[t]}` : '1px solid var(--border)',
-                }}
+                size="sm"
+                aria-pressed={rrType === t}
+                className={cn(rrType === t && 'text-white')}
+                style={rrType === t ? { background: RATE_SOURCE_COLORS[t], borderColor: RATE_SOURCE_COLORS[t] } : undefined}
+                disabled={bulkBusy}
                 onClick={() => setRrType(t)}
               >
                 {t}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
 
-        {/* Entry mode toggle — only for Tariff Rate */}
+        {/* Entry mode toggle - only for Tariff Rate */}
         {rrType === 'Tariff Rate' && (
-          <div style={{ marginBottom: 14 }}>
-            <label style={FIELD_LABEL}>Entry Mode</label>
-            <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+          <div className="mb-4 flex flex-col gap-1">
+            <span id="rr-entry-mode-label" className={labelClass}>Entry Mode</span>
+            <div role="group" aria-labelledby="rr-entry-mode-label" className="flex gap-2">
               {([['manual', 'Manual Entry'], ['bulk', 'Excel Upload']] as const).map(([key, label]) => (
-                <button
+                <Button
                   key={key}
-                  className="db-btn"
-                  style={{
-                    fontSize: 11, padding: '5px 10px', borderRadius: 6,
-                    display: 'flex', alignItems: 'center', gap: 5,
-                    background: entryMode === key ? '#0d9488' : 'var(--bg-card)',
-                    color: entryMode === key ? '#fff' : 'var(--text-secondary)',
-                    border: entryMode === key ? '1px solid #0d9488' : '1px solid var(--border)',
-                  }}
+                  size="sm"
+                  aria-pressed={entryMode === key}
+                  className={cn(entryMode === key && 'border-primary bg-primary text-white hover:bg-primary-hover')}
+                  icon={key === 'bulk' ? <FileSpreadsheet size={14} aria-hidden="true" /> : undefined}
+                  disabled={bulkBusy}
                   onClick={() => setEntryMode(key)}
                 >
-                  {key === 'bulk' && <FileSpreadsheet size={12} />}
                   {label}
-                </button>
+                </Button>
               ))}
             </div>
           </div>
         )}
 
         {/* ---- Bulk Upload UI ---- */}
-        {rrType === 'Tariff Rate' && entryMode === 'bulk' && (
-          <div style={{ marginBottom: 10 }}>
-            <div style={{ maxWidth: 320, marginBottom: 16 }}>
-              <label htmlFor="tariff-sheet-format" style={FIELD_LABEL}>Sheet format</label>
-              <select id="tariff-sheet-format" style={{ ...INPUT_STYLE, ...selectStyle }}
-                      value={bulkSheetType} disabled={bulkBusy}
-                      onChange={e => {
-                        setBulkSheetType(e.target.value as TariffSheetType)
-                        setBulkRows([])
-                        setBulkNote('')
-                        setBulkResult(null)
-                      }}>
-                {Object.entries(TARIFF_SHEET_FORMATS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-            </div>
-
-            {/* Upload area */}
-            <div style={{
-              border: '2px dashed var(--border)', borderRadius: 10,
-              padding: '20px 16px', marginBottom: 16, display: 'flex',
-              alignItems: 'center', gap: 14, flexWrap: 'wrap',
-            }}>
-              <FileSpreadsheet size={20} style={{ color: '#0d9488' }} />
-              <div>
-                <div style={{ fontSize: 13, fontWeight: 600 }}>Upload tariff rate spreadsheet</div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                  {bulkSheetType === 'standardized' ? 'Valid rows are saved on upload.' : 'Review extracted rows before saving.'}
-                </div>
-              </div>
-              <input
-                type="file"
-                accept=".xlsx"
-                disabled={bulkBusy}
-                onChange={e => { const f = e.target.files?.[0]; if (f) handleBulkFile(f); e.target.value = '' }}
-                style={{ fontSize: 12, marginLeft: 'auto' }}
-              />
-              {bulkUploading && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Uploading...</span>}
-              {bulkNote && <span style={{ fontSize: 12, color: '#0d9488' }}>{bulkNote}</span>}
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: -10, marginBottom: 12, flexWrap: 'wrap' }}>
-              <a
-                href="/tariff_rates_template.xlsx"
-                download="tariff_rates_template.xlsx"
-                style={{ fontSize: 11, color: '#0f8fa8', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}
-              >
-                <FileDown size={12} /> Download standard template
-              </a>
-            </div>
-
-            {bulkResult && (
-              <div role="status" style={{ marginBottom: 16, fontSize: 12 }}>
-                <strong>{bulkResult.inserted_count} saved, {bulkResult.failed_count} failed</strong>
-                {bulkResult.failed_rows?.length > 0 && (
-                  <ul>
-                    {bulkResult.failed_rows.map(({ row, errors }) => (
-                      <li key={row}>Row {row}{' — '}{errors.map(error => [error.loc?.join('.'), error.msg].filter(Boolean).join(': ')).join('; ')}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-
-            {/* Preview table */}
-            {bulkRows.length > 0 && (
-              <>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-                  <strong style={{ fontSize: 14 }}>Preview ({bulkRows.length} rates)</strong>
-                  <button className="db-btn" style={{ fontSize: 11, marginLeft: 'auto' }}
-                          disabled={bulkBusy} onClick={() => { setBulkRows([]); setBulkNote('') }}>
-                    Clear
-                  </button>
-                </div>
-                <div style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-                    <thead>
-                      <tr style={{ background: 'var(--bg)', borderBottom: '1px solid var(--border)' }}>
-                        {['#', 'Origin', 'Destination', 'Liner', 'Trade Lane', 'Container', 'Rate', 'Curr', 'Valid From', 'Valid To', 'Free Time', 'Weight', 'Note', ''].map((h, i) => (
-                          <th key={i} style={{ padding: '8px 6px', textAlign: 'left', fontWeight: 600, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {bulkRows.map((r, i) => (
-                        <tr key={i} style={{ borderBottom: '1px solid var(--border)' }}>
-                          <td style={{ padding: '6px', color: 'var(--text-muted)' }}>{i + 1}</td>
-                          <td style={{ padding: '6px' }}>{r.origin}</td>
-                          <td style={{ padding: '6px' }}>{r.destination}</td>
-                          <td style={{ padding: '6px' }}>{r.liner}</td>
-                          <td style={{ padding: '6px' }}>{r.trade_lane}</td>
-                          <td style={{ padding: '6px' }}>{r.container_type}</td>
-                          <td style={{ padding: '6px', fontWeight: 600 }}>{r.rate}</td>
-                          <td style={{ padding: '6px' }}>{r.currency}</td>
-                          <td style={{ padding: '6px' }}>{r.valid_from}</td>
-                          <td style={{ padding: '6px' }}>{r.valid_to}</td>
-                          <td style={{ padding: '6px' }}>{r.free_time || '—'}</td>
-                          <td style={{ padding: '6px' }}>{r.max_weight ?? '—'}</td>
-                          <td style={{ padding: '6px', maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.note || '—'}</td>
-                          <td style={{ padding: '6px' }}>
-                            <button className="lt-icon-btn" title="Remove" style={{ padding: 2 }} disabled={bulkBusy} onClick={() => removeBulkRow(i)}>
-                              <X size={12} />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Save button */}
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
-                  <button className="db-btn" style={{ fontSize: 12 }} onClick={onGoBack}>Cancel</button>
-                  <button
-                    className="db-btn primary"
-                    style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12 }}
-                    disabled={bulkBusy || bulkRows.length === 0}
-                    onClick={handleBulkSave}
-                  >
-                    <Upload size={14} /> {bulkSaving ? 'Saving...' : `Save ${bulkRows.length} Tariff Rate(s)`}
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        )}
+        {rrType === 'Tariff Rate' && entryMode === 'bulk' && <BulkTariffUpload onFlash={onFlash} onGoBack={onGoBack} onBusyChange={setBulkBusy} />}
 
         {/* ---- Tariff Rate fields (manual) ---- */}
         {rrType === 'Tariff Rate' && entryMode === 'manual' && (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
-            {/* — Carrier & Service — */}
-            <div style={secHead}><span style={secDot(RATE_SOURCE_COLORS['Tariff Rate'])} />Carrier & Service</div>
-            <div>
-              <label style={FIELD_LABEL}>Liner <span style={{ color: '#dc2626' }}>*</span></label>
-              <select style={{ ...INPUT_STYLE, ...selectStyle }} value={rrLinerId} onChange={e => setRrLinerId(e.target.value === '' ? '' : Number(e.target.value))}>
-                <option value="">— Select liner —</option>
-                {linerList.map(l => <option key={l.lin_id} value={l.lin_id}>{linerDisplay(l)}{l.is_on_intra ? ' (INTTRA)' : ''}{l.has_portal ? ' (Portal)' : ''}</option>)}
-              </select>
-            </div>
-            <div>
-              <label style={FIELD_LABEL}>Salesperson</label>
-              <select style={{ ...INPUT_STYLE, ...selectStyle }} value={rrSalesPersonId} onChange={e => setRrSalesPersonId(e.target.value === '' ? '' : Number(e.target.value))}>
-                <option value="">— Select salesperson —</option>
-                {dbEmployeeList.map(e => <option key={e.emp_id} value={e.emp_id}>{e.name}{e.desig ? ` (${e.desig})` : ''}</option>)}
-              </select>
-            </div>
+          <div className="mb-3 grid grid-cols-2 gap-x-4 gap-y-3">
+            {/* - Carrier & Service - */}
+            <SectionHead color={RATE_SOURCE_COLORS['Tariff Rate']}>Carrier & Service</SectionHead>
+            <Field label="Liner" required>
+              {ids => <Select {...ids} value={String(rrLinerId)} onChange={v => setRrLinerId(toId(v))} placeholder="- Select liner -" options={linerOptions} />}
+            </Field>
+            <Field label="Salesperson">
+              {ids => <Select {...ids} value={String(rrSalesPersonId)} onChange={v => setRrSalesPersonId(toId(v))} options={optionalSalesOptions} />}
+            </Field>
 
-            {/* — Route — */}
-            <div style={secHead}><span style={secDot(RATE_SOURCE_COLORS['Tariff Rate'])} />Route</div>
-            <div>
-              <label htmlFor="rr-tr-ports-origin" style={FIELD_LABEL}>Origin <span style={{ color: '#dc2626' }}>*</span></label>
-              <PortCombobox id="rr-tr-ports-origin" value={rrOrigin} onChange={setRrOrigin} placeholder="Origin port" />
-            </div>
-            <div>
-              <label htmlFor="rr-tr-ports-dest" style={FIELD_LABEL}>Destination <span style={{ color: '#dc2626' }}>*</span></label>
-              <PortCombobox id="rr-tr-ports-dest" value={rrDestination} onChange={setRrDestination} placeholder="Destination port" />
-            </div>
+            {/* - Route - */}
+            <SectionHead color={RATE_SOURCE_COLORS['Tariff Rate']}>Route</SectionHead>
+            <Field label="Origin" required>
+              {ids => <PortCombobox {...ids} value={rrOrigin} onChange={setRrOrigin} placeholder="Origin port" />}
+            </Field>
+            <Field label="Destination" required>
+              {ids => <PortCombobox {...ids} value={rrDestination} onChange={setRrDestination} placeholder="Destination port" />}
+            </Field>
             {tradeLaneField}
-            <div>
-              <label style={FIELD_LABEL}>Free Time (days)</label>
-              <input type="number" style={INPUT_STYLE} value={rrFreeTime} onChange={e => setRrFreeTime(e.target.value)} min={0} placeholder="e.g. 14" />
-            </div>
-            <div>
-              <label style={FIELD_LABEL}>Service Lane</label>
-              <input list="rr-tr-service-lanes" style={INPUT_STYLE} value={rrServiceLane} onChange={e => setRrServiceLane(e.target.value)} placeholder="Type to filter..." />
-              <datalist id="rr-tr-service-lanes">
-                {tradeLaneList.map(t => <option key={t.trln_id} value={t.trln_name} />)}
-              </datalist>
-            </div>
-            {/* — Validity — */}
-            <div style={secHead}><span style={secDot(RATE_SOURCE_COLORS['Tariff Rate'])} />Validity</div>
-            <div>
-              <label style={FIELD_LABEL}>Valid From <span style={{ color: '#dc2626' }}>*</span></label>
-              <input type="date" style={INPUT_STYLE} value={rrValidFrom} onChange={e => setRrValidFrom(e.target.value)} />
-            </div>
-            <div>
-              <label style={FIELD_LABEL}>Valid To <span style={{ color: '#dc2626' }}>*</span></label>
-              <input type="date" style={INPUT_STYLE} value={rrValidTo} onChange={e => setRrValidTo(e.target.value)} />
-            </div>
+            <Field label="Free Time (days)">
+              {ids => <NumberInput {...ids} value={rrFreeTime} onChange={e => setRrFreeTime(e.target.value)} min={0} placeholder="e.g. 14" />}
+            </Field>
+            <Field label="Service Lane">
+              {ids => <ComboBox {...ids} value={rrServiceLane} onChange={setRrServiceLane} items={serviceLaneItems} placeholder="Type to filter..." />}
+            </Field>
+            {/* - Validity - */}
+            <SectionHead color={RATE_SOURCE_COLORS['Tariff Rate']}>Validity</SectionHead>
+            <Field label="Valid From" required>
+              {ids => <DatePicker {...ids} value={rrValidFrom} onChange={setRrValidFrom} />}
+            </Field>
+            <Field label="Valid To" required>
+              {ids => <DatePicker {...ids} value={rrValidTo} onChange={setRrValidTo} />}
+            </Field>
 
-            {/* — Container Rates — */}
-            <div style={{ ...secHead, justifyContent: 'space-between' }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={secDot(RATE_SOURCE_COLORS['Tariff Rate'])} />Container Rates</span>
-              <button type="button" className="db-btn" style={{ fontSize: 10, padding: '2px 8px', display: 'flex', alignItems: 'center', gap: 3 }} onClick={addTariffContainer}><Plus size={11} /> Add</button>
-            </div>
-            <div style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr 1fr 0.65fr 28px', gap: 8 }}>
-                <label style={{ ...FIELD_LABEL, margin: 0 }}>Container Type <span style={{ color: '#dc2626' }}>*</span></label>
-                <label style={{ ...FIELD_LABEL, margin: 0 }}>Max Weight</label>
-                <label style={{ ...FIELD_LABEL, margin: 0 }}>Rate <span style={{ color: '#dc2626' }}>*</span></label>
-                <label style={{ ...FIELD_LABEL, margin: 0 }}>Currency</label>
+            {/* - Container Rates - */}
+            <SectionHead color={RATE_SOURCE_COLORS['Tariff Rate']} action={<Button size="sm" icon={<Plus size={14} aria-hidden="true" />} onClick={addTariffContainer}>Add</Button>}>Container Rates</SectionHead>
+            <div className="col-span-full flex flex-col gap-2">
+              <div className="grid grid-cols-[1.2fr_0.8fr_1fr_0.65fr_32px] gap-2">
+                <ColumnLabel required>Container Type</ColumnLabel>
+                <ColumnLabel>Max Weight</ColumnLabel>
+                <ColumnLabel required>Rate</ColumnLabel>
+                <ColumnLabel>Currency</ColumnLabel>
                 <div />
               </div>
               {rrTariffContainers.map((ct, idx) => (
-                <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr 1fr 0.65fr 28px', gap: 8, alignItems: 'center' }}>
-                  <select style={{ ...INPUT_STYLE, fontSize: 12, padding: '8px 10px', borderRadius: 8 }} value={ct.containerType} onChange={e => updateTariffContainer(idx, { containerType: e.target.value })}>
-                    <option value="">— Select —</option>
-                    <option value="20GP">20GP</option><option value="40GP">40GP</option><option value="40HC">40HC</option>
-                    <option value="20 Reefer">20 Reefer</option><option value="40 Reefer">40 Reefer</option>
-                    <option value="20 Flat Rack">20 Flat Rack</option><option value="40 Flat Rack">40 Flat Rack</option>
-                    <option value="20 Open Tops">20 Open Tops</option><option value="40 Open Tops">40 Open Tops</option>
-                  </select>
-                  <input style={INPUT_STYLE} value={ct.weight} onChange={e => updateTariffContainer(idx, { weight: e.target.value })} placeholder="e.g. 28000 kg" />
-                  <input type="number" style={INPUT_STYLE} value={ct.rate} onChange={e => updateTariffContainer(idx, { rate: e.target.value === '' ? '' : Number(e.target.value) })} min={0} placeholder="e.g. 2100.00" />
-                  <select style={{ ...INPUT_STYLE, fontSize: 12, padding: '8px 6px', borderRadius: 8 }} value={ct.currency} onChange={e => updateTariffContainer(idx, { currency: e.target.value })}>
-                    <option value="USD">USD</option><option value="EUR">EUR</option><option value="LKR">LKR</option><option value="GBP">GBP</option><option value="SGD">SGD</option>
-                  </select>
-                  <button type="button" className="lt-icon-btn" title="Remove" style={{ padding: 3, opacity: rrTariffContainers.length > 1 ? 1 : 0.3, cursor: rrTariffContainers.length > 1 ? 'pointer' : 'not-allowed' }} disabled={rrTariffContainers.length === 1} onClick={() => removeTariffContainer(idx)}>
-                    <X size={13} />
-                  </button>
+                <div key={idx} className="grid grid-cols-[1.2fr_0.8fr_1fr_0.65fr_32px] items-center gap-2">
+                  <Select aria-label={`Container type, row ${idx + 1}`} aria-required value={ct.containerType} onChange={v => updateTariffContainer(idx, { containerType: v })} placeholder="- Select -" options={TARIFF_CONTAINER_OPTIONS} />
+                  <Input aria-label={`Max weight, row ${idx + 1}`} value={ct.weight} onChange={e => updateTariffContainer(idx, { weight: e.target.value })} placeholder="e.g. 28000 kg" />
+                  <NumberInput aria-label={`Rate, row ${idx + 1}`} aria-required value={ct.rate} onChange={e => updateTariffContainer(idx, { rate: e.target.value === '' ? '' : Number(e.target.value) })} min={0} placeholder="e.g. 2100.00" />
+                  <Select aria-label={`Currency, row ${idx + 1}`} value={ct.currency} onChange={v => updateTariffContainer(idx, { currency: v })} placeholder="- Select -" options={CURRENCY_OPTIONS} />
+                  <RemoveButton label={`Remove row ${idx + 1}`} disabled={rrTariffContainers.length === 1} onClick={() => removeTariffContainer(idx)} />
                 </div>
               ))}
             </div>
 
-            {/* — Additional Information — */}
-            <div style={secHead}><span style={secDot(RATE_SOURCE_COLORS['Tariff Rate'])} />Additional Information</div>
-            <div style={{ gridColumn: '1 / -1' }}>
-              <label style={FIELD_LABEL}>Note</label>
-              <input style={INPUT_STYLE} value={rrNote} onChange={e => setRrNote(e.target.value)} placeholder="Any notes..." />
-            </div>
-            <div style={{ gridColumn: '1 / -1' }}>
-              <label style={FIELD_LABEL}>Analysis Note</label>
-              <input style={INPUT_STYLE} value={rrSpecialRemark} onChange={e => setRrSpecialRemark(e.target.value)} placeholder="Special remarks..." />
-            </div>
+            {/* - Additional Information - */}
+            <SectionHead color={RATE_SOURCE_COLORS['Tariff Rate']}>Additional Information</SectionHead>
+            <Field label="Note" className="col-span-full">
+              {ids => <Input {...ids} value={rrNote} onChange={e => setRrNote(e.target.value)} placeholder="Any notes..." />}
+            </Field>
+            <Field label="Analysis Note" className="col-span-full">
+              {ids => <Input {...ids} value={rrSpecialRemark} onChange={e => setRrSpecialRemark(e.target.value)} placeholder="Special remarks..." />}
+            </Field>
           </div>
         )}
 
         {/* ---- Contracted fields ---- */}
         {rrType === 'Contracted' && (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
-            {/* — Contract & Assignment — */}
-            <div style={secHead}><span style={secDot(RATE_SOURCE_COLORS['Contracted'])} />Contract & Assignment</div>
-            <div>
-              <label style={FIELD_LABEL}>Contract Reference <span style={{ color: '#dc2626' }}>*</span></label>
-              <input style={INPUT_STYLE} value={rrContractId} onChange={e => setRrContractId(e.target.value)} placeholder="Sent by the liner" />
-            </div>
-            <div>
-              <label style={FIELD_LABEL}>Liner <span style={{ color: '#dc2626' }}>*</span></label>
-              <select style={{ ...INPUT_STYLE, ...selectStyle }} value={rrLinerId} onChange={e => setRrLinerId(e.target.value === '' ? '' : Number(e.target.value))}>
-                <option value="">— Select liner —</option>
-                {linerList.map(l => <option key={l.lin_id} value={l.lin_id}>{linerDisplay(l)}{l.is_on_intra ? ' (INTTRA)' : ''}{l.has_portal ? ' (Portal)' : ''}</option>)}
-              </select>
-            </div>
-            <div>
-              <label style={FIELD_LABEL}>Sales Person</label>
-              <select style={{ ...INPUT_STYLE, ...selectStyle }} value={rrSalesPersonId} onChange={e => setRrSalesPersonId(e.target.value === '' ? '' : Number(e.target.value))}>
-                <option value="">— Select salesperson —</option>
-                {dbEmployeeList.map(e => <option key={e.emp_id} value={e.emp_id}>{e.name}{e.desig ? ` (${e.desig})` : ''}</option>)}
-              </select>
-            </div>
-            <div style={{ gridColumn: '1 / -1' }}>
-              <label style={FIELD_LABEL}>Applicable Customers</label>
-              <TagInput
-                values={rrApplicableCustomers}
-                onChange={setRrApplicableCustomers}
-                suggestions={dbClientList.map(c => c.name)}
-                placeholder="Type to add customers..."
-              />
-            </div>
+          <div className="mb-3 grid grid-cols-2 gap-x-4 gap-y-3">
+            {/* - Contract & Assignment - */}
+            <SectionHead color={RATE_SOURCE_COLORS['Contracted']}>Contract & Assignment</SectionHead>
+            <Field label="Contract Reference" required>
+              {ids => <Input {...ids} value={rrContractId} onChange={e => setRrContractId(e.target.value)} placeholder="Sent by the liner" />}
+            </Field>
+            <Field label="Liner" required>
+              {ids => <Select {...ids} value={String(rrLinerId)} onChange={v => setRrLinerId(toId(v))} placeholder="- Select liner -" options={linerOptions} />}
+            </Field>
+            <Field label="Sales Person">
+              {ids => <Select {...ids} value={String(rrSalesPersonId)} onChange={v => setRrSalesPersonId(toId(v))} options={optionalSalesOptions} />}
+            </Field>
+            <Field label="Applicable Customers" className="col-span-full">
+              {ids => (
+                <TagInput
+                  {...ids}
+                  values={rrApplicableCustomers}
+                  onChange={setRrApplicableCustomers}
+                  suggestions={dbClientList.map(c => c.name)}
+                  placeholder="Type to add customers..."
+                />
+              )}
+            </Field>
 
-            {/* — Route — */}
-            <div style={secHead}><span style={secDot(RATE_SOURCE_COLORS['Contracted'])} />Route</div>
-            <div>
-              <label htmlFor="rr-c-ports-origin" style={FIELD_LABEL}>Origin <span style={{ color: '#dc2626' }}>*</span></label>
-              <PortCombobox id="rr-c-ports-origin" value={rrOrigin} onChange={setRrOrigin} placeholder="Origin port" />
-            </div>
-            <div>
-              <label htmlFor="rr-c-ports-dest" style={FIELD_LABEL}>Destination <span style={{ color: '#dc2626' }}>*</span></label>
-              <PortCombobox id="rr-c-ports-dest" value={rrDestination} onChange={setRrDestination} placeholder="Destination port" />
-            </div>
+            {/* - Route - */}
+            <SectionHead color={RATE_SOURCE_COLORS['Contracted']}>Route</SectionHead>
+            <Field label="Origin" required>
+              {ids => <PortCombobox {...ids} value={rrOrigin} onChange={setRrOrigin} placeholder="Origin port" />}
+            </Field>
+            <Field label="Destination" required>
+              {ids => <PortCombobox {...ids} value={rrDestination} onChange={setRrDestination} placeholder="Destination port" />}
+            </Field>
             {tradeLaneField}
-            <div>
-              <label style={FIELD_LABEL}>Free Time (days)</label>
-              <input type="number" style={INPUT_STYLE} value={rrFreeTime} onChange={e => setRrFreeTime(e.target.value)} min={0} placeholder="e.g. 14" />
-            </div>
-            <div>
-              <label style={FIELD_LABEL}>Service Lane</label>
-              <input list="rr-service-lanes" style={INPUT_STYLE} value={rrServiceLane} onChange={e => setRrServiceLane(e.target.value)} placeholder="Type to filter..." />
-              <datalist id="rr-service-lanes">
-                {tradeLaneList.map(t => <option key={t.trln_id} value={t.trln_name} />)}
-              </datalist>
-            </div>
-            {/* — Validity — */}
-            <div style={secHead}><span style={secDot(RATE_SOURCE_COLORS['Contracted'])} />Validity</div>
-            <div>
-              <label style={FIELD_LABEL}>Valid From <span style={{ color: '#dc2626' }}>*</span></label>
-              <input type="date" style={INPUT_STYLE} value={rrValidFrom} onChange={e => setRrValidFrom(e.target.value)} />
-            </div>
-            <div>
-              <label style={FIELD_LABEL}>Valid To <span style={{ color: '#dc2626' }}>*</span></label>
-              <input type="date" style={INPUT_STYLE} value={rrValidTo} onChange={e => setRrValidTo(e.target.value)} />
-            </div>
+            <Field label="Free Time (days)">
+              {ids => <NumberInput {...ids} value={rrFreeTime} onChange={e => setRrFreeTime(e.target.value)} min={0} placeholder="e.g. 14" />}
+            </Field>
+            <Field label="Service Lane">
+              {ids => <ComboBox {...ids} value={rrServiceLane} onChange={setRrServiceLane} items={serviceLaneItems} placeholder="Type to filter..." />}
+            </Field>
+            {/* - Validity - */}
+            <SectionHead color={RATE_SOURCE_COLORS['Contracted']}>Validity</SectionHead>
+            <Field label="Valid From" required>
+              {ids => <DatePicker {...ids} value={rrValidFrom} onChange={setRrValidFrom} />}
+            </Field>
+            <Field label="Valid To" required>
+              {ids => <DatePicker {...ids} value={rrValidTo} onChange={setRrValidTo} />}
+            </Field>
 
-            {/* — Container Rates — */}
-            <div style={{ ...secHead, justifyContent: 'space-between' }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={secDot(RATE_SOURCE_COLORS['Contracted'])} />Container Rates</span>
-              <button type="button" className="db-btn" style={{ fontSize: 10, padding: '2px 8px', display: 'flex', alignItems: 'center', gap: 3 }} onClick={addContractedContainer}><Plus size={11} /> Add</button>
-            </div>
-            <div style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 0.65fr 0.75fr 0.85fr 0.6fr 28px', gap: 8 }}>
-                <label style={{ ...FIELD_LABEL, margin: 0 }}>Container Type <span style={{ color: '#dc2626' }}>*</span></label>
-                <label style={{ ...FIELD_LABEL, margin: 0 }}>Contracted TUs</label>
-                <label style={{ ...FIELD_LABEL, margin: 0 }}>Max Weight</label>
-                <label style={{ ...FIELD_LABEL, margin: 0 }}>Rate <span style={{ color: '#dc2626' }}>*</span></label>
-                <label style={{ ...FIELD_LABEL, margin: 0 }}>Currency</label>
+            {/* - Container Rates - */}
+            <SectionHead color={RATE_SOURCE_COLORS['Contracted']} action={<Button size="sm" icon={<Plus size={14} aria-hidden="true" />} onClick={addContractedContainer}>Add</Button>}>Container Rates</SectionHead>
+            <div className="col-span-full flex flex-col gap-2">
+              <div className="grid grid-cols-[1.1fr_0.65fr_0.75fr_0.85fr_0.6fr_32px] gap-2">
+                <ColumnLabel required>Container Type</ColumnLabel>
+                <ColumnLabel>Contracted TUs</ColumnLabel>
+                <ColumnLabel>Max Weight</ColumnLabel>
+                <ColumnLabel required>Rate</ColumnLabel>
+                <ColumnLabel>Currency</ColumnLabel>
                 <div />
               </div>
               {rrContractedContainers.map((cc, idx) => (
-                <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1.1fr 0.65fr 0.75fr 0.85fr 0.6fr 28px', gap: 8, alignItems: 'center' }}>
-                  <select style={{ ...INPUT_STYLE, fontSize: 12, padding: '8px 10px', borderRadius: 8 }} value={cc.containerType} onChange={e => updateContractedContainer(idx, { containerType: e.target.value })}>
-                    <option value="">— Select —</option>
-                    <option value="20GP">20GP</option><option value="40GP">40GP</option><option value="40HC">40HC</option>
-                  </select>
-                  <input type="number" style={INPUT_STYLE} value={cc.contractedVolume} onChange={e => updateContractedContainer(idx, { contractedVolume: e.target.value })} min={0} placeholder="e.g. 500" />
-                  <input style={INPUT_STYLE} value={cc.weight} onChange={e => updateContractedContainer(idx, { weight: e.target.value })} placeholder="e.g. 28000 kg" />
-                  <input type="number" style={INPUT_STYLE} value={cc.rate} onChange={e => updateContractedContainer(idx, { rate: e.target.value === '' ? '' : Number(e.target.value) })} min={0} placeholder="e.g. 2450.00" />
-                  <select style={{ ...INPUT_STYLE, fontSize: 12, padding: '8px 6px', borderRadius: 8 }} value={cc.currency} onChange={e => updateContractedContainer(idx, { currency: e.target.value })}>
-                    <option value="USD">USD</option><option value="EUR">EUR</option><option value="LKR">LKR</option><option value="GBP">GBP</option><option value="SGD">SGD</option>
-                  </select>
-                  <button type="button" className="lt-icon-btn" title="Remove" style={{ padding: 3, opacity: rrContractedContainers.length > 1 ? 1 : 0.3, cursor: rrContractedContainers.length > 1 ? 'pointer' : 'not-allowed' }} disabled={rrContractedContainers.length === 1} onClick={() => removeContractedContainer(idx)}>
-                    <X size={13} />
-                  </button>
+                <div key={idx} className="grid grid-cols-[1.1fr_0.65fr_0.75fr_0.85fr_0.6fr_32px] items-center gap-2">
+                  <Select aria-label={`Container type, row ${idx + 1}`} aria-required value={cc.containerType} onChange={v => updateContractedContainer(idx, { containerType: v })} placeholder="- Select -" options={CONTRACTED_CONTAINER_OPTIONS} />
+                  <NumberInput aria-label={`Contracted TUs, row ${idx + 1}`} value={cc.contractedVolume} onChange={e => updateContractedContainer(idx, { contractedVolume: e.target.value })} min={0} placeholder="e.g. 500" />
+                  <Input aria-label={`Max weight, row ${idx + 1}`} value={cc.weight} onChange={e => updateContractedContainer(idx, { weight: e.target.value })} placeholder="e.g. 28000 kg" />
+                  <NumberInput aria-label={`Rate, row ${idx + 1}`} aria-required value={cc.rate} onChange={e => updateContractedContainer(idx, { rate: e.target.value === '' ? '' : Number(e.target.value) })} min={0} placeholder="e.g. 2450.00" />
+                  <Select aria-label={`Currency, row ${idx + 1}`} value={cc.currency} onChange={v => updateContractedContainer(idx, { currency: v })} placeholder="- Select -" options={CURRENCY_OPTIONS} />
+                  <RemoveButton label={`Remove row ${idx + 1}`} disabled={rrContractedContainers.length === 1} onClick={() => removeContractedContainer(idx)} />
                 </div>
               ))}
             </div>
 
-            {/* — Additional Information — */}
-            <div style={secHead}><span style={secDot(RATE_SOURCE_COLORS['Contracted'])} />Additional Information</div>
-            <div style={{ gridColumn: '1 / -1' }}>
-              <label style={FIELD_LABEL}>Note</label>
-              <input style={INPUT_STYLE} value={rrNote} onChange={e => setRrNote(e.target.value)} placeholder="Any notes..." />
-            </div>
-            <div style={{ gridColumn: '1 / -1' }}>
-              <label style={FIELD_LABEL}>Analysis Note</label>
-              <input style={INPUT_STYLE} value={rrSpecialRemark} onChange={e => setRrSpecialRemark(e.target.value)} placeholder="Special remarks..." />
-            </div>
+            {/* - Additional Information - */}
+            <SectionHead color={RATE_SOURCE_COLORS['Contracted']}>Additional Information</SectionHead>
+            <Field label="Note" className="col-span-full">
+              {ids => <Input {...ids} value={rrNote} onChange={e => setRrNote(e.target.value)} placeholder="Any notes..." />}
+            </Field>
+            <Field label="Analysis Note" className="col-span-full">
+              {ids => <Input {...ids} value={rrSpecialRemark} onChange={e => setRrSpecialRemark(e.target.value)} placeholder="Special remarks..." />}
+            </Field>
           </div>
         )}
 
         {/* ---- NAC fields ---- */}
         {rrType === 'NAC' && (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
-            {/* — Customer & Reference — */}
-            <div style={secHead}><span style={secDot(RATE_SOURCE_COLORS['NAC'])} />Customer & Reference</div>
-            <div>
-              <label style={FIELD_LABEL}>NAC Reference No</label>
-              <input style={INPUT_STYLE} value={rrNacRefNo} onChange={e => setRrNacRefNo(e.target.value)} placeholder="e.g. NAC-2026-001" />
-            </div>
-            <div>
-              <label style={FIELD_LABEL}>Customer Name <span style={{ color: '#dc2626' }}>*</span></label>
-              <input list="rr-nac-clients" style={INPUT_STYLE} value={rrNacCustomerName} onChange={e => setRrNacCustomerName(e.target.value)} placeholder="Type to filter..." />
-              <datalist id="rr-nac-clients">
-                {dbClientList.map(c => <option key={c.cli_id} value={c.name} />)}
-              </datalist>
-            </div>
-            <div>
-              <label style={FIELD_LABEL}>Sales Person <span style={{ color: '#dc2626' }}>*</span></label>
-              <select style={{ ...INPUT_STYLE, ...selectStyle }} value={rrSalesPersonId} onChange={e => setRrSalesPersonId(e.target.value === '' ? '' : Number(e.target.value))}>
-                <option value="">— Select salesperson —</option>
-                {dbEmployeeList.map(e => <option key={e.emp_id} value={e.emp_id}>{e.name}{e.desig ? ` (${e.desig})` : ''}</option>)}
-              </select>
-            </div>
+          <div className="mb-3 grid grid-cols-2 gap-x-4 gap-y-3">
+            {/* - Customer & Reference - */}
+            <SectionHead color={RATE_SOURCE_COLORS['NAC']}>Customer & Reference</SectionHead>
+            <Field label="NAC Reference No">
+              {ids => <Input {...ids} value={rrNacRefNo} onChange={e => setRrNacRefNo(e.target.value)} placeholder="e.g. NAC-2026-001" />}
+            </Field>
+            <Field label="Customer Name" required>
+              {ids => <ComboBox {...ids} value={rrNacCustomerName} onChange={setRrNacCustomerName} items={clientItems} placeholder="Type to filter..." />}
+            </Field>
+            <Field label="Sales Person" required>
+              {ids => <Select {...ids} value={String(rrSalesPersonId)} onChange={v => setRrSalesPersonId(toId(v))} placeholder="- Select salesperson -" options={salesOptions} />}
+            </Field>
 
-            {/* — Carrier & Route — */}
-            <div style={secHead}><span style={secDot(RATE_SOURCE_COLORS['NAC'])} />Carrier & Route</div>
-            <div>
-              <label style={FIELD_LABEL}>Liner <span style={{ color: '#dc2626' }}>*</span></label>
-              <select style={{ ...INPUT_STYLE, ...selectStyle }} value={rrLinerId} onChange={e => setRrLinerId(e.target.value === '' ? '' : Number(e.target.value))}>
-                <option value="">— Select liner —</option>
-                {linerList.map(l => <option key={l.lin_id} value={l.lin_id}>{linerDisplay(l)}{l.is_on_intra ? ' (INTTRA)' : ''}{l.has_portal ? ' (Portal)' : ''}</option>)}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="rr-nac-ports-origin" style={FIELD_LABEL}>Origin <span style={{ color: '#dc2626' }}>*</span></label>
-              <PortCombobox id="rr-nac-ports-origin" value={rrOrigin} onChange={setRrOrigin} placeholder="Origin port" />
-            </div>
-            <div>
-              <label htmlFor="rr-nac-ports-dest" style={FIELD_LABEL}>Destination <span style={{ color: '#dc2626' }}>*</span></label>
-              <PortCombobox id="rr-nac-ports-dest" value={rrDestination} onChange={setRrDestination} placeholder="Destination port" />
-            </div>
+            {/* - Carrier & Route - */}
+            <SectionHead color={RATE_SOURCE_COLORS['NAC']}>Carrier & Route</SectionHead>
+            <Field label="Liner" required>
+              {ids => <Select {...ids} value={String(rrLinerId)} onChange={v => setRrLinerId(toId(v))} placeholder="- Select liner -" options={linerOptions} />}
+            </Field>
+            <Field label="Origin" required>
+              {ids => <PortCombobox {...ids} value={rrOrigin} onChange={setRrOrigin} placeholder="Origin port" />}
+            </Field>
+            <Field label="Destination" required>
+              {ids => <PortCombobox {...ids} value={rrDestination} onChange={setRrDestination} placeholder="Destination port" />}
+            </Field>
             {tradeLaneField}
-            <div>
-              <label style={FIELD_LABEL}>Free Time (days)</label>
-              <input type="number" style={INPUT_STYLE} value={rrFreeTime} onChange={e => setRrFreeTime(e.target.value)} min={0} placeholder="e.g. 14" />
-            </div>
+            <Field label="Free Time (days)">
+              {ids => <NumberInput {...ids} value={rrFreeTime} onChange={e => setRrFreeTime(e.target.value)} min={0} placeholder="e.g. 14" />}
+            </Field>
 
-            {/* — Validity — */}
-            <div style={secHead}><span style={secDot(RATE_SOURCE_COLORS['NAC'])} />Validity</div>
-            <div>
-              <label style={FIELD_LABEL}>Valid From <span style={{ color: '#dc2626' }}>*</span></label>
-              <input type="date" style={INPUT_STYLE} value={rrValidFrom} onChange={e => setRrValidFrom(e.target.value)} />
-            </div>
-            <div>
-              <label style={FIELD_LABEL}>Valid To <span style={{ color: '#dc2626' }}>*</span></label>
-              <input type="date" style={INPUT_STYLE} value={rrValidTo} onChange={e => setRrValidTo(e.target.value)} />
-            </div>
+            {/* - Validity - */}
+            <SectionHead color={RATE_SOURCE_COLORS['NAC']}>Validity</SectionHead>
+            <Field label="Valid From" required>
+              {ids => <DatePicker {...ids} value={rrValidFrom} onChange={setRrValidFrom} />}
+            </Field>
+            <Field label="Valid To" required>
+              {ids => <DatePicker {...ids} value={rrValidTo} onChange={setRrValidTo} />}
+            </Field>
 
-            {/* — Container Rates — */}
-            <div style={{ ...secHead, justifyContent: 'space-between' }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={secDot(RATE_SOURCE_COLORS['NAC'])} />Container Rates</span>
-              <button type="button" className="db-btn" style={{ fontSize: 10, padding: '2px 8px', display: 'flex', alignItems: 'center', gap: 3 }} onClick={addNacContainer}><Plus size={11} /> Add</button>
-            </div>
-            <div style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 0.65fr 0.75fr 0.85fr 0.6fr 28px', gap: 8 }}>
-                <label style={{ ...FIELD_LABEL, margin: 0 }}>Container Type <span style={{ color: '#dc2626' }}>*</span></label>
-                <label style={{ ...FIELD_LABEL, margin: 0 }}>Contracted TUs</label>
-                <label style={{ ...FIELD_LABEL, margin: 0 }}>Max Weight</label>
-                <label style={{ ...FIELD_LABEL, margin: 0 }}>Rate <span style={{ color: '#dc2626' }}>*</span></label>
-                <label style={{ ...FIELD_LABEL, margin: 0 }}>Currency</label>
+            {/* - Container Rates - */}
+            <SectionHead color={RATE_SOURCE_COLORS['NAC']} action={<Button size="sm" icon={<Plus size={14} aria-hidden="true" />} onClick={addNacContainer}>Add</Button>}>Container Rates</SectionHead>
+            <div className="col-span-full flex flex-col gap-2">
+              <div className="grid grid-cols-[1.1fr_0.65fr_0.75fr_0.85fr_0.6fr_32px] gap-2">
+                <ColumnLabel required>Container Type</ColumnLabel>
+                <ColumnLabel>Contracted TUs</ColumnLabel>
+                <ColumnLabel>Max Weight</ColumnLabel>
+                <ColumnLabel required>Rate</ColumnLabel>
+                <ColumnLabel>Currency</ColumnLabel>
                 <div />
               </div>
               {rrNacContainers.map((nc, idx) => (
-                <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1.1fr 0.65fr 0.75fr 0.85fr 0.6fr 28px', gap: 8, alignItems: 'center' }}>
-                  <select style={{ ...INPUT_STYLE, fontSize: 12, padding: '8px 10px', borderRadius: 8 }} value={nc.containerType} onChange={e => updateNacContainer(idx, { containerType: e.target.value })}>
-                    <option value="">— Select —</option>
-                    <option value="20GP">20GP</option><option value="40GP">40GP</option><option value="40HC">40HC</option>
-                  </select>
-                  <input type="number" style={INPUT_STYLE} value={nc.contractedVolume} onChange={e => updateNacContainer(idx, { contractedVolume: e.target.value })} min={0} placeholder="e.g. 500" />
-                  <input style={INPUT_STYLE} value={nc.weight} onChange={e => updateNacContainer(idx, { weight: e.target.value })} placeholder="e.g. 28000 kg" />
-                  <input type="number" style={INPUT_STYLE} value={nc.rate} onChange={e => updateNacContainer(idx, { rate: e.target.value === '' ? '' : Number(e.target.value) })} min={0} placeholder="e.g. 3200.00" />
-                  <select style={{ ...INPUT_STYLE, fontSize: 12, padding: '8px 6px', borderRadius: 8 }} value={nc.currency} onChange={e => updateNacContainer(idx, { currency: e.target.value })}>
-                    <option value="USD">USD</option><option value="EUR">EUR</option><option value="LKR">LKR</option><option value="GBP">GBP</option><option value="SGD">SGD</option>
-                  </select>
-                  <button type="button" className="lt-icon-btn" title="Remove" style={{ padding: 3, opacity: rrNacContainers.length > 1 ? 1 : 0.3, cursor: rrNacContainers.length > 1 ? 'pointer' : 'not-allowed' }} disabled={rrNacContainers.length === 1} onClick={() => removeNacContainer(idx)}>
-                    <X size={13} />
-                  </button>
+                <div key={idx} className="grid grid-cols-[1.1fr_0.65fr_0.75fr_0.85fr_0.6fr_32px] items-center gap-2">
+                  <Select aria-label={`Container type, row ${idx + 1}`} aria-required value={nc.containerType} onChange={v => updateNacContainer(idx, { containerType: v })} placeholder="- Select -" options={CONTRACTED_CONTAINER_OPTIONS} />
+                  <NumberInput aria-label={`Contracted TUs, row ${idx + 1}`} value={nc.contractedVolume} onChange={e => updateNacContainer(idx, { contractedVolume: e.target.value })} min={0} placeholder="e.g. 500" />
+                  <Input aria-label={`Max weight, row ${idx + 1}`} value={nc.weight} onChange={e => updateNacContainer(idx, { weight: e.target.value })} placeholder="e.g. 28000 kg" />
+                  <NumberInput aria-label={`Rate, row ${idx + 1}`} aria-required value={nc.rate} onChange={e => updateNacContainer(idx, { rate: e.target.value === '' ? '' : Number(e.target.value) })} min={0} placeholder="e.g. 3200.00" />
+                  <Select aria-label={`Currency, row ${idx + 1}`} value={nc.currency} onChange={v => updateNacContainer(idx, { currency: v })} placeholder="- Select -" options={CURRENCY_OPTIONS} />
+                  <RemoveButton label={`Remove row ${idx + 1}`} disabled={rrNacContainers.length === 1} onClick={() => removeNacContainer(idx)} />
                 </div>
               ))}
             </div>
 
-            {/* — Additional Information — */}
-            <div style={secHead}><span style={secDot(RATE_SOURCE_COLORS['NAC'])} />Additional Information</div>
-            <div style={{ gridColumn: '1 / -1' }}>
-              <label style={FIELD_LABEL}>Note</label>
-              <input style={INPUT_STYLE} value={rrNote} onChange={e => setRrNote(e.target.value)} placeholder="Any notes..." />
-            </div>
-            <div style={{ gridColumn: '1 / -1' }}>
-              <label style={FIELD_LABEL}>Analysis Note</label>
-              <input style={INPUT_STYLE} value={rrSpecialRemark} onChange={e => setRrSpecialRemark(e.target.value)} placeholder="Special remarks..." />
-            </div>
+            {/* - Additional Information - */}
+            <SectionHead color={RATE_SOURCE_COLORS['NAC']}>Additional Information</SectionHead>
+            <Field label="Note" className="col-span-full">
+              {ids => <Input {...ids} value={rrNote} onChange={e => setRrNote(e.target.value)} placeholder="Any notes..." />}
+            </Field>
+            <Field label="Analysis Note" className="col-span-full">
+              {ids => <Input {...ids} value={rrSpecialRemark} onChange={e => setRrSpecialRemark(e.target.value)} placeholder="Special remarks..." />}
+            </Field>
           </div>
         )}
 
 
         {/* Edit Actions (manual mode only) */}
         {!(rrType === 'Tariff Rate' && entryMode === 'bulk') && (
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, borderTop: '1px solid var(--border)', paddingTop: 16, marginTop: 16 }}>
-          <button className="db-btn" style={{ fontSize: 12 }} onClick={onGoBack}>Back to Workspace</button>
-          <button
-            className="db-btn primary"
-            style={{
-              display: 'flex', alignItems: 'center', gap: 5, fontSize: 12,
-              opacity: canSave ? 1 : 0.5,
-              cursor: canSave ? 'pointer' : 'not-allowed',
-            }}
+        <div className="mt-4 flex justify-end gap-2 border-t border-line-soft pt-4">
+          <Button onClick={onGoBack}>Back to Workspace</Button>
+          <Button
+            variant="primary"
+            icon={<FileText size={14} aria-hidden="true" />}
             disabled={!canSave}
             onClick={() => setMode('review')}
           >
-            <FileText size={12} /> Review & Save
-          </button>
+            Review & Save
+          </Button>
         </div>
         )}
         </>}
@@ -842,41 +626,41 @@ export default function RecordRate({ onFlash, onGoBack, linerList }: RecordRateP
         {mode === 'review' && (() => {
           const accent = RATE_SOURCE_COLORS[rrType]
           const row = (label: string, value: string) => (
-            <div className="ws-doc-row" style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 0', borderBottom: '1px solid var(--border)' }}>
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{label}</span>
-              <strong style={{ fontSize: 12, color: 'var(--text)' }}>{value || '—'}</strong>
+            <div className="flex justify-between border-b border-line-soft py-1 text-control">
+              <span className="text-fg-muted">{label}</span>
+              <strong className="font-bold text-fg">{value || '-'}</strong>
             </div>
           )
           const containerRows = (arr: (TariffContainerRate | ContractedContainerRate)[]) =>
             arr.filter(c => c.rate !== '').map((c, i) => (
-              <div key={i} style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 10, background: 'var(--bg)', marginTop: i > 0 ? 6 : 0 }}>
-                <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 4 }}>Container {i + 1}</div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2px 16px', fontSize: 12 }}>
-                  <span style={{ color: 'var(--text-muted)' }}>Type</span><strong>{c.containerType || '—'}</strong>
-                  {'contractedVolume' in c && c.contractedVolume && <><span style={{ color: 'var(--text-muted)' }}>Contracted TUs</span><strong>{c.contractedVolume}</strong></>}
-                  {c.weight && <><span style={{ color: 'var(--text-muted)' }}>Max Weight</span><strong>{c.weight}</strong></>}
-                  <span style={{ color: 'var(--text-muted)' }}>Rate</span><strong>{c.rate} {c.currency}</strong>
+              <div key={i} className={cn('rounded-card border border-line-soft bg-canvas p-3', i > 0 && 'mt-2')}>
+                <div className="mb-1 text-label font-bold text-fg-muted uppercase">Container {i + 1}</div>
+                <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-control text-fg">
+                  <span className="text-fg-muted">Type</span><strong>{c.containerType || '-'}</strong>
+                  {'contractedVolume' in c && c.contractedVolume && <><span className="text-fg-muted">Contracted TUs</span><strong>{c.contractedVolume}</strong></>}
+                  {c.weight && <><span className="text-fg-muted">Max Weight</span><strong>{c.weight}</strong></>}
+                  <span className="text-fg-muted">Rate</span><strong>{c.rate} {c.currency}</strong>
                 </div>
               </div>
             ))
 
           return <>
             {/* Rate type badge */}
-            <div style={{ marginBottom: 16 }}>
-              <span style={{ display: 'inline-block', padding: '4px 12px', borderRadius: 6, fontSize: 11, fontWeight: 700, color: '#fff', background: accent }}>{rrType}</span>
+            <div className="mb-4">
+              <span className="inline-block rounded-control px-3 py-1 text-label font-bold text-white" style={{ background: accent }}>{rrType}</span>
             </div>
 
             {/* Common fields */}
-            <div style={{ marginBottom: 16 }}>
+            <div className="mb-4">
               {rrType === 'Tariff Rate' && <>
-                <div style={secHead}><span style={secDot(accent)} />Carrier & Service</div>
+                <SectionHead color={accent}>Carrier & Service</SectionHead>
                 {row('Liner', linerName)}
                 {row('Salesperson', salesName)}
                 {row('Service Lane', rrServiceLane)}
               </>}
 
               {rrType === 'Contracted' && <>
-                <div style={secHead}><span style={secDot(accent)} />Contract & Assignment</div>
+                <SectionHead color={accent}>Contract & Assignment</SectionHead>
                 {row('Contract Reference', rrContractId)}
                 {row('Liner', linerName)}
                 {row('Sales Person', salesName)}
@@ -885,58 +669,59 @@ export default function RecordRate({ onFlash, onGoBack, linerList }: RecordRateP
               </>}
 
               {rrType === 'NAC' && <>
-                <div style={secHead}><span style={secDot(accent)} />Customer & Reference</div>
+                <SectionHead color={accent}>Customer & Reference</SectionHead>
                 {row('NAC Reference No', rrNacRefNo)}
                 {row('Customer Name', rrNacCustomerName)}
                 {row('Sales Person', salesName)}
-                <div style={{ ...secHead, marginTop: 16 }}><span style={secDot(accent)} />Carrier</div>
+                <SectionHead color={accent} className="mt-4">Carrier</SectionHead>
                 {row('Liner', linerName)}
               </>}
             </div>
 
             {/* Route */}
-            <div style={{ marginBottom: 16 }}>
-              <div style={secHead}><span style={secDot(accent)} />Route</div>
+            <div className="mb-4">
+              <SectionHead color={accent}>Route</SectionHead>
               {row('Trade Lane', laneName)}
               {row('Origin', rrOrigin)}
               {row('Destination', rrDestination)}
-              {row('Free Time', rrFreeTime ? `${rrFreeTime} days` : '—')}
+              {row('Free Time', rrFreeTime ? `${rrFreeTime} days` : '-')}
             </div>
 
             {/* Validity */}
-            <div style={{ marginBottom: 16 }}>
-              <div style={secHead}><span style={secDot(accent)} />Validity</div>
+            <div className="mb-4">
+              <SectionHead color={accent}>Validity</SectionHead>
               {row('Valid From', rrValidFrom)}
               {row('Valid To', rrValidTo)}
             </div>
 
             {/* Container Rates */}
-            <div style={{ marginBottom: 16 }}>
-              <div style={secHead}><span style={secDot(accent)} />Container Rates</div>
+            <div className="mb-4">
+              <SectionHead color={accent} className="mb-2">Container Rates</SectionHead>
               {rrType === 'Tariff Rate' && containerRows(rrTariffContainers)}
               {rrType === 'Contracted' && containerRows(rrContractedContainers)}
               {rrType === 'NAC' && containerRows(rrNacContainers)}
             </div>
 
             {/* Additional Info */}
-            {(rrNote || rrSpecialRemark) && <div style={{ marginBottom: 8 }}>
-              <div style={secHead}><span style={secDot(accent)} />Additional Information</div>
+            {(rrNote || rrSpecialRemark) && <div className="mb-2">
+              <SectionHead color={accent}>Additional Information</SectionHead>
               {rrNote && row('Note', rrNote)}
               {rrSpecialRemark && row('Analysis Note', rrSpecialRemark)}
             </div>}
 
             {/* Review Actions */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, borderTop: '1px solid var(--border)', paddingTop: 16, marginTop: 16 }}>
-              <button className="db-btn" style={{ fontSize: 12 }} onClick={() => setMode('edit')}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><ArrowLeft size={12} /> Back to Edit</span>
-              </button>
-              <button
-                className="db-btn primary"
-                style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12 }}
+            <div className="mt-4 flex justify-end gap-2 border-t border-line-soft pt-4">
+              <Button icon={<ArrowLeft size={14} aria-hidden="true" />} onClick={() => setMode('edit')}>
+                Back to Edit
+              </Button>
+              <Button
+                variant="primary"
+                isPending={saving}
+                icon={<Check size={14} aria-hidden="true" />}
                 onClick={handleSave}
               >
-                <Check size={12} /> Confirm & Save
-              </button>
+                {saving ? 'Saving…' : 'Confirm & Save'}
+              </Button>
             </div>
           </>
         })()}

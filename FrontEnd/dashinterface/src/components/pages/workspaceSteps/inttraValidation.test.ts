@@ -1,10 +1,10 @@
+/* eslint-disable no-restricted-syntax -- the parseBackendErrors fixtures keep the U+2014 separator of the older error text, which the parser still accepts */
 import { describe, it, expect, vi } from 'vitest'
 
 // Mock browser-only modules pulled in transitively by useWorkspaceActions → utils
 vi.mock('html2pdf.js', () => ({ default: () => ({}) }))
 
 import {
-  EXPECTED_HAULAGE,
   routeFromForm,
   computeAdvisories,
   expectedChargeTypes,
@@ -67,7 +67,7 @@ describe('routeFromForm', () => {
   })
 })
 
-// ── computeAdvisories — severity ────────────────────────────────────────────
+// ── computeAdvisories - severity ────────────────────────────────────────────
 
 describe('computeAdvisories', () => {
   it('PortToPort + MerchantMerchant → no haulage error', () => {
@@ -689,9 +689,9 @@ describe('buildInttraPayload', () => {
   })
 })
 
-// ── computeAdvisories — LEG_PORT_DEFAULTED ─────────────────────────────────
+// ── computeAdvisories - LEG_PORT_DEFAULTED ─────────────────────────────────
 
-describe('computeAdvisories — LEG_PORT_DEFAULTED', () => {
+describe('computeAdvisories - LEG_PORT_DEFAULTED', () => {
   it('warns for DoorToPort with no per-leg locations', () => {
     const issues = computeAdvisories(formOf({
       moveType: 'DoorToPort',
