@@ -1,3 +1,4 @@
+import { buildAcceptedOptions } from './quotationAcceptance'
 // ---------------------------------------------------------------------------
 // useWorkspaceActions -- extracted from Workspace.tsx
 // Case bodies live in ./actions/ (one file per step group). The modal cases that await an API
@@ -62,7 +63,7 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
     customers, clientList, linerList, activeRole, activeEmployee, roleSteps, actionModal, selectedItem,
     formNote, formDecision, lastQuotationId, quotationContent, selectedRateOptionIds, bestRateOptionId,
     optionOverrides, sendMethod, customerContactEmail, customerContactPhone, customerDecision,
-    selectedOptionRateId, kycBrNumber, kycParentOrg, kycDeadline, kycCliType, kycCurrency, kycWebsite,
+    acceptedOptionIds, kycBrNumber, kycParentOrg, kycDeadline, kycCliType, kycCurrency, kycWebsite,
     kycSvatNo, kycTaxExemptions, kycSeaImports, kycSeaExports, kycTradeLanes, kycForwarding, kycCrossTrade,
     kycAirImports, kycAirExports, kycGeneralCargo, kycDangerousGoods, kycPerishableGoods, kycDocBrForm,
     kycDocVatCert, kycDocSvatCert, kycDocTinCert, kycDocForm20, setActionModal, setActiveStep,
@@ -373,6 +374,10 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
           if (saveRr) {
             for (const opt of saveRr.options) {
               if (!opt.rate || !selectedRateOptionIds.has(opt.option_id)) continue
+              if (opt.cont_id == null) {
+                onFlash('This rate option is missing its container. Recheck rates before saving the quotation.')
+                return
+              }
               const ovr = optionOverrides[opt.option_id] ?? { margin: 0, isPercentage: true, remark: '' }
               const baseAmt = opt.rate.rate ?? 0
               const finalAmt = ovr.isPercentage
@@ -382,6 +387,8 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
                 inq_id: inquiry.inq_id,
                 rate_id: opt.rate_id,
                 option_id: opt.option_id,
+                cont_id: opt.cont_id,
+                is_accepted: false,
                 amt: baseAmt,
                 currency: opt.rate.currency ?? 'USD',
                 vessel: opt.rate.vessel_name ?? opt.vessel_name ?? undefined,
@@ -406,7 +413,7 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
               quote_date: today,
               sent_via: 'email',           // placeholder - updated to actual method in send step
               options: quotationOptions,
-              acceptence_deadline: deadline,
+              acceptance_deadline: deadline,
             })
           } catch (err) {
             console.error('[Workspace] create quotation failed:', err)
@@ -490,12 +497,15 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
       }
       case 'customer-response': {
         const { inquiry } = modal.sourceData
-        // Record customer response in backend quotation record
-        // Use quoteId from sentQuotations (sourceData) if available; fall back to legacy lookup
-        const quoteId = modal.sourceData.quoteId ?? lastQuotationId ?? lookupQuotationId(inquiry.inq_id) ?? inquiry.quotation_id
-        if (quoteId && customerDecision === 'accepted' && selectedOptionRateId != null) {
+        const quoteId = modal.sourceData.quoteId
+        if (customerDecision === 'accepted') {
+          const acceptedOptions = buildAcceptedOptions(p.quotationOptions, acceptedOptionIds)
+          if (!quoteId || !acceptedOptions) {
+            onFlash('Choose one valid option for every quoted container before saving.')
+            return
+          }
           try {
-            await apiRecordQuotationResponse(quoteId, 'accepted', selectedOptionRateId)
+            await apiRecordQuotationResponse(quoteId, { quote_id: quoteId, status: 'accepted', accepted_options: acceptedOptions })
           } catch (err) {
             console.error('[Workspace] record quotation response failed:', err)
             onFlash(`Could not record the customer's acceptance: ${errorText(err)}`)

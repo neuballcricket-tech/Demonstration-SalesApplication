@@ -22,8 +22,8 @@ export function renderDetailPanel(ctx: WorkspaceRenderContext) {
     setEmailConfirmed, draftCollapsed, setDraftCollapsed, customerContactEmail, setCustomerContactEmail,
     customerContactPhone, setCustomerContactPhone, optionOverrides, setOptionOverrides, customerDecision,
     setCustomerDecision, linerBooked, setLinerBooked, procBookingTab, setProcBookingTab, inttraField, setInttraField,
-    inttraLoading, inttraError, backendValidation, validationLoading, lastQuotationId, quotationOptions, selectedOptionRateId,
-    setSelectedOptionRateId, quotationOptionsLoading, bkShippingLine, setBkShippingLine, bkContainerType,
+    inttraLoading, inttraError, backendValidation, validationLoading, lastQuotationId, quotationOptions, acceptedOptionIds,
+    setAcceptedOptionIds, quotationOptionsLoading, bkShippingLine, setBkShippingLine, bkContainerType,
     setBkContainerType, bkQuantity, setBkQuantity, bkContainers, setBkContainers, bkCommodity, setBkCommodity,
     bkCargoReadyDate, setBkCargoReadyDate, bkVessel, setBkVessel, bkVesselEtd, setBkVesselEtd, bkVoyage,
     setBkVoyage, bkPod, setBkPod, bkContractNo, setBkContractNo, bkAgreedRate, setBkAgreedRate, bkRateRemark,
@@ -120,8 +120,8 @@ export function renderDetailPanel(ctx: WorkspaceRenderContext) {
               setCustomerDecision={setCustomerDecision}
               quotationOptions={quotationOptions}
               quotationOptionsLoading={quotationOptionsLoading}
-              selectedOptionRateId={selectedOptionRateId}
-              setSelectedOptionRateId={setSelectedOptionRateId}
+              acceptedOptionIds={acceptedOptionIds}
+              setAcceptedOptionIds={setAcceptedOptionIds}
               selectedRateOptionIds={selectedRateOptionIds}
               setSelectedRateOptionIds={setSelectedRateOptionIds}
               bestRateOptionId={bestRateOptionId}

@@ -1,3 +1,6 @@
+import type { AcceptedQuotationRow } from '../../../../api'
+import { formatMoney } from '../../../../lib/money'
+import { canBookAcceptedOptionsTogether } from '../quotationAcceptance'
 import type { ReactNode } from "react"
 import { Ship, X } from "lucide-react"
 import { linerDisplay } from "../../../../types"
@@ -17,6 +20,8 @@ export function renderBookingRequestStep(stepCtx: StepContext, actionModal: Work
     bkRaNumber, setBkRaNumber, linerList, handleModalSubmit,
   } = stepCtx
   const isCS = selectedItem.actionKind === 'booking-request'
+  const acceptedOptions: AcceptedQuotationRow[] = actionModal.sourceData.acceptedOptions ?? []
+  const canCombine = canBookAcceptedOptionsTogether(acceptedOptions)
   const isReefer = bkContainers.some(c => c.type.includes('RF'))
   // Same entries as the old <select>; Select options are keyed by value, so repeated liner names are dropped.
   const brCarrierOptions: Option[] = [
@@ -48,6 +53,22 @@ export function renderBookingRequestStep(stepCtx: StepContext, actionModal: Work
             : <Select {...ids} value={bkShippingLine} onChange={setBkShippingLine} options={brCarrierOptions} />}
         </Field>
 
+        {acceptedOptions.length > 0 && (
+          <div className="border-b border-line px-3 py-2 text-control">
+            <strong>Accepted container rates</strong>
+            <ul>
+              {acceptedOptions.map(option => (
+                <li key={option.cont_id ?? option.option_id}>
+                  {option.qty} ? {option.container_type} ? {option.destination}
+                  {option.agreed_rate != null && ` ? ${formatMoney(option.agreed_rate, option.currency ?? 'USD')}`}
+                  {option.vessel && ` ? ${option.vessel}`}
+                  {option.voyage && ` / ${option.voyage}`}
+                </li>
+              ))}
+            </ul>
+            {!canCombine && <p role="alert">These containers have different booking details and require separate bookings.</p>}
+          </div>
+        )}
         {/* Containers (dynamic list) */}
         <div className="col-span-full flex flex-col gap-1">
           <span id="ws-br-containers-label" className={labelClass}>
@@ -152,6 +173,7 @@ export function renderBookingRequestStep(stepCtx: StepContext, actionModal: Work
         const missingFields: string[] = []
         if (!bkShippingLine) missingFields.push('Carrier')
         if (!bkContainers.length) missingFields.push('Containers')
+        if (!canCombine) missingFields.push('Compatible container booking details')
         if (!bkVessel) missingFields.push('Vessel')
         if (!bkVesselEtd) missingFields.push('ETD')
         if (!bkVoyage) missingFields.push('Voyage')

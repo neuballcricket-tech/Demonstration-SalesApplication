@@ -92,6 +92,10 @@ export function createInquiryActions(deps: InquiryActionDeps) {
               cpid:     created.cpid,
               com_ids:  created.com_ids,
               cont_ids: created.cont_ids,
+              containers: i.containers?.map((container, index) => ({
+                ...container,
+                cont_id: created.cont_ids?.[index] ?? container.cont_id,
+              })),
             }
           : i
       ))

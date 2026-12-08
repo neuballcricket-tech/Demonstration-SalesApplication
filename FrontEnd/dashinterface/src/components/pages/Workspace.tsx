@@ -187,7 +187,7 @@ export default function Workspace({
   const [lastQuotationId, setLastQuotationId] = useState<number | null>(null)
   // Quotation options loaded from backend for the customer-response modal
   const [quotationOptions, setQuotationOptions] = useState<QuotationOptionRow[]>([])
-  const [selectedOptionRateId, setSelectedOptionRateId] = useState<number | null>(null)
+  const [acceptedOptionIds, setAcceptedOptionIds] = useState<Record<number, number>>({})
   const [quotationOptionsLoading, setQuotationOptionsLoading] = useState(false)
   // Booking request form state
   const [bkShippingLine, setBkShippingLine] = useState('')       // Carrier
@@ -499,7 +499,7 @@ export default function Workspace({
     lastQuotationId, quotationContent, selectedRateOptionIds, bestRateOptionId,
     optionOverrides,
     sendMethod, customerContactEmail, customerContactPhone,
-    customerDecision, linerBooked, procBookingTab, inttraField, selectedOptionRateId,
+    customerDecision, linerBooked, procBookingTab, inttraField, acceptedOptionIds,
     bkShippingLine, bkContainerType, bkQuantity, bkContainers,
     bkCommodity, bkCargoReadyDate, bkVessel, bkVesselEtd, bkVoyage, bkPod,
     bkContractNo, bkAgreedRate, bkRateRemark, bkDeliveryTerm,
@@ -529,7 +529,7 @@ export default function Workspace({
     setSendMethod, setWaConfirmed, setEmailConfirmed, setDraftCollapsed,
     setCustomerContactEmail, setCustomerContactPhone, setQuotationSending,
     setCustomerDecision, setLinerBooked, setInttraForm, setInttraLoading, setInttraError, setBackendValidation,
-    setLastQuotationId, setQuotationOptions, setSelectedOptionRateId, setQuotationOptionsLoading,
+    setLastQuotationId, setQuotationOptions, setAcceptedOptionIds, setQuotationOptionsLoading,
     setBkShippingLine, setBkContainerType, setBkQuantity, setBkContainers,
     setBkCommodity, setBkCargoReadyDate, setBkVessel, setBkVesselEtd, setBkVoyage, setBkPod,
     setBkContractNo, setBkAgreedRate, setBkRateRemark, setBkDeliveryTerm,
@@ -617,7 +617,7 @@ export default function Workspace({
     customerDecision, setCustomerDecision, linerBooked, setLinerBooked, procBookingTab, setProcBookingTab,
     inttraField, setInttraField, inttraLoading, inttraError, backendValidation, validationLoading,
     lastQuotationId, quotationOptions,
-    selectedOptionRateId, setSelectedOptionRateId, quotationOptionsLoading, bkShippingLine, setBkShippingLine,
+    acceptedOptionIds, setAcceptedOptionIds, quotationOptionsLoading, bkShippingLine, setBkShippingLine,
     bkContainerType, setBkContainerType, bkQuantity, setBkQuantity, bkContainers, setBkContainers, bkCommodity,
     setBkCommodity, bkCargoReadyDate, setBkCargoReadyDate, bkVessel, setBkVessel, bkVesselEtd, setBkVesselEtd,
     bkVoyage, setBkVoyage, bkPod, setBkPod, bkContractNo, setBkContractNo, bkAgreedRate, setBkAgreedRate,

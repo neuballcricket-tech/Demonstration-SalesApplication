@@ -58,7 +58,7 @@ export interface InlineStepFormsProps {
   kycDocForm20: string; setKycDocForm20: (v: string) => void
   customerDecision: "accepted" | "rejected"; setCustomerDecision: (v: "accepted" | "rejected") => void
   quotationOptions: QuotationOptionRow[]; quotationOptionsLoading: boolean
-  selectedOptionRateId: number | null; setSelectedOptionRateId: (v: number | null) => void
+  acceptedOptionIds: Record<number, number>; setAcceptedOptionIds: React.Dispatch<React.SetStateAction<Record<number, number>>>
   selectedRateOptionIds: Set<number>; setSelectedRateOptionIds: React.Dispatch<React.SetStateAction<Set<number>>>
   bestRateOptionId: number | null; setBestRateOptionId: (v: number | null) => void
   optionOverrides: Record<number, QuotationOptionOverride>; setOptionOverrides: React.Dispatch<React.SetStateAction<Record<number, QuotationOptionOverride>>>

@@ -1,5 +1,5 @@
 import type { SBU, DeliveryType, ContainerLine } from '../types'
-import { get, post, patch, del, postFile } from './client'
+import { get, post, patch, del, postFile, getSessionBearerToken } from './client'
 
 // ---------------------------------------------------------------------------
 // Inquiries
@@ -12,6 +12,26 @@ export interface InquiryCreateResult {
   cpid: number
   com_ids: number[]
   cont_ids: number[]
+}
+
+interface InquiryValidationResult {
+  can_submit: boolean
+  issues: { field: string; message: string }[]
+}
+
+async function validateAndCreateInquiry(path: string, payload: object): Promise<InquiryCreateResult> {
+  const token = getSessionBearerToken()
+  const validation = await post<InquiryValidationResult>(`${path}/validate`, payload, undefined, token)
+  if (validation.can_submit !== true) {
+    const messages = (validation.issues ?? []).map(({ field, message }) => {
+      const label = field.replace(/^(containers|commodities)\[(\d+)\]/, (_, group: string, index: string) =>
+        `Container ${Number(index) + 1}${group === 'commodities' ? ' commodity' : ''}`,
+      )
+      return label ? `${label}: ${message}` : message
+    })
+    throw new Error(messages.join('\n') || 'The inquiry did not pass validation.')
+  }
+  return post<InquiryCreateResult>(path, payload, undefined, token)
 }
 
 // Shape returned by GET /inquiries/inquiries and GET /inquiries/inquiries/{inq_id}
@@ -188,7 +208,7 @@ export function apiCreateInquiry(data: {
     containers: beContainers,
   }
 
-  return post<InquiryCreateResult>('/inquiries/inquiries-new-new', payload)
+  return validateAndCreateInquiry('/inquiries/inquiries-new-new', payload)
 }
 
 // ---------------------------------------------------------------------------
@@ -276,7 +296,7 @@ export function apiCreateInquiryOldNew(data: {
 
   const { inquiry, commodities, beContainers } = buildInquiryAndContainers(data)
 
-  return post<InquiryCreateResult>('/inquiries/inquiries-old-new', {
+  return validateAndCreateInquiry('/inquiries/inquiries-old-new', {
     cli_id: data.cli_id,
     contact: {
       name:        data.contact_person      ?? '',
@@ -314,7 +334,7 @@ export function apiCreateInquiryOldOld(data: {
 }): Promise<InquiryCreateResult> {
   const { inquiry, commodities, beContainers } = buildInquiryAndContainers(data)
 
-  return post<InquiryCreateResult>('/inquiries/inquiries-old-old', {
+  return validateAndCreateInquiry('/inquiries/inquiries-old-old', {
     cli_id: data.cli_id,
     cp_id:  data.cp_id,
     inquiry,

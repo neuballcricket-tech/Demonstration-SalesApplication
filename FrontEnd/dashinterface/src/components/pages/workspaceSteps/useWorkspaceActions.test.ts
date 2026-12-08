@@ -256,8 +256,8 @@ describe('handleModalSubmit prepare-quotation', () => {
     vi.mocked(apiCreateQuotation).mockResolvedValue({} as never)
     const inquiry = { id: 'INQ-1', inq_id: 7, customer_name: 'TEST-AUDIT-FIX (delete me)', origin: 'LKCMB', destination: 'DEHAM' }
     const rateRequest = { options: [
-      { option_id: 1, rate_id: 11, rate_type: 'fak_rates', rate: { rate: 1000, currency: 'USD' } },
-      { option_id: 2, rate_id: 12, rate_type: 'fak_rates', rate: { rate: 1234, currency: 'JPY' } },
+      { option_id: 1, cont_id: 10, rate_id: 11, rate_type: 'fak_rates', rate: { rate: 1000, currency: 'USD' } },
+      { option_id: 2, cont_id: 11, rate_id: 12, rate_type: 'fak_rates', rate: { rate: 1234, currency: 'JPY' } },
     ] }
     const { handleModalSubmit } = setup({
       actionModal: item('prepare-quotation', { inquiry, rateRequest }),

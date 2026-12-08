@@ -18,6 +18,8 @@ export interface QuotationOptionPayload {
   inq_id: number
   rate_id: number
   option_id: number
+  cont_id: number
+  is_accepted?: boolean
   amt: number
   currency: string
   vessel?: string
@@ -30,6 +32,13 @@ export interface QuotationOptionPayload {
 
 /** Row returned by GET /quotations/{quote_id} - one row per option (LEFT JOIN). */
 export interface QuotationOptionRow {
+  cont_id?: number | null
+  lin_id?: number | null
+  liner_name?: string | null
+  com_type?: string | null
+  description?: string | null
+  rate_type?: string | null
+  vessel_etd?: string | null
   quote_id: number
   inq_id: number
   quote_date: string
@@ -65,7 +74,7 @@ export function apiCreateQuotation(data: {
   quote_date: string
   sent_via: string
   options?: QuotationOptionPayload[]
-  acceptence_deadline?: string        // backend field name (intentional typo)
+  acceptance_deadline?: string
   is_follow_up?: boolean
 }): Promise<QuotationRecord> {
   return post<QuotationRecord>('/quotations/', data)
@@ -81,14 +90,18 @@ export function apiMarkQuotationSent(quoteId: number): Promise<Record<string, un
   return patch<Record<string, unknown>>(`/quotations/${quoteId}/send?status=sent`)
 }
 
-/**
- * Record customer acceptance/rejection. Backend auto-advances workflow to customer_response.
- * Backend router expects a JSON body matching QuotationAcceptence: { status, option }.
- * NOTE: Backend QuotationAcceptence.status is typed as QuotationStatus.accepted (literal),
- *       so rejections will 422 at validation - backend fix needed for rejection support.
- */
-export function apiRecordQuotationResponse(quoteId: number, status: 'accepted' | 'rejected', option: number): Promise<Record<string, unknown>> {
-  return patch<Record<string, unknown>>(`/quotations/${quoteId}/response`, { status, option })
+export interface QuotationAcceptedOption {
+  rate_id: number
+  option_id: number
+  cont_id: number
+  is_accepted: boolean
+}
+
+export function apiRecordQuotationResponse(
+  quoteId: number,
+  data: { quote_id: number; status: 'accepted'; accepted_options: QuotationAcceptedOption[] },
+): Promise<Record<string, unknown>> {
+  return patch<Record<string, unknown>>(`/quotations/${quoteId}/response`, data)
 }
 
 /** Update quotation details and/or replace its options. No workflow side effect. */
@@ -135,7 +148,11 @@ export interface SentQuotationRow {
   is_follow_up: boolean
   acceptance_deadline: string | null
   sent_via: string | null
-  accepted_option: number | null
+  cont_id?: number | null
+  liner_name?: string | null
+  com_type?: string | null
+  description?: string | null
+  hs_code?: string | null
   body_json: Record<string, unknown> | null
   body_html: string | null
   s3_url: string | null
@@ -174,6 +191,7 @@ export function apiGetSentQuotations(): Promise<SentQuotationRow[]> {
 
 /** Accepted quotation row - one row per accepted quotation+option from GET /quotations/accepted. */
 export interface AcceptedQuotationRow {
+  cont_id?: number | null
   inq_id: number
   cli_id: number
   client_name: string

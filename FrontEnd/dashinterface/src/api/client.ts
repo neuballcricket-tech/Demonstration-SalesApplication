@@ -19,7 +19,8 @@ export function formatBackendError(status: number, body: unknown): string {
   // Shape 1 - Pydantic validation: detail is an array of field errors
   if (Array.isArray(detail) && detail.length > 0) {
     const msgs = detail.map((e: Record<string, unknown>) => {
-      const loc = Array.isArray(e.loc) ? e.loc.slice(1).join('.') : '' // drop "body" prefix
+      const path = Array.isArray(e.loc) ? e.loc : []
+      const loc = (path[0] === 'body' ? path.slice(1) : path).join('.')
       return loc ? `${loc}: ${e.msg}` : String(e.msg)
     })
     return `Validation error - ${msgs.join('; ')}`
@@ -94,10 +95,12 @@ export async function get<T>(path: string, timeoutMs = 15_000, headers?: Headers
   return readJson<T>(res)
 }
 
-export async function post<T>(path: string, body: unknown, timeoutMs = 15_000): Promise<T> {
+export async function post<T>(path: string, body: unknown, timeoutMs = 15_000, bearerToken?: string): Promise<T> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (bearerToken) headers.Authorization = `Bearer ${bearerToken}`
   const res = await fetch(`${BASE}${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(timeoutMs),
   })

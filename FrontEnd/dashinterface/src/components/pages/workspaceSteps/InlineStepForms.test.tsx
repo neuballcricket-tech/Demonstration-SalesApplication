@@ -33,8 +33,8 @@ const renderResponse = (customerDecision: 'accepted' | 'rejected') =>
         setCustomerDecision: () => {},
         quotationOptions: [],
         quotationOptionsLoading: false,
-        selectedOptionRateId: null,
-        setSelectedOptionRateId: () => {},
+        acceptedOptionIds: {},
+        setAcceptedOptionIds: () => {},
         formNote: '',
         setFormNote: () => {},
         handleModalSubmit: () => {},
@@ -1205,16 +1205,18 @@ describe('InlineStepForms customer-response option details (ported)', () => {
       <InlineStepForms
         {...({
           selectedItem: item, actionModal: item, customerDecision: 'accepted', setCustomerDecision: () => {},
-          quotationOptions: [{ option_id: 1, rate_id: 5, vessel: 'MSC ANNA', voyage: '12E', final_amt: 1500, amt: 1400,
-            currency: 'EUR', option_currency: null, rate_type: 'fak_rates', vessel_etd: '2026-12-10' }],
-          quotationOptionsLoading: false, selectedOptionRateId: null, setSelectedOptionRateId: () => {},
+          quotationOptions: [{ option_id: 1, rate_id: 5, cont_id: 10, vessel: 'MSC ANNA', voyage: '12E', final_amt: 1500, amt: 1400,
+            option_currency: 'EUR', rate_type: 'fak_rates', vessel_etd: '2026-12-10', liner_name: 'MSC', container_type: '20GP', com_type: 'General cargo' }],
+          quotationOptionsLoading: false, acceptedOptionIds: {}, setAcceptedOptionIds: () => {},
           formNote: '', setFormNote: () => {}, handleModalSubmit: () => {}, handleAction: () => {},
         } as unknown as InlineStepFormsProps)}
       />,
     )
-    const option = screen.getByRole('button', { name: /MSC ANNA \/ 12E/ })
-    expect(within(option).getByText('FAK')).toHaveClass('ui-badge')
+    const option = screen.getByRole('row', { name: /MSC ANNA \/ 12E/ })
+    expect(within(option).getByText('FAK')).toBeInTheDocument()
+    expect(within(option).getByRole('radio')).toBeEnabled()
+    expect(screen.getByText('General cargo')).toBeInTheDocument()
     expect(option).toHaveTextContent('EUR 1,500.00')
-    expect(option).toHaveTextContent('ETD 10 Dec')
+    expect(option).toHaveTextContent('10 Dec 2026')
   })
 })

@@ -116,7 +116,7 @@ export function buildPendingItems({
         )
         const options = new Map<number, CompletedRateRequest['options'][number]>()
         for (const option of completedRateRequest.options) {
-          if (inquiryTypes.has(normalizeType(option.rate?.container_type)) && !options.has(option.option_id)) {
+          if ((option.cont_id != null || inquiryTypes.has(normalizeType(option.rate?.container_type))) && !options.has(option.option_id)) {
             options.set(option.option_id, option)
           }
         }
@@ -164,12 +164,19 @@ export function buildPendingItems({
       const containerLabel = (matchInq && quotationContainerLabel(matchInq)) || `${first.qty}x ${first.container_type}`
 
       // Build quotation options array from flat sent-quotation rows
-      const sentOptions = rows
-        .filter(r => r.option_id != null)
+      const sentOptions = [...new Map(rows.filter(row => row.option_id != null).map(row => [row.option_id, row])).values()]
         .map(r => ({
           quote_id: r.quote_id,
           option_id: r.option_id!,
           rate_id: r.rate_id,
+          cont_id: r.cont_id,
+          liner_name: r.liner_name,
+          com_type: r.com_type,
+          description: r.description,
+          origin: r.origin,
+          destination: r.destination,
+          qty: r.qty,
+          container_type: r.container_type,
           amt: r.amt,
           final_amt: r.final_amt,
           option_currency: r.option_currency,
@@ -210,11 +217,17 @@ export function buildPendingItems({
     // --- From Accepted Quotations (booking-request items) ---
     // Each row from GET /quotations/accepted is one accepted quotation ready for booking.
     // Deduplicate by inq_id - backend may return multiple accepted rows per inquiry.
-    const seenAcceptedInqIds = new Set<number>()
+    const acceptedByInquiry = new Map<number, Map<number | null, AcceptedQuotationRow>>()
+    for (const row of acceptedQuotations) {
+      const containers = acceptedByInquiry.get(row.inq_id) ?? new Map<number | null, AcceptedQuotationRow>()
+      const containerId = row.cont_id ?? null
+      if (!containers.has(containerId)) containers.set(containerId, row)
+      acceptedByInquiry.set(row.inq_id, containers)
+    }
     if (!role || role === 'CS' || role === 'Sales') {
-      for (const aq of acceptedQuotations) {
-        if (seenAcceptedInqIds.has(aq.inq_id)) continue
-        seenAcceptedInqIds.add(aq.inq_id)
+      for (const containers of acceptedByInquiry.values()) {
+        const acceptedOptions = [...containers.values()]
+        const [aq] = acceptedOptions
         const matchInq = inquiries.find(i => i.inq_id === aq.inq_id)
         const displayId = matchInq?.id ?? `INQ-${aq.inq_id}`
         const containerLabel = (matchInq && quotationContainerLabel(matchInq)) || `${aq.qty}x ${aq.container_type}`
@@ -234,6 +247,7 @@ export function buildPendingItems({
           sourceData: {
             inquiry: matchInq ?? { id: displayId, inq_id: aq.inq_id, cli_id: aq.cli_id, customer_name: aq.client_name, origin: aq.origin, destination: aq.destination },
             acceptedQuotation: aq,
+            acceptedOptions,
           },
           kycIncomplete: matchInq?.kyc_completed === false,
           rfqRef: matchInq?.rfq_ref,

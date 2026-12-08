@@ -52,6 +52,7 @@ export interface RateOptionDetail {
 
 export interface CompletedRateOption {
   option_id: number
+  cont_id?: number
   rate_type: RateTableType
   rate_id: number
   rate: RateOptionDetail | null
@@ -98,6 +99,9 @@ export interface IncomingScheduleDetail {
 }
 
 export interface IncomingRateRequest {
+  cont_id?: number | null
+  container_type?: string | null
+  destination?: string | null
   request_id: number
   inq_id: number
   emp_id_requested: number

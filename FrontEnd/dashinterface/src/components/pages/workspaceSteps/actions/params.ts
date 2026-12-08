@@ -43,7 +43,7 @@ export interface UseWorkspaceActionsParams {
   linerBooked: 'yes' | 'no' | ''
   procBookingTab: 'manual' | 'inttra'
   inttraField: (key: string) => string
-  selectedOptionRateId: number | null
+  acceptedOptionIds: Record<number, number>
   bkShippingLine: string
   bkContainerType: string
   bkQuantity: number
@@ -164,7 +164,7 @@ export interface UseWorkspaceActionsParams {
   setBackendValidation: React.Dispatch<React.SetStateAction<BackendValidationResult | null>>
   setLastQuotationId: React.Dispatch<React.SetStateAction<number | null>>
   setQuotationOptions: React.Dispatch<React.SetStateAction<QuotationOptionRow[]>>
-  setSelectedOptionRateId: React.Dispatch<React.SetStateAction<number | null>>
+  setAcceptedOptionIds: React.Dispatch<React.SetStateAction<Record<number, number>>>
   setQuotationOptionsLoading: React.Dispatch<React.SetStateAction<boolean>>
   setBkShippingLine: React.Dispatch<React.SetStateAction<string>>
   setBkContainerType: React.Dispatch<React.SetStateAction<string>>
