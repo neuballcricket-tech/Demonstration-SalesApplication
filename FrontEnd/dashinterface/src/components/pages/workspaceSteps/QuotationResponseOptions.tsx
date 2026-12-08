@@ -2,6 +2,7 @@ import { useId } from 'react'
 import type { QuotationOptionRow } from '../../../api'
 import type { LinerRecord } from '../../../types'
 import { formatMoney } from '../../../lib/money'
+import { Radio, RadioGroup } from '../../ui'
 
 const rateTypes: Record<string, string> = {
   tariff_rates: 'Tariff',
@@ -44,8 +45,15 @@ export function QuotationResponseOptions({ options, liners, selected, onSelect }
               {route && <span>{route}</span>}
               {container.description && <small className="basis-full text-fg-muted">{container.description}</small>}
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-control [&_td]:border-t [&_td]:border-line-soft [&_td]:px-3 [&_td]:py-2 [&_th]:whitespace-nowrap [&_th]:px-3 [&_th]:py-2" aria-labelledby={captionId}>
+            <RadioGroup
+              aria-labelledby={captionId}
+              value={containerId == null ? '' : String(selected[containerId] ?? '')}
+              onChange={optionId => {
+                if (containerId != null) onSelect(containerId, Number(optionId))
+              }}
+              className="overflow-x-auto"
+            >
+              <table className="w-full border-collapse text-left text-control [&_td]:border-t [&_td]:border-line-soft [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-2 [&_th]:whitespace-nowrap" aria-labelledby={captionId}>
                 <thead>
                   <tr>
                     {['Accept', 'Liner', 'Vessel / Voyage', 'ETD', 'Rate type', 'Quoted rate'].map(label =>
@@ -60,35 +68,28 @@ export function QuotationResponseOptions({ options, liners, selected, onSelect }
                     const sailing = [vessel, voyage].filter(Boolean).join(' / ') || 'No sailing specified'
                     const etd = vessel_etd ? new Date(vessel_etd.slice(0, 10) + 'T00:00:00').toLocaleDateString('en-GB', {
                       day: '2-digit', month: 'short', year: 'numeric',
-                    }) : '—'
+                    }) : '-'
                     const amount = option.final_amt ?? option.amt
-                    const rate = amount == null ? '—' : formatMoney(Number(amount), option.option_currency ?? 'USD')
+                    const rate = amount == null ? '-' : formatMoney(Number(amount), option.option_currency ?? 'USD')
                     const checked = containerId != null && selected[containerId] === option_id
                     return (
                       <tr key={option_id ?? optionIndex} className={checked ? 'bg-primary-subtle' : undefined}>
                         <td>
-                          <input
-                            type="radio"
-                            name={captionId}
-                            aria-label={`Accept ${liner}, ${sailing}, ${rate}`}
-                            checked={checked}
-                            disabled={!containerId || !option_id || !rate_id}
-                            onChange={() => {
-                              if (containerId && option_id) onSelect(containerId, option_id)
-                            }}
-                          />
+                          <Radio value={String(option_id ?? `missing-${optionIndex}`)} isDisabled={!containerId || !option_id || !rate_id}>
+                            <span className="sr-only">Accept {liner}, {sailing}, {rate}</span>
+                          </Radio>
                         </td>
                         <td>{liner}</td>
                         <td>{sailing}</td>
                         <td>{etd}</td>
-                        <td>{rate_type ? rateTypes[rate_type] ?? rate_type.replace(/_/g, ' ') : '—'}</td>
+                        <td>{rate_type ? rateTypes[rate_type] ?? rate_type.replace(/_/g, ' ') : '-'}</td>
                         <td><strong>{rate}</strong></td>
                       </tr>
                     )
                   })}
                 </tbody>
               </table>
-            </div>
+            </RadioGroup>
           </section>
         )
       })}
