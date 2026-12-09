@@ -109,21 +109,23 @@ export default function RateCheck({
     matchRateContainers(rateContainers, type, destination)
 
   const enrichedPivot = useMemo<SelectablePivotResult>(
-    () => !isProcurement && enrichedData ? pivotEnrichedData(enrichedData) : { rows: [], rateTypes: [], containerTypes: [] },
-    [isProcurement, enrichedData],
+    () => !isProcurement && enrichedData ? pivotEnrichedData(enrichedData, linerList) : { rows: [], rateTypes: [], containerTypes: [] },
+    [isProcurement, enrichedData, linerList],
   )
   const enrichedEmpty = !isProcurement && enrichedData !== null && enrichedPivot.rows.length === 0
 
   // Aggregate pivot for Procurement tabular view
   const aggregatePivot = useMemo<SelectablePivotResult>(
-    () => isProcurement && aggregateData ? pivotEnrichedData(aggregateData) : { rows: [], rateTypes: [], containerTypes: [] },
-    [isProcurement, aggregateData],
+    () => isProcurement && aggregateData ? pivotEnrichedData(aggregateData, linerList) : { rows: [], rateTypes: [], containerTypes: [] },
+    [isProcurement, aggregateData, linerList],
   )
 
   const handleToggleGroup = (row: SelectablePivotRow, rateType: string) => {
     setSelectedAggregateRateIds(prev => toggleGroup(row, rateType, prev))
     // Auto-select the schedule when any rate group is toggled
-    setSelectedScheduleIds(prev => { const n = new Set(prev); n.add(row.scheduleId); return n })
+    if (row.scheduleId !== ROUTE_RATES_KEY) {
+      setSelectedScheduleIds(prev => { const n = new Set(prev); n.add(row.scheduleId); return n })
+    }
   }
 
   const handleToggleRow = (row: SelectablePivotRow) => {
@@ -131,7 +133,9 @@ export default function RateCheck({
     const rt = isProcurement ? aggregatePivot.rateTypes : enrichedPivot.rateTypes
     setSelectedAggregateRateIds(prev => toggleRow(row, rt, prev))
     // Also mark the schedule as selected
-    setSelectedScheduleIds(prev => { const n = new Set(prev); n.add(row.scheduleId); return n })
+    if (row.scheduleId !== ROUTE_RATES_KEY) {
+      setSelectedScheduleIds(prev => { const n = new Set(prev); n.add(row.scheduleId); return n })
+    }
   }
 
   const handleToggleSchedule = (scheduleId: number | string) => {
@@ -853,7 +857,7 @@ export default function RateCheck({
 
   // Everything the views below read from this render (type in rateCheck/context.ts)
   const ctx: RateCheckRenderContext = {
-    inquiry, onGoBack, activeEmployee, activeRole, isProcurement, setMode, sidebarOpen, setSidebarOpen,
+    inquiry, linerList, onGoBack, activeEmployee, activeRole, isProcurement, setMode, sidebarOpen, setSidebarOpen,
     dbSearched, selectedIds, skipProcurement, mrTab, setMrTab, mrLiner, setMrLiner, mrLinerOther, setMrLinerOther,
     mrTradeLaneId, setMrTradeLaneId, mrOrigin, setMrOrigin, mrDestination, setMrDestination, mrServiceLane,
     setMrServiceLane, mrSalesperson, setMrSalesperson, mrContainers, updateMrContainer, addMrContainer,

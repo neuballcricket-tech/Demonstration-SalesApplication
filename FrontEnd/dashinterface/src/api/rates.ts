@@ -178,6 +178,8 @@ export interface BulkTariffRow {
   transit?: string | null
   note?: string | null
   special_remark?: string | null
+  origin_code?: string | null
+  destination_code?: string | null
 }
 
 export interface BulkTariffUploadResult {
@@ -187,11 +189,9 @@ export interface BulkTariffUploadResult {
   failed_rows: { row: number; errors: { msg: string; loc?: (string | number)[] }[] }[]
 }
 
-export function apiUploadBulkTariffRates(file: File, sheetType: TariffSheetType) {
+export function apiUploadBulkTariffRates(file: File, sheetType: TariffSheetType): Promise<BulkTariffUploadResult> {
   const query = new URLSearchParams({ sheet_type: sheetType })
-  return postFile<BulkTariffUploadResult | BulkTariffRow[] | { rows: BulkTariffRow[] }>(
-    `/rates/tariff-rates/bulk-upload?${query}`, file,
-  )
+  return postFile<BulkTariffUploadResult>(`/rates/tariff-rates/bulk-upload?${query}`, file)
 }
 
 // A large sheet can take longer than the default 15s request timeout
@@ -199,6 +199,28 @@ const TARIFF_INGEST_TIMEOUT_MS = 120_000
 
 export function apiIngestTariffRates(rows: BulkTariffRow[]): Promise<BulkTariffUploadResult> {
   return post<BulkTariffUploadResult>('/rates/tariff-rates/ingest', rows, TARIFF_INGEST_TIMEOUT_MS)
+}
+
+// ---------------------------------------------------------------------------
+// Bulk Tariff Validation (read-only pre-insert check)
+// ---------------------------------------------------------------------------
+
+export interface BulkTariffValidationRow {
+  row_number: number
+  valid: boolean
+  errors: string[]
+  data: BulkTariffRow
+}
+
+export interface BulkTariffValidationResult {
+  total_rows: number
+  valid_count: number
+  invalid_count: number
+  rows: BulkTariffValidationRow[]
+}
+
+export function apiValidateTariffRates(file: File): Promise<BulkTariffValidationResult> {
+  return postFile<BulkTariffValidationResult>('/rates/tariff-rates/validate', file)
 }
 
 export function apiCreateContractedRate(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -264,7 +286,7 @@ export type PortValidationResult =
   | { status: 'ambiguous'; candidates: ValidatedPort[] }
   | { status: 'not_found' }
 
-async function requestPort<T>(path: string, data?: PortNew): Promise<T> {
+async function requestPort<T>(path: string, data?: PortNew, timeoutMs = 15_000): Promise<T> {
   const headers = new Headers()
   const token = getSessionBearerToken()
   if (token) headers.set('Authorization', `Bearer ${token}`)
@@ -274,7 +296,7 @@ async function requestPort<T>(path: string, data?: PortNew): Promise<T> {
     method,
     headers,
     body: data ? JSON.stringify(data) : undefined,
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(timeoutMs),
   })
   if (response.status === 503) throw new Error('The port service is unavailable. Please retry.')
   if (!response.ok) await throwApiError(method, path, response)
@@ -283,7 +305,7 @@ async function requestPort<T>(path: string, data?: PortNew): Promise<T> {
 
 export function apiValidatePort(input: string): Promise<PortValidationResult> {
   const query = new URLSearchParams({ q: input.trim() })
-  return requestPort(`/liners/ports/validate?${query}`)
+  return requestPort(`/liners/ports/validate?${query}`, undefined, 60_000)
 }
 
 export function apiCreatePort(port: PortNew): Promise<PortNew> {

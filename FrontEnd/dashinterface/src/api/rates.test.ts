@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { OceanSchedule } from '../types'
 import { apiSwitchUser } from './auth'
-import { apiCreateAdhocRate, apiCreatePort, apiGetTradeLanes, apiIngestTariffRates, apiUploadBulkTariffRates, apiValidatePort } from './rates'
+import { apiCreateAdhocRate, apiCreatePort, apiGetTradeLanes, apiIngestTariffRates, apiUploadBulkTariffRates, apiValidatePort, apiValidateTariffRates } from './rates'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -93,6 +93,28 @@ describe('apiIngestTariffRates', () => {
     expect(url).toMatch(/\/rates\/tariff-rates\/ingest$/)
     expect(JSON.parse(init.body as string)).toEqual([row])
     expect(timeout).toHaveBeenCalledWith(120_000)
+  })
+})
+
+describe('apiValidateTariffRates', () => {
+  it('posts the file to the validate endpoint via FormData', async () => {
+    const body = {
+      total_rows: 2, valid_count: 1, invalid_count: 1,
+      rows: [
+        { row_number: 1, valid: true, errors: [], data: { liner: 'ONE' } },
+        { row_number: 2, valid: false, errors: ["Liner 'ACME' not found", "Destination 'ZZZZZ' not found in port table"], data: { liner: 'ACME' } },
+      ],
+    }
+    const fetchMock = stubFetch(json(body))
+    const result = await apiValidateTariffRates(new File(['x'], 'rates.xlsx'))
+    expect(result.valid_count).toBe(1)
+    expect(result.invalid_count).toBe(1)
+    expect(result.rows).toHaveLength(2)
+    expect(result.rows[0].valid).toBe(true)
+    expect(result.rows[1].errors).toContain("Liner 'ACME' not found")
+    const { url, init } = call(fetchMock)
+    expect(url).toMatch(/\/rates\/tariff-rates\/validate$/)
+    expect(init.body).toBeInstanceOf(FormData)
   })
 })
 

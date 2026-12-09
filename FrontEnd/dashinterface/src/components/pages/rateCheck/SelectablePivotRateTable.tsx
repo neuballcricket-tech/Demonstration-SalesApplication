@@ -216,10 +216,11 @@ export function SelectablePivotRateTable({ pivot, selectedIds, selectedScheduleI
                 const hasAnySelection = rateTypes.some(rt => isGroupSelected(row, rt, selectedIds) || isGroupPartial(row, rt, selectedIds))
                 const schedSelected = selectedScheduleIds.has(row.scheduleId)
                 return (
-                  <tr key={row.scheduleId} className={(hasAnySelection || schedSelected) ? 'bg-primary-subtle' : rowIdx % 2 ? 'bg-canvas' : undefined}>
+                  <tr key={row.rowKey ?? row.scheduleId} className={(hasAnySelection || schedSelected) ? 'bg-primary-subtle' : rowIdx % 2 ? 'bg-canvas' : undefined}>
                     <td className={cn(PIVOT_TD, 'w-8 border-l-0')}>
                       <Checkbox
                         checked={schedSelected}
+                        isDisabled={row.rowKey != null}
                         onChange={() => onToggleSchedule(row.scheduleId)}
                         aria-label={`Select schedule ${scheduleName(row)}`}
                         className="flex justify-center"

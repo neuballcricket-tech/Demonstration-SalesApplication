@@ -70,9 +70,9 @@ const role = {
   canAccessPage: () => true,
 } as unknown as RoleContextValue
 
-function renderRateCheck(variant: 'procurement' | 'cs-sales', inq: Inquiry = inquiry) {
+function renderRateCheck(variant: 'procurement' | 'cs-sales', inq: Inquiry = inquiry, liners: LinerRecord[] = []) {
   const props = { onAdvanceWorkflow: vi.fn(), onLogActivity: vi.fn(), onFlash: vi.fn(), onGoBack: vi.fn(), onGoToQuotations: vi.fn() }
-  render(<RoleContext.Provider value={role}><RateCheck inquiry={inq} customers={[]} variant={variant} linerList={[]} {...props} /></RoleContext.Provider>)
+  render(<RoleContext.Provider value={role}><RateCheck inquiry={inq} customers={[]} variant={variant} linerList={liners} {...props} /></RoleContext.Provider>)
   return { ...props, user: userEvent.setup() }
 }
 
@@ -395,13 +395,13 @@ describe('RateCheck submit and escalation', () => {
     api.apiGetAggregateScheduleRates.mockResolvedValue({
       route_rates: { tariff_rates: [rate(700, '20GP', 1300)], fak_rates: [], special_rate: [], vessel_by_vessel_rate: [], nac: [], contracted_rates: [] },
     } as unknown as AggregateScheduleRatesResponse)
-    const { user } = renderRateCheck('procurement')
-    await clickBox(user, 'Select Tariff rates for Route Rates -')
+    const { user } = renderRateCheck('procurement', inquiry, [{ lin_id: 1, name: 'MSC', is_on_intra: false, has_portal: false }])
+    await clickBox(user, 'Select Tariff rates for MSC -')
     expect(api.apiGetAggregateScheduleRates).toHaveBeenCalledWith({ cli_id: 3, schedule_ids: [], request_id: 951 })
     // Not counted as a schedule
     expect(screen.getByText('1 rate(s) - select rates to include in brief')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /Review & Send/ }))
-    expect(screen.getByText('Route Rates', { selector: 'span, div, td' })).toBeInTheDocument()
+    expect(screen.getByText('MSC', { selector: 'span, div, td' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Push to Sales (1 rate)' }))
     await waitFor(() => expect(api.apiPatchRateRequestProc).toHaveBeenCalledTimes(1))
     expect(api.apiPatchRateRequestProc.mock.calls[0][1].options).toEqual([{ cont_id: 10, rate_type: 'tariff_rates', rate_id: 700 }])
