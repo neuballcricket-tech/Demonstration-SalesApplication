@@ -51,6 +51,9 @@ beforeEach(() => {
   api.apiUploadBulkTariffRates.mockResolvedValue({
     inserted_count: 0, tar_ids: [], failed_count: 0, failed_rows: [],
   })
+  api.apiIngestTariffRates.mockResolvedValue({
+    inserted_count: 0, tar_ids: [], failed_count: 0, failed_rows: [],
+  })
 })
 
 describe('RecordRate trade lanes', () => {
@@ -264,7 +267,7 @@ describe('RecordRate Excel upload', () => {
         { row_number: 2, valid: true, errors: [], data: { ...ROW, container_type: '20GP', rate: 800 } },
       ],
     })
-    api.apiUploadBulkTariffRates.mockResolvedValue({ inserted_count: 2, tar_ids: [1, 2], failed_count: 0, failed_rows: [] })
+    api.apiIngestTariffRates.mockResolvedValue({ inserted_count: 2, tar_ids: [1, 2], failed_count: 0, failed_rows: [] })
 
     const { user, container, onFlash } = await renderRecordRate()
     await openBulk(user)
@@ -277,9 +280,13 @@ describe('RecordRate Excel upload', () => {
     expect(screen.getByRole('dialog', { name: 'Confirm Upload' })).toBeInTheDocument()
     expect(screen.getByText('All 2 rate(s) passed validation and will be uploaded.')).toBeInTheDocument()
 
-    // Confirm triggers upload
+    // Confirm triggers upload — now sends JSON rows (not the file) via apiIngestTariffRates
     await user.click(screen.getByRole('button', { name: 'Upload' }))
-    await waitFor(() => expect(api.apiUploadBulkTariffRates).toHaveBeenCalledWith(file, 'standardized'))
+    await waitFor(() => expect(api.apiIngestTariffRates).toHaveBeenCalledTimes(1))
+    const sentRows = api.apiIngestTariffRates.mock.calls[0][0]
+    expect(sentRows).toHaveLength(2)
+    expect(sentRows[0]).toMatchObject({ ...ROW, updated_by: 6, emp_id_sales: 6 })
+    expect(sentRows[1]).toMatchObject({ ...ROW, container_type: '20GP', rate: 800, updated_by: 6, emp_id_sales: 6 })
     expect(onFlash).toHaveBeenCalledWith('2 rate(s) uploaded successfully')
     // Modal and table cleared after success
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -291,7 +298,7 @@ describe('RecordRate Excel upload', () => {
       total_rows: 1, valid_count: 1, invalid_count: 0,
       rows: [{ row_number: 1, valid: true, errors: [], data: ROW }],
     })
-    api.apiUploadBulkTariffRates.mockRejectedValue(new Error('Server error'))
+    api.apiIngestTariffRates.mockRejectedValue(new Error('Server error'))
 
     const { user, container, onFlash } = await renderRecordRate()
     await openBulk(user)

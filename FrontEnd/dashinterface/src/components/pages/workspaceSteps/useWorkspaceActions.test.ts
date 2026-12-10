@@ -274,7 +274,7 @@ describe('handleModalSubmit prepare-quotation', () => {
 describe('handleModalSubmit verify-kyc', () => {
   const request = (cli_id: number, kyc_id: number | null) => ({ kyc_id, cli_id, name: `Client ${cli_id}`, kyc_stage: 'kyc_pending' }) as KycRequestRecord
 
-  it.each([['approve', 'kyc_completed'], ['reject', 'kyc_uninitiated']])(
+  it.each([['approve', 'kyc_approved'], ['reject', 'kyc_rejected']])(
     '%s takes only that client off the review queue when the backend sends no kyc_id', async (decision, stage) => {
       const submitted = request(24, null)
       const { handleModalSubmit, fns } = setup({
