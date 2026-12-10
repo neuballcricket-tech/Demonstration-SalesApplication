@@ -59,6 +59,11 @@ export interface KYCRequestPayload {
   general_cargo: boolean
   dangerous_goods: boolean
   perishable_goods: boolean
+  address_line_1?: string
+  address_line_2?: string
+  country_code?: string
+  postal_code?: string
+  inttra_company_id?: string
   docs: {
     cli_id: number
     br_form?: string
@@ -114,6 +119,17 @@ export interface KycRequestRecord {
   general_cargo?: boolean
   dangerous_goods?: boolean
   perishable_goods?: boolean
+  address_line_1?: string
+  address_line_2?: string
+  country_code?: string
+  postal_code?: string
+  inttra_company_id?: string
+  vat_no?: string | null
+  tin?: string | null
+  credit_limit?: number | null
+  addr_street_ln?: string | null
+  addr_city?: string | null
+  addr_country?: string | null
   docs?: {
     br_form?: string
     vat_certificate?: string

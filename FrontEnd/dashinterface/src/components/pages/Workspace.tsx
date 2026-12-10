@@ -152,6 +152,12 @@ export default function Workspace({
   const [kycDocSvatCert, setKycDocSvatCert] = useState('false')
   const [kycDocTinCert, setKycDocTinCert] = useState('false')
   const [kycDocForm20, setKycDocForm20] = useState('false')
+  // Address & INTTRA fields
+  const [kycAddrLine1, setKycAddrLine1] = useState('')
+  const [kycAddrLine2, setKycAddrLine2] = useState('')
+  const [kycCountryCode, setKycCountryCode] = useState('')
+  const [kycPostalCode, setKycPostalCode] = useState('')
+  const [kycInttraCompanyId, setKycInttraCompanyId] = useState('')
   // Quotation prep state (Sales edits document)
   const [quotationContent, setQuotationContent] = useState('')
   const [quoteCopied, setQuoteCopied] = useState(false)
@@ -420,7 +426,11 @@ export default function Workspace({
       groups.get(k)!.push(it)
     }
     return [...groups.entries()]
-      .sort((a, b) => (a[0] ?? Infinity) - (b[0] ?? Infinity))
+      .sort((a, b) => {
+        const aDate = a[1][0]?.createdAt ?? ''
+        const bDate = b[1][0]?.createdAt ?? ''
+        return bDate.localeCompare(aDate)
+      })
       .map(([rfqRef, items]) => ({ rfqRef, items }))
   }, [filteredItems])
 
@@ -515,6 +525,7 @@ export default function Workspace({
     kycSeaImports, kycSeaExports, kycTradeLanes, kycForwarding, kycCrossTrade,
     kycAirImports, kycAirExports, kycGeneralCargo, kycDangerousGoods, kycPerishableGoods,
     kycDocBrForm, kycDocVatCert, kycDocSvatCert, kycDocTinCert, kycDocForm20,
+    kycAddrLine1, kycAddrLine2, kycCountryCode, kycPostalCode, kycInttraCompanyId,
     mblSelectedHblIds, siIsNvocc, siEmailDraft, quotationOptions,
     hblField, mblField, siField, paField,
     setActionModal, setActiveStep,
@@ -524,6 +535,7 @@ export default function Workspace({
     setKycSeaImports, setKycSeaExports, setKycTradeLanes, setKycForwarding, setKycCrossTrade,
     setKycAirImports, setKycAirExports, setKycGeneralCargo, setKycDangerousGoods, setKycPerishableGoods,
     setKycDocBrForm, setKycDocVatCert, setKycDocSvatCert, setKycDocTinCert, setKycDocForm20,
+    setKycAddrLine1, setKycAddrLine2, setKycCountryCode, setKycPostalCode, setKycInttraCompanyId,
     setQuotationContent, setQuoteCopied, setSelectedRateOptionIds, setBestRateOptionId,
     setOptionOverrides,
     setSendMethod, setWaConfirmed, setEmailConfirmed, setDraftCollapsed,
@@ -609,7 +621,10 @@ export default function Workspace({
     kycAirImports, setKycAirImports, kycAirExports, setKycAirExports, kycGeneralCargo, setKycGeneralCargo,
     kycDangerousGoods, setKycDangerousGoods, kycPerishableGoods, setKycPerishableGoods, kycDocBrForm,
     setKycDocBrForm, kycDocVatCert, setKycDocVatCert, kycDocSvatCert, setKycDocSvatCert, kycDocTinCert,
-    setKycDocTinCert, kycDocForm20, setKycDocForm20, quotationContent, setQuotationContent, quoteCopied,
+    setKycDocTinCert, kycDocForm20, setKycDocForm20,
+    kycAddrLine1, setKycAddrLine1, kycAddrLine2, setKycAddrLine2, kycCountryCode, setKycCountryCode,
+    kycPostalCode, setKycPostalCode, kycInttraCompanyId, setKycInttraCompanyId,
+    quotationContent, setQuotationContent, quoteCopied,
     setQuoteCopied, selectedRateOptionIds, setSelectedRateOptionIds, bestRateOptionId, setBestRateOptionId,
     paCopied, setPaCopied, sendMethod, setSendMethod, waConfirmed, setWaConfirmed, emailConfirmed,
     setEmailConfirmed, draftCollapsed, setDraftCollapsed, customerContactEmail, setCustomerContactEmail,

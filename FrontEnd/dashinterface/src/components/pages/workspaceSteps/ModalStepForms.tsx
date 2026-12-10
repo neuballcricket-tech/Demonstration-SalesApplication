@@ -304,6 +304,11 @@ export default function ModalStepForms(props: ModalStepFormsProps) {
                 {kycReq.parent_organization && <div><span className="text-fg-muted">Parent Org: </span>{kycReq.parent_organization}</div>}
                 {kycReq.website && <div className="col-span-full"><span className="text-fg-muted">Website: </span>{kycReq.website}</div>}
                 {kycReq.document_submission_deadline && <div className="col-span-full"><span className="text-fg-muted">Doc Deadline: </span>{kycReq.document_submission_deadline}</div>}
+                {kycReq.address_line_1 && <div className="col-span-full"><span className="text-fg-muted">Address Line 1: </span>{kycReq.address_line_1}</div>}
+                {kycReq.address_line_2 && <div className="col-span-full"><span className="text-fg-muted">Address Line 2: </span>{kycReq.address_line_2}</div>}
+                {kycReq.country_code && <div><span className="text-fg-muted">Country: </span>{kycReq.country_code}</div>}
+                {kycReq.postal_code && <div><span className="text-fg-muted">Postal Code: </span>{kycReq.postal_code}</div>}
+                {kycReq.inttra_company_id && <div className="col-span-full"><span className="text-fg-muted">INTTRA ID: </span>{kycReq.inttra_company_id}</div>}
               </div>
               {/* Business scope */}
               <div className="mt-1"><CardHead>Business Scope</CardHead></div>

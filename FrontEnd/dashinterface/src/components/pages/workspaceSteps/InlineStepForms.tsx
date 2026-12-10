@@ -56,6 +56,11 @@ export interface InlineStepFormsProps {
   kycDocSvatCert: string; setKycDocSvatCert: (v: string) => void
   kycDocTinCert: string; setKycDocTinCert: (v: string) => void
   kycDocForm20: string; setKycDocForm20: (v: string) => void
+  kycAddrLine1: string; setKycAddrLine1: (v: string) => void
+  kycAddrLine2: string; setKycAddrLine2: (v: string) => void
+  kycCountryCode: string; setKycCountryCode: (v: string) => void
+  kycPostalCode: string; setKycPostalCode: (v: string) => void
+  kycInttraCompanyId: string; setKycInttraCompanyId: (v: string) => void
   customerDecision: "accepted" | "rejected"; setCustomerDecision: (v: "accepted" | "rejected") => void
   quotationOptions: QuotationOptionRow[]; quotationOptionsLoading: boolean
   acceptedOptionIds: Record<number, number>; setAcceptedOptionIds: React.Dispatch<React.SetStateAction<Record<number, number>>>

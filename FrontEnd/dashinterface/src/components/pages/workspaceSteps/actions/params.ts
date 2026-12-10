@@ -105,6 +105,11 @@ export interface UseWorkspaceActionsParams {
   kycDocSvatCert: string
   kycDocTinCert: string
   kycDocForm20: string
+  kycAddrLine1: string
+  kycAddrLine2: string
+  kycCountryCode: string
+  kycPostalCode: string
+  kycInttraCompanyId: string
   mblSelectedHblIds: string[]
   siIsNvocc: boolean
   siEmailDraft: string
@@ -144,6 +149,11 @@ export interface UseWorkspaceActionsParams {
   setKycDocSvatCert: React.Dispatch<React.SetStateAction<string>>
   setKycDocTinCert: React.Dispatch<React.SetStateAction<string>>
   setKycDocForm20: React.Dispatch<React.SetStateAction<string>>
+  setKycAddrLine1: React.Dispatch<React.SetStateAction<string>>
+  setKycAddrLine2: React.Dispatch<React.SetStateAction<string>>
+  setKycCountryCode: React.Dispatch<React.SetStateAction<string>>
+  setKycPostalCode: React.Dispatch<React.SetStateAction<string>>
+  setKycInttraCompanyId: React.Dispatch<React.SetStateAction<string>>
   setQuotationContent: React.Dispatch<React.SetStateAction<string>>
   setQuoteCopied: React.Dispatch<React.SetStateAction<boolean>>
   setSelectedRateOptionIds: React.Dispatch<React.SetStateAction<Set<number>>>

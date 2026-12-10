@@ -180,7 +180,7 @@ export default function RecordRate({ onFlash, onGoBack, linerList }: RecordRateP
           lin_id: rrLinerId !== '' ? rrLinerId : undefined,
           tr_ln_id: trLnId,
           updated_by: BACKEND_ACTOR_ID,
-          salesperson: salespersonId,
+          emp_id_sales: salespersonId,
           origin: rrOrigin,
           destination: rrDestination,
           valid_from: rrValidFrom || undefined,

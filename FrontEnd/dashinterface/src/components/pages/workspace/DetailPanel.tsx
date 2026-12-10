@@ -16,7 +16,10 @@ export function renderDetailPanel(ctx: WorkspaceRenderContext) {
     kycAirImports, setKycAirImports, kycAirExports, setKycAirExports, kycGeneralCargo, setKycGeneralCargo,
     kycDangerousGoods, setKycDangerousGoods, kycPerishableGoods, setKycPerishableGoods, kycDocBrForm,
     setKycDocBrForm, kycDocVatCert, setKycDocVatCert, kycDocSvatCert, setKycDocSvatCert, kycDocTinCert,
-    setKycDocTinCert, kycDocForm20, setKycDocForm20, quotationContent, setQuotationContent, quoteCopied,
+    setKycDocTinCert, kycDocForm20, setKycDocForm20,
+    kycAddrLine1, setKycAddrLine1, kycAddrLine2, setKycAddrLine2, kycCountryCode, setKycCountryCode,
+    kycPostalCode, setKycPostalCode, kycInttraCompanyId, setKycInttraCompanyId,
+    quotationContent, setQuotationContent, quoteCopied,
     setQuoteCopied, selectedRateOptionIds, setSelectedRateOptionIds, bestRateOptionId, setBestRateOptionId,
     paCopied, setPaCopied, sendMethod, setSendMethod, waConfirmed, setWaConfirmed, emailConfirmed,
     setEmailConfirmed, draftCollapsed, setDraftCollapsed, customerContactEmail, setCustomerContactEmail,
@@ -116,6 +119,16 @@ export function renderDetailPanel(ctx: WorkspaceRenderContext) {
               setKycDocTinCert={setKycDocTinCert}
               kycDocForm20={kycDocForm20}
               setKycDocForm20={setKycDocForm20}
+              kycAddrLine1={kycAddrLine1}
+              setKycAddrLine1={setKycAddrLine1}
+              kycAddrLine2={kycAddrLine2}
+              setKycAddrLine2={setKycAddrLine2}
+              kycCountryCode={kycCountryCode}
+              setKycCountryCode={setKycCountryCode}
+              kycPostalCode={kycPostalCode}
+              setKycPostalCode={setKycPostalCode}
+              kycInttraCompanyId={kycInttraCompanyId}
+              setKycInttraCompanyId={setKycInttraCompanyId}
               customerDecision={customerDecision}
               setCustomerDecision={setCustomerDecision}
               quotationOptions={quotationOptions}

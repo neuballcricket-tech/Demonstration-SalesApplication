@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { AlertTriangle, CheckCircle2, FileDown, FileSpreadsheet } from 'lucide-react'
-import { apiUploadBulkTariffRates, apiValidateTariffRates, type BulkTariffRow } from '../../../api'
+import { apiIngestTariffRates, apiValidateTariffRates, type BulkTariffRow } from '../../../api'
 import { Badge, Button, Field, FileButton, Modal, Select, Tooltip, type Option } from '../../ui'
 import { RemoveButton } from './RemoveButton'
 import type { TariffSheetType } from '../../../api'
@@ -28,7 +28,6 @@ export function BulkTariffUpload({ onFlash, onBusyChange }: BulkTariffUploadProp
   const [bulkNote, setBulkNote] = useState('')
   const [bulkSheetType, setBulkSheetType] = useState<TariffSheetType>('standardized')
   const [rowValidation, setRowValidation] = useState<RowValidation[] | null>(null)
-  const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [uploading, setUploading] = useState(false)
 
@@ -43,7 +42,6 @@ export function BulkTariffUpload({ onFlash, onBusyChange }: BulkTariffUploadProp
     setBulkRows([])
     setBulkNote('')
     setRowValidation(null)
-    setSelectedFile(file)
     try {
       const validation = await apiValidateTariffRates(file)
       setBulkRows(validation.rows.map(vr => vr.data))
@@ -65,7 +63,6 @@ export function BulkTariffUpload({ onFlash, onBusyChange }: BulkTariffUploadProp
     setBulkRows([])
     setBulkNote('')
     setRowValidation(null)
-    setSelectedFile(null)
   }
 
   const removeBulkRow = (idx: number) => {
@@ -76,11 +73,15 @@ export function BulkTariffUpload({ onFlash, onBusyChange }: BulkTariffUploadProp
   const allValid = rowValidation != null && rowValidation.length > 0 && !rowValidation.some(v => !v.valid)
 
   const handleUpload = async () => {
-    if (!selectedFile) return
+    const validRows = bulkRows.filter((_, i) => rowValidation?.[i]?.valid)
+    if (validRows.length === 0) return
     setUploading(true)
     onBusyChange(true)
     try {
-      const result = await apiUploadBulkTariffRates(selectedFile, bulkSheetType)
+      // TODO: Replace hardcoded emp_id with authenticated user once RBAC and SSO are integrated
+      const HARDCODED_EMP_ID = 6
+      const rows = validRows.map(r => ({ ...r, updated_by: HARDCODED_EMP_ID, emp_id_sales: HARDCODED_EMP_ID }))
+      const result = await apiIngestTariffRates(rows)
       setConfirmOpen(false)
       clearAll()
       onFlash(`${result.inserted_count} rate(s) uploaded successfully`)

@@ -763,13 +763,8 @@ export function buildPendingItems({
       deduped.push(item)
     }
 
-    // Sort: urgent first, then by urgencySortKey (lower = more urgent), then newest first
+    // Sort: newest first
     deduped.sort((a, b) => {
-      if (a.urgentFlag !== b.urgentFlag) return a.urgentFlag ? -1 : 1
-      // If both have urgencySortKey, sort by it (lower = more urgent)
-      const aKey = a.urgencySortKey ?? Infinity
-      const bKey = b.urgencySortKey ?? Infinity
-      if (aKey !== bKey) return aKey - bKey
       if (!a.createdAt && b.createdAt) return 1
       if (a.createdAt && !b.createdAt) return -1
       return b.createdAt.localeCompare(a.createdAt)

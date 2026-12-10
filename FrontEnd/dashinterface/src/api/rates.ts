@@ -163,6 +163,10 @@ export function apiCreateTariffRate(payload: Record<string, unknown>): Promise<R
 export type TariffSheetType = 'standardized' | 'one_lanka' | 'pil' | 'laec'
 
 export interface BulkTariffRow {
+  lin_id?: number | null
+  tr_ln_id?: number | null
+  updated_by?: number
+  emp_id_sales?: number
   liner: string
   trade_lane: string
   origin: string

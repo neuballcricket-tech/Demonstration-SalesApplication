@@ -66,7 +66,9 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
     acceptedOptionIds, kycBrNumber, kycParentOrg, kycDeadline, kycCliType, kycCurrency, kycWebsite,
     kycSvatNo, kycTaxExemptions, kycSeaImports, kycSeaExports, kycTradeLanes, kycForwarding, kycCrossTrade,
     kycAirImports, kycAirExports, kycGeneralCargo, kycDangerousGoods, kycPerishableGoods, kycDocBrForm,
-    kycDocVatCert, kycDocSvatCert, kycDocTinCert, kycDocForm20, setActionModal, setActiveStep,
+    kycDocVatCert, kycDocSvatCert, kycDocTinCert, kycDocForm20,
+    kycAddrLine1, kycAddrLine2, kycCountryCode, kycPostalCode, kycInttraCompanyId,
+    setActionModal, setActiveStep,
     setFormVessel, setFormVoyage, setFormNote, setFormDecision, setKycSending, setLastQuotationId,
     onAdvanceWorkflow, onUpdateCustomerKyc, onLogActivity, onFlash, onStartRateCheck,
     onSetKycPendingClients, onSetKycRequests, onRefreshKycRequests,
@@ -244,6 +246,11 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
               general_cargo:    kycGeneralCargo,
               dangerous_goods:  kycDangerousGoods,
               perishable_goods: kycPerishableGoods,
+              address_line_1:    kycAddrLine1    || undefined,
+              address_line_2:    kycAddrLine2    || undefined,
+              country_code:      kycCountryCode  || undefined,
+              postal_code:       kycPostalCode   || undefined,
+              inttra_company_id: kycInttraCompanyId || undefined,
               docs: {
                 cli_id,
                 br_form:          kycDocBrForm,
@@ -296,7 +303,7 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
           // Mark KYC completed in backend
           if (kycCliId) {
             try {
-              await apiUpdateKycStage(kycCliId, 'kyc_completed')
+              await apiUpdateKycStage(kycCliId, 'kyc_approved')
             } catch (err) {
               console.error('[Workspace] update KYC stage failed:', err)
               onFlash(`Could not verify KYC for ${kycCustomerName}: ${errorText(err)}`)
@@ -325,7 +332,7 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
           // Reject - reset to uninitiated so CS's pending queue picks it up again
           if (kycCliId) {
             try {
-              await apiUpdateKycStage(kycCliId, 'kyc_uninitiated')
+              await apiUpdateKycStage(kycCliId, 'kyc_rejected')
             } catch (err) {
               console.error('[Workspace] update KYC stage (reject) failed:', err)
               onFlash(`Could not return KYC for ${kycCustomerName} to CS: ${errorText(err)}`)
