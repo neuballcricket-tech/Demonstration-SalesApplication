@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { AlertTriangle, CheckCircle2, FileDown, FileSpreadsheet } from 'lucide-react'
-import { apiUploadBulkTariffRates, apiValidateTariffRates, type BulkTariffRow, type BulkTariffValidationResult } from '../../../api'
+import { apiUploadBulkTariffRates, apiValidateTariffRates, type BulkTariffRow } from '../../../api'
 import { Badge, Button, Field, FileButton, Modal, Select, Tooltip, type Option } from '../../ui'
 import { RemoveButton } from './RemoveButton'
 import type { TariffSheetType } from '../../../api'
@@ -17,13 +17,12 @@ interface RowValidation { valid: boolean; errors: string[] }
 
 interface BulkTariffUploadProps {
   onFlash: (msg: string) => void
-  onGoBack: () => void
   /** Told when an upload or save starts and ends, so the page can keep this mode open meanwhile. */
   onBusyChange: (busy: boolean) => void
 }
 
 /** Record Rate's "Excel Upload" entry mode for tariff rates. */
-export function BulkTariffUpload({ onFlash, onGoBack, onBusyChange }: BulkTariffUploadProps) {
+export function BulkTariffUpload({ onFlash, onBusyChange }: BulkTariffUploadProps) {
   const [bulkRows, setBulkRows] = useState<BulkTariffRow[]>([])
   const [bulkValidating, setBulkValidating] = useState(false)
   const [bulkNote, setBulkNote] = useState('')

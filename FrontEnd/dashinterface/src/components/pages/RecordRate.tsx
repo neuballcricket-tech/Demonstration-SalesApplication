@@ -377,7 +377,7 @@ export default function RecordRate({ onFlash, onGoBack, linerList }: RecordRateP
         )}
 
         {/* ---- Bulk Upload UI ---- */}
-        {rrType === 'Tariff Rate' && entryMode === 'bulk' && <BulkTariffUpload onFlash={onFlash} onGoBack={onGoBack} onBusyChange={setBulkBusy} />}
+        {rrType === 'Tariff Rate' && entryMode === 'bulk' && <BulkTariffUpload onFlash={onFlash} onBusyChange={setBulkBusy} />}
 
         {/* ---- Tariff Rate fields (manual) ---- */}
         {rrType === 'Tariff Rate' && entryMode === 'manual' && (
