@@ -1,105 +1,121 @@
-import { useState } from 'react'
-import { FileDown, FileSpreadsheet, Upload } from 'lucide-react'
-import { apiIngestTariffRates, apiUploadBulkTariffRates, type BulkTariffRow, type BulkTariffUploadResult, type TariffSheetType } from '../../../api'
+import { useEffect, useRef, useState } from 'react'
+import { FileDown, FileSpreadsheet } from 'lucide-react'
+import {
+  apiCreateRateUpload, apiGetRateUpload, apiListOpenRateUploads, apiRetryRateUpload, apiUploadBulkTariffRates,
+  type BulkTariffUploadResult, type RateUploadStatus,
+} from '../../../api'
+import type { LinerRecord, TradeLaneRecord } from '../../../types'
 import { Button, Field, FileButton, Select, type Option } from '../../ui'
-import { RemoveButton } from './RemoveButton'
+import { RateUploadReview } from './RateUploadReview'
 
-const TARIFF_SHEET_FORMATS = {
-  standardized: 'Standardized',
-  one_lanka: 'ONE (ONEY)',
-  pil: 'PIL (PABV)',
-  laec: 'LAEC',
-} satisfies Record<TariffSheetType, string>
-const SHEET_FORMAT_OPTIONS: Option[] = Object.entries(TARIFF_SHEET_FORMATS).map(([value, label]) => ({ value, label }))
+type SheetFormat = 'standardized' | 'carrier'
+const SHEET_FORMAT_OPTIONS: Option[] = [
+  { value: 'standardized', label: 'Standardized template' },
+  { value: 'carrier', label: 'Carrier file (AI reads it)' },
+]
+const POLL_MS = 3000
 
 interface BulkTariffUploadProps {
   onFlash: (msg: string) => void
-  onGoBack: () => void
   /** Told when an upload or save starts and ends, so the page can keep this mode open meanwhile. */
   onBusyChange: (busy: boolean) => void
+  linerList: LinerRecord[]
+  tradeLanes: TradeLaneRecord[]
 }
 
 /** Record Rate's "Excel Upload" entry mode for tariff rates. */
-export function BulkTariffUpload({ onFlash, onGoBack, onBusyChange }: BulkTariffUploadProps) {
-  const [bulkRows, setBulkRows] = useState<BulkTariffRow[]>([])
-  const [bulkUploading, setBulkUploading] = useState(false)
-  const [bulkSaving, setBulkSaving] = useState(false)
-  const [bulkNote, setBulkNote] = useState('')
-  const [bulkResult, setBulkResult] = useState<BulkTariffUploadResult | null>(null)
-  const [bulkSheetType, setBulkSheetType] = useState<TariffSheetType>('standardized')
-  const bulkBusy = bulkUploading || bulkSaving
+export function BulkTariffUpload({ onFlash, onBusyChange, linerList, tradeLanes }: BulkTariffUploadProps) {
+  const [format, setFormat] = useState<SheetFormat>('standardized')
+  const [uploading, setUploading] = useState(false)
+  const [result, setResult] = useState<BulkTariffUploadResult | null>(null)
+  // Carrier files
+  const [linerId, setLinerId] = useState('')
+  const [job, setJob] = useState<RateUploadStatus | null>(null)
+  const [openUploads, setOpenUploads] = useState<RateUploadStatus[]>([])
+  const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const showBulkResult = (result: BulkTariffUploadResult) => {
-    setBulkRows([])
-    setBulkNote('')
-    setBulkResult(result)
+  const linerOptions: Option[] = linerList.map(l => ({ value: String(l.lin_id), label: l.name }))
+  const linerName = (id: number) => linerList.find(l => l.lin_id === id)?.name ?? `Liner ${id}`
+
+  const refreshOpen = () => apiListOpenRateUploads().then(setOpenUploads).catch(() => setOpenUploads([]))
+  useEffect(() => { if (format === 'carrier') refreshOpen() }, [format])
+  useEffect(() => () => { if (pollTimer.current) clearTimeout(pollTimer.current) }, [])
+
+  // Poll a carrier upload until the AI has read it (review) or it failed
+  const watch = (status: RateUploadStatus) => {
+    setJob(status)
+    if (pollTimer.current) clearTimeout(pollTimer.current)
+    if (status.status === 'queued' || (status.status === 'processing' && !status.stale)) {
+      onBusyChange(true)
+      pollTimer.current = setTimeout(() => {
+        apiGetRateUpload(status.upload_id).then(watch).catch(e => { onFlash(`Could not check the upload: ${(e as Error).message}`); onBusyChange(false) })
+      }, POLL_MS)
+    } else {
+      onBusyChange(false)
+    }
   }
 
-  // Standardized sheets are saved on upload; the liner formats come back as rows to review first
-  const handleBulkFile = async (file: File) => {
-    if (bulkBusy) return
+  const handleFile = async (file: File) => {
+    if (uploading) return
     if (!file.name.toLowerCase().endsWith('.xlsx')) {
       onFlash('Choose an Excel .xlsx file')
       return
     }
-    setBulkUploading(true)
+    if (format === 'carrier' && !linerId) {
+      onFlash('Choose the carrier this file is from')
+      return
+    }
+    setUploading(true)
     onBusyChange(true)
-    setBulkRows([])
-    setBulkNote('')
-    setBulkResult(null)
+    setResult(null)
     try {
-      const result = await apiUploadBulkTariffRates(file, bulkSheetType)
-      if ('inserted_count' in result) {
-        showBulkResult(result)
-        return
+      if (format === 'standardized') {
+        setResult(await apiUploadBulkTariffRates(file))
+        onBusyChange(false)
+      } else {
+        watch(await apiCreateRateUpload(file, Number(linerId)))
       }
-      if (bulkSheetType === 'standardized') throw new Error('Expected an upload result from the server')
-      const rows = Array.isArray(result) ? result : result.rows
-      if (!Array.isArray(rows)) throw new Error('The server did not return rows to review')
-      setBulkRows(rows)
-      setBulkNote(rows.length ? `${rows.length} rate(s) ready for review` : 'No tariff rates found in that file')
     } catch (e) {
       onFlash(`Tariff upload failed: ${(e as Error).message}`)
-    } finally {
-      setBulkUploading(false)
       onBusyChange(false)
+    } finally {
+      setUploading(false)
     }
   }
 
-  const handleBulkSave = async () => {
-    if (bulkBusy || bulkRows.length === 0) return
-    setBulkSaving(true)
-    onBusyChange(true)
-    try {
-      showBulkResult(await apiIngestTariffRates(bulkRows))
-    } catch (e) {
-      onFlash(`Bulk save failed: ${(e as Error).message}`)
-    } finally {
-      setBulkSaving(false)
-      onBusyChange(false)
-    }
+  const finishReview = () => {
+    setJob(null)
+    refreshOpen()
   }
 
-  const removeBulkRow = (idx: number) => setBulkRows(prev => prev.filter((_, i) => i !== idx))
+  if (job?.status === 'review') {
+    return (
+      <div className="mb-3">
+        <div className="mb-3 flex items-center gap-3">
+          <Button size="sm" onClick={finishReview}>Back to uploads</Button>
+          <span className="text-control text-fg-muted">{linerName(job.lin_id)}</span>
+        </div>
+        <RateUploadReview uploadId={job.upload_id} tradeLanes={tradeLanes} onFlash={onFlash} onDone={finishReview} />
+      </div>
+    )
+  }
 
+  const busy = uploading || job?.status === 'queued' || job?.status === 'processing'
   return (
     <div className="mb-3">
-      <Field label="Sheet format" className="mb-4 max-w-80">
-        {ids => (
-          <Select
-            {...ids}
-            value={bulkSheetType}
-            isDisabled={bulkBusy}
-            onChange={v => {
-              setBulkSheetType(v as TariffSheetType)
-              setBulkRows([])
-              setBulkNote('')
-              setBulkResult(null)
-            }}
-            options={SHEET_FORMAT_OPTIONS}
-          />
+      <div className="mb-4 grid max-w-[640px] grid-cols-2 gap-x-4">
+        <Field label="Sheet format">
+          {ids => (
+            <Select {...ids} value={format} isDisabled={busy} options={SHEET_FORMAT_OPTIONS}
+              onChange={v => { setFormat(v as SheetFormat); setResult(null); setJob(null) }} />
+          )}
+        </Field>
+        {format === 'carrier' && (
+          <Field label="Carrier">
+            {ids => <Select {...ids} value={linerId} isDisabled={busy} options={linerOptions} onChange={setLinerId} placeholder="- Select carrier -" />}
+          </Field>
         )}
-      </Field>
+      </div>
 
       {/* Upload area */}
       <div className="mb-4 flex flex-wrap items-center gap-4 rounded-card border-2 border-dashed border-line px-4 py-5">
@@ -107,36 +123,30 @@ export function BulkTariffUpload({ onFlash, onGoBack, onBusyChange }: BulkTariff
         <div>
           <div className="text-control font-semibold text-fg">Upload tariff rate spreadsheet</div>
           <div className="mt-0.5 text-label text-fg-muted">
-            {bulkSheetType === 'standardized' ? 'Valid rows are saved on upload.' : 'Review extracted rows before saving.'}
+            {format === 'standardized'
+              ? 'Valid rows are saved on upload.'
+              : 'Upload the file as the carrier sent it. The AI reads every sheet; you review what is flagged before anything is saved.'}
           </div>
         </div>
-        <FileButton
-          className="ml-auto"
-          accept=".xlsx"
-          isDisabled={bulkBusy}
-          onSelect={files => { const f = files[0]; if (f) handleBulkFile(f) }}
-        >
+        <FileButton className="ml-auto" accept=".xlsx" isDisabled={busy} onSelect={files => { const f = files[0]; if (f) handleFile(f) }}>
           Choose File
         </FileButton>
-        {bulkUploading && <span className="text-control text-fg-muted">Uploading...</span>}
-        {bulkNote && <span className="text-control text-accent">{bulkNote}</span>}
+        {uploading && <span className="text-control text-fg-muted">Uploading...</span>}
       </div>
-      <div className="-mt-3 mb-3 flex justify-end">
-        <a
-          href="/tariff_rates_template.xlsx"
-          download="tariff_rates_template.xlsx"
-          className="flex items-center gap-1 text-label font-semibold text-primary"
-        >
-          <FileDown size={12} aria-hidden="true" /> Download standard template
-        </a>
-      </div>
+      {format === 'standardized' && (
+        <div className="-mt-3 mb-3 flex justify-end">
+          <a href="/tariff_rates_template.xlsx" download="tariff_rates_template.xlsx" className="flex items-center gap-1 text-label font-semibold text-primary">
+            <FileDown size={12} aria-hidden="true" /> Download standard template
+          </a>
+        </div>
+      )}
 
-      {bulkResult && (
+      {result && (
         <div role="status" className="mb-4 text-control text-fg">
-          <strong>{bulkResult.inserted_count} saved, {bulkResult.failed_count} failed</strong>
-          {bulkResult.failed_rows?.length > 0 && (
+          <strong>{result.inserted_count} saved, {result.failed_count} failed</strong>
+          {result.failed_rows?.length > 0 && (
             <ul className="mt-1 mb-0 pl-5">
-              {bulkResult.failed_rows.map(({ row, errors }) => (
+              {result.failed_rows.map(({ row, errors }) => (
                 <li key={row}>Row {row} - {errors.map(error => [error.loc?.join('.'), error.msg].filter(Boolean).join(': ')).join('; ')}</li>
               ))}
             </ul>
@@ -144,63 +154,34 @@ export function BulkTariffUpload({ onFlash, onGoBack, onBusyChange }: BulkTariff
         </div>
       )}
 
-      {/* Preview table */}
-      {bulkRows.length > 0 && (
-        <>
-          <div className="mb-3 flex items-center gap-3">
-            <strong className="text-body text-fg">Preview ({bulkRows.length} rates)</strong>
-            <Button size="sm" className="ml-auto" disabled={bulkBusy} onClick={() => { setBulkRows([]); setBulkNote('') }}>
-              Clear
-            </Button>
-          </div>
-          <div className="overflow-x-auto rounded-card border border-line-soft">
-            <table className="w-full border-collapse text-control">
-              <thead>
-                <tr className="border-b border-line-soft bg-canvas">
-                  {['#', 'Origin', 'Destination', 'Liner', 'Trade Lane', 'Container', 'Rate', 'Curr', 'Valid From', 'Valid To', 'Free Time', 'Weight', 'Note', ''].map((h, i) => (
-                    <th key={i} className="px-2 py-2 text-left font-semibold whitespace-nowrap text-fg-muted">{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {bulkRows.map((r, i) => (
-                  <tr key={i} className="border-b border-line-soft text-fg">
-                    <td className="px-2 py-1 text-fg-muted">{i + 1}</td>
-                    <td className="px-2 py-1">{r.origin}</td>
-                    <td className="px-2 py-1">{r.destination}</td>
-                    <td className="px-2 py-1">{r.liner}</td>
-                    <td className="px-2 py-1">{r.trade_lane}</td>
-                    <td className="px-2 py-1">{r.container_type}</td>
-                    <td className="px-2 py-1 font-semibold">{r.rate}</td>
-                    <td className="px-2 py-1">{r.currency}</td>
-                    <td className="px-2 py-1">{r.valid_from}</td>
-                    <td className="px-2 py-1">{r.valid_to}</td>
-                    <td className="px-2 py-1">{r.free_time || '-'}</td>
-                    <td className="px-2 py-1">{r.max_weight ?? '-'}</td>
-                    <td className="max-w-[120px] truncate px-2 py-1">{r.note || '-'}</td>
-                    <td className="px-2 py-1">
-                      <RemoveButton size="sm" label={`Remove row ${i + 1}`} disabled={bulkBusy} onClick={() => removeBulkRow(i)} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+      {job && (job.status === 'queued' || job.status === 'processing') && (
+        <div role="status" className="mb-4 text-control text-fg">
+          {job.stale
+            ? <>Reading stopped (the server restarted). <Button size="sm" onClick={() => apiRetryRateUpload(job.upload_id).then(watch).catch(e => onFlash((e as Error).message))}>Retry</Button></>
+            : <>Reading <strong>{job.filename}</strong>: {job.progress.stage ?? 'queued'}
+                {job.progress.sheets_total ? ` (${job.progress.sheets_done ?? 0} of ${job.progress.sheets_total} sheets)` : ''}. This takes about 2 minutes.</>}
+        </div>
+      )}
+      {job?.status === 'failed' && (
+        <div role="status" className="mb-4 text-control text-fg">
+          Reading <strong>{job.filename}</strong> failed: {job.error?.message ?? 'unknown error'}.{' '}
+          <Button size="sm" onClick={() => apiRetryRateUpload(job.upload_id).then(watch).catch(e => onFlash((e as Error).message))}>Retry</Button>
+        </div>
+      )}
 
-          {/* Save button */}
-          <div className="mt-4 flex justify-end gap-2">
-            <Button onClick={onGoBack}>Cancel</Button>
-            <Button
-              variant="primary"
-              isPending={bulkSaving}
-              icon={<Upload size={14} aria-hidden="true" />}
-              disabled={bulkBusy || bulkRows.length === 0}
-              onClick={handleBulkSave}
-            >
-              {bulkSaving ? 'Saving...' : `Save ${bulkRows.length} Tariff Rate(s)`}
-            </Button>
-          </div>
-        </>
+      {format === 'carrier' && !busy && openUploads.length > 0 && (
+        <div className="rounded-card border border-line-soft bg-surface p-4">
+          <div className="mb-2 text-body font-semibold text-fg">Uploads in progress</div>
+          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+            {openUploads.map(u => (
+              <li key={u.upload_id} className="flex flex-wrap items-center gap-3 text-control">
+                <span className="font-semibold text-fg">{u.filename}</span>
+                <span className="text-fg-muted">{linerName(u.lin_id)} - {u.status}{u.stale ? ' (stopped)' : ''}</span>
+                <Button size="sm" className="ml-auto" onClick={() => watch(u)}>{u.status === 'review' ? 'Review' : 'Open'}</Button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   )

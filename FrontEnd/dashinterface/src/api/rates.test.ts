@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { OceanSchedule } from '../types'
 import { apiSwitchUser } from './auth'
-import { apiCreateAdhocRate, apiCreatePort, apiGetTradeLanes, apiIngestTariffRates, apiUploadBulkTariffRates, apiValidatePort } from './rates'
+import {
+  apiApproveRateUpload, apiConfirmUploadFlags, apiCreateAdhocRate, apiCreatePort, apiCreateRateUpload, apiGetRateUploadReview, apiGetTradeLanes,
+  apiPatchUploadRow, apiSetUploadRowsDecision, apiUploadBulkTariffRates, apiValidatePort,
+} from './rates'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -74,25 +77,52 @@ describe('port validate and create', () => {
 })
 
 describe('apiUploadBulkTariffRates', () => {
-  it('posts the file to bulk-upload with the sheet type', async () => {
+  it('posts the standardized template to bulk-upload', async () => {
     const fetchMock = stubFetch(json({ inserted_count: 1, tar_ids: [9], failed_count: 0, failed_rows: [] }))
-    await apiUploadBulkTariffRates(new File(['x'], 'rates.xlsx'), 'one_lanka')
+    await apiUploadBulkTariffRates(new File(['x'], 'rates.xlsx'))
     const { url, init } = call(fetchMock)
-    expect(url).toMatch(/\/rates\/tariff-rates\/bulk-upload\?sheet_type=one_lanka$/)
+    expect(url).toMatch(/\/rates\/tariff-rates\/bulk-upload\?sheet_type=standardized$/)
     expect(init.body).toBeInstanceOf(FormData)
   })
 })
 
-describe('apiIngestTariffRates', () => {
-  it('posts the reviewed rows with a longer timeout than the 15s default', async () => {
-    const timeout = vi.spyOn(AbortSignal, 'timeout')
-    const fetchMock = stubFetch(json({ inserted_count: 1, tar_ids: [9], failed_count: 0, failed_rows: [] }))
-    const row = { liner: 'ONE', trade_lane: 'Asia - Europe', origin: 'LKCMB', destination: 'DEHAM', container_type: '40HC', rate: 1200, currency: 'USD', valid_from: '2026-12-01', valid_to: '2026-12-31', max_weight: 28000 }
-    await apiIngestTariffRates([row])
+describe('AI rate uploads', () => {
+  it('starts an upload for a carrier with the file as multipart', async () => {
+    const fetchMock = stubFetch(json({ upload_id: 4, lin_id: 5, status: 'queued' }, 201))
+    await apiCreateRateUpload(new File(['x'], 'one.xlsx'), 5)
     const { url, init } = call(fetchMock)
-    expect(url).toMatch(/\/rates\/tariff-rates\/ingest$/)
-    expect(JSON.parse(init.body as string)).toEqual([row])
+    expect(url).toMatch(/\/rates\/tariff-uploads\?lin_id=5$/)
+    expect(init.method).toBe('POST')
+    expect(init.body).toBeInstanceOf(FormData)
+  })
+
+  it('loads the review and approves with a longer timeout than the 15s default', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    const fetchMock = stubFetch(json({ rows: [] }), json({ upload_id: 4, inserted: 3 }))
+    await apiGetRateUploadReview(4)
+    await apiApproveRateUpload(4)
+    expect(call(fetchMock, 0).url).toMatch(/\/rates\/tariff-uploads\/4\/review$/)
+    expect(call(fetchMock, 1).url).toMatch(/\/rates\/tariff-uploads\/4\/approve$/)
     expect(timeout).toHaveBeenCalledWith(120_000)
+  })
+
+  it('confirms by change group and excludes many rows in one call', async () => {
+    const fetchMock = stubFetch(json({ message: '27 flag(s) confirmed' }), json({ message: '2 row(s) set to exclude' }))
+    await apiConfirmUploadFlags(4, { change_group: 'MED|40GP|USD|+1,140' })
+    await apiSetUploadRowsDecision(4, [10, 11], 'exclude')
+    expect(call(fetchMock, 0).url).toMatch(/\/4\/confirm$/)
+    expect(JSON.parse(call(fetchMock, 0).init.body as string)).toEqual({ change_group: 'MED|40GP|USD|+1,140' })
+    expect(call(fetchMock, 1).url).toMatch(/\/4\/rows\/decision$/)
+    expect(JSON.parse(call(fetchMock, 1).init.body as string)).toEqual({ row_ids: [10, 11], decision: 'exclude' })
+  })
+
+  it('edits one row with PATCH', async () => {
+    const fetchMock = stubFetch(json({ row_id: 10 }))
+    await apiPatchUploadRow(4, 10, { rate: 1200, destination: 'DEHAM' })
+    const { url, init } = call(fetchMock)
+    expect(url).toMatch(/\/4\/rows\/10$/)
+    expect(init.method).toBe('PATCH')
+    expect(JSON.parse(init.body as string)).toEqual({ rate: 1200, destination: 'DEHAM' })
   })
 })
 

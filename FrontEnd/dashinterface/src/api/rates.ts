@@ -160,26 +160,6 @@ export function apiCreateTariffRate(payload: Record<string, unknown>): Promise<R
   return post<Record<string, unknown>>('/rates/tariff-rates', payload)
 }
 
-export type TariffSheetType = 'standardized' | 'one_lanka' | 'pil' | 'laec'
-
-export interface BulkTariffRow {
-  liner: string
-  trade_lane: string
-  origin: string
-  destination: string
-  container_type: string
-  rate: number
-  currency: string
-  valid_from: string
-  valid_to: string
-  max_weight: number
-  free_time?: string | null
-  iwe?: string | null
-  transit?: string | null
-  note?: string | null
-  special_remark?: string | null
-}
-
 export interface BulkTariffUploadResult {
   inserted_count: number
   tar_ids: number[]
@@ -187,18 +167,163 @@ export interface BulkTariffUploadResult {
   failed_rows: { row: number; errors: { msg: string; loc?: (string | number)[] }[] }[]
 }
 
-export function apiUploadBulkTariffRates(file: File, sheetType: TariffSheetType) {
-  const query = new URLSearchParams({ sheet_type: sheetType })
-  return postFile<BulkTariffUploadResult | BulkTariffRow[] | { rows: BulkTariffRow[] }>(
-    `/rates/tariff-rates/bulk-upload?${query}`, file,
-  )
+/** The standardized template: valid rows are saved straight away. */
+export function apiUploadBulkTariffRates(file: File) {
+  return postFile<BulkTariffUploadResult>('/rates/tariff-rates/bulk-upload?sheet_type=standardized', file)
 }
 
-// A large sheet can take longer than the default 15s request timeout
-const TARIFF_INGEST_TIMEOUT_MS = 120_000
+// ── AI rate uploads (carrier workbooks): upload -> background reading -> review -> approve ──
 
-export function apiIngestTariffRates(rows: BulkTariffRow[]): Promise<BulkTariffUploadResult> {
-  return post<BulkTariffUploadResult>('/rates/tariff-rates/ingest', rows, TARIFF_INGEST_TIMEOUT_MS)
+export type FlagSeverity = 'block' | 'confirm' | 'info'
+
+export interface UploadFlag {
+  code: string
+  severity: FlagSeverity
+  message: string
+  refs: string[]
+  confirmed_by: number | null
+  confirmed_at: string | null
+}
+
+export type RateUploadState = 'queued' | 'processing' | 'review' | 'approved' | 'discarded' | 'failed'
+
+export interface RateUploadStatus {
+  upload_id: number
+  lin_id: number
+  filename: string
+  status: RateUploadState
+  progress: { stage?: string; sheets_done?: number; sheets_total?: number }
+  error: { error?: string; message?: string } | null
+  stale: boolean
+  created_at: string
+  approved_at: string | null
+}
+
+export interface UploadReviewRow {
+  row_id: number
+  sheet_id: number
+  table_ref: string | null
+  extracted: Record<string, { value?: unknown; ref?: string | null; verified?: boolean; cell_value?: unknown }>
+  origin_text: string | null
+  origin: string | null
+  destination_text: string | null
+  destination: string | null
+  dest_place: string | null
+  routing: string | null
+  container_raw: string | null
+  container_type: string | null
+  cargo_type: string | null
+  rate: number | null
+  rate_raw: string | null
+  currency: string | null
+  valid_from: string | null
+  valid_to: string | null
+  free_time: string | null
+  transit: string | null
+  tr_ln_id: number | null
+  vessel: string | null
+  note: string | null
+  special_remark: string | null
+  change_kind: 'new' | 'changed' | 'unchanged' | 'no_baseline' | null
+  prev_rate: number | null
+  delta: number | null
+  change_group: string | null
+  flags: UploadFlag[]
+  decision: 'include' | 'exclude'
+  edits: { field: string; old: string; new: string; by: number; at: string }[]
+  blocked: boolean
+}
+
+export interface UploadSheet {
+  sheet_id: number
+  sheet_index: number
+  sheet_name: string
+  status: 'pending' | 'read' | 'no_rates' | 'failed' | 'skipped'
+  tr_ln_id: number | null
+  suggested_tr_ln_id: number | null
+  signals: Record<string, unknown>
+  flags: UploadFlag[]
+  row_count: number
+}
+
+export interface UploadChangeGroup {
+  change_group: string
+  sheet_name: string
+  kind: 'change' | 'new' | 'currency'
+  container_type: string | null
+  delta: number | null
+  rows: number
+  open: number
+}
+
+export interface RateUploadReview {
+  upload: RateUploadStatus
+  summary: { file_validity?: [string, string] | null; rows?: number; included?: number; dropped_lanes?: unknown[]; ai_seconds?: number }
+  flags: UploadFlag[]
+  sheets: UploadSheet[]
+  groups: UploadChangeGroup[]
+  rows: UploadReviewRow[]
+  can_approve: boolean
+  blockers: number
+  approval_preview: { insert: number; update: number; unchanged: number; trim: number; excluded: number }
+}
+
+export interface RateUploadApproval {
+  upload_id: number
+  inserted: number
+  updated: number
+  unchanged: number
+  trimmed: number
+  excluded: number
+  tar_ids: number[]
+}
+
+export type UploadRowPatch = Partial<Pick<UploadReviewRow,
+  'origin' | 'destination' | 'container_type' | 'rate' | 'currency' | 'valid_from' | 'valid_to' | 'free_time' | 'transit' | 'tr_ln_id' | 'note' | 'special_remark' | 'decision'>>
+
+export type UploadConfirm = { change_group: string } | { row_ids: number[] } | { sheet_id: number; flag_code: string }
+
+const UPLOADS = '/rates/tariff-uploads'
+// Review and approve touch every row of a large workbook (~850 rows): allow longer than the 15s default
+const UPLOAD_SLOW_MS = 120_000
+
+export function apiCreateRateUpload(file: File, linId: number): Promise<RateUploadStatus> {
+  return postFile<RateUploadStatus>(`${UPLOADS}?lin_id=${linId}`, file)
+}
+export function apiListOpenRateUploads(): Promise<RateUploadStatus[]> {
+  return get<RateUploadStatus[]>(UPLOADS)
+}
+export function apiGetRateUpload(uploadId: number): Promise<RateUploadStatus> {
+  return get<RateUploadStatus>(`${UPLOADS}/${uploadId}`)
+}
+export function apiGetRateUploadReview(uploadId: number): Promise<RateUploadReview> {
+  return get<RateUploadReview>(`${UPLOADS}/${uploadId}/review`, UPLOAD_SLOW_MS)
+}
+export function apiPatchUploadRow(uploadId: number, rowId: number, body: UploadRowPatch): Promise<UploadReviewRow> {
+  return patch<UploadReviewRow>(`${UPLOADS}/${uploadId}/rows/${rowId}`, body)
+}
+export function apiSetUploadRowsDecision(uploadId: number, rowIds: number[], decision: 'include' | 'exclude'): Promise<{ message: string }> {
+  return post(`${UPLOADS}/${uploadId}/rows/decision`, { row_ids: rowIds, decision }, UPLOAD_SLOW_MS)
+}
+export function apiPatchUploadSheet(uploadId: number, sheetId: number,
+  body: { tr_ln_id?: number; valid_from?: string; valid_to?: string; decision?: 'include' | 'exclude'; skip?: boolean }): Promise<UploadSheet> {
+  return patch<UploadSheet>(`${UPLOADS}/${uploadId}/sheets/${sheetId}`, body)
+}
+export function apiConfirmUploadFlags(uploadId: number, body: UploadConfirm): Promise<{ message: string }> {
+  return post(`${UPLOADS}/${uploadId}/confirm`, body, UPLOAD_SLOW_MS)
+}
+export function apiApproveRateUpload(uploadId: number): Promise<RateUploadApproval> {
+  return post<RateUploadApproval>(`${UPLOADS}/${uploadId}/approve`, {}, UPLOAD_SLOW_MS)
+}
+export function apiDiscardRateUpload(uploadId: number): Promise<{ message: string }> {
+  return post(`${UPLOADS}/${uploadId}/discard`, {})
+}
+export function apiRetryRateUpload(uploadId: number): Promise<RateUploadStatus> {
+  return post<RateUploadStatus>(`${UPLOADS}/${uploadId}/retry`, {})
+}
+/** Link to download the original workbook. */
+export function rateUploadFileUrl(uploadId: number): string {
+  return `${BASE}${UPLOADS}/${uploadId}/file`
 }
 
 export function apiCreateContractedRate(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
