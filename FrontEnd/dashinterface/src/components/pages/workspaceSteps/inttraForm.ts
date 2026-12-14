@@ -5,7 +5,7 @@
  * Pure functions. No React.
  */
 
-import type { Booking, Inquiry, LinerRecord } from '../../../types'
+import type { Booking, ContainerLine, Inquiry, LinerRecord } from '../../../types'
 import { EXPECTED_HAULAGE, expectedPaymentUnloc, routeFromForm, formatTemperature } from './inttraValidation'
 
 type FormGet = (key: string) => string
@@ -233,6 +233,10 @@ const ISO_SIZE_BY_CONTAINER: Record<string, string> = {
   '20 REEFER': '22R1', '40 REEFER': '42R1',
   '20 OPEN TOP': '22U1', '40 OPEN TOP': '42U1',
   '20 FLAT RACK': '22P1', '40 FLAT RACK': '42P1',
+  // ContainerType enum values (used by inquiry ContainerLine)
+  '20GP': '22G1', '40GP': '42G1', '40HC': '45G1',
+  '20RF': '22R1', '40RF': '42R1', '20OT': '22U1', '40OT': '42U1',
+  '20FR': '22P1', '40FR': '42P1',
 }
 
 /** Our company (CL Synergy) as the Booker and Forwarder party on INTTRA bookings, from the build env (FrontEnd/dashinterface/.env). Blank when unset. */
@@ -247,12 +251,52 @@ export function findBookingLiner(bkg: Booking, liners: LinerRecord[]): LinerReco
     ?? liners.find(l => l.name.toLowerCase() === bkg.shipping_line.toLowerCase())
 }
 
+/** Build equipment entries: one per inquiry container line, or fall back to booking's single type. */
+function buildEquipmentEntries(
+  containers: ContainerLine[] | null,
+  bkg: Booking,
+  moveType: string,
+): Record<string, string> {
+  const haulage = EXPECTED_HAULAGE[moveType] || 'MerchantMerchant'
+  const entries: Record<string, string> = {}
+  if (containers) {
+    entries.eqCount = String(containers.length)
+    for (let i = 0; i < containers.length; i++) {
+      const cl = containers[i]
+      entries[`eq_${i}_count`] = String(cl.quantity || 1)
+      entries[`eq_${i}_sizeCode`] = ISO_SIZE_BY_CONTAINER[cl.containerType] || '22G1'
+      entries[`eq_${i}_haulage`] = haulage
+      entries[`eq_${i}_supplier`] = 'CarrierSupplied'
+      entries[`eq_${i}_svcType`] = ''
+      entries[`eq_${i}_reeferTemp`] = cl.temperature != null ? String(cl.temperature) : ''
+      entries[`eq_${i}_reeferUnit`] = 'CEL'
+      entries[`eq_${i}_comments`] = ''
+    }
+  } else {
+    entries.eqCount = '1'
+    entries.eq_0_count = String(bkg.quantity || 1)
+    entries.eq_0_sizeCode = ISO_SIZE_BY_CONTAINER[bkg.container_type] || '22G1'
+    entries.eq_0_haulage = haulage
+    entries.eq_0_supplier = 'CarrierSupplied'
+    entries.eq_0_svcType = ''
+    entries.eq_0_reeferTemp = bkg.reefer_temp || ''
+    entries.eq_0_reeferUnit = 'CEL'
+    entries.eq_0_comments = ''
+  }
+  return entries
+}
+
 /** The INTTRA form's starting values for a booking: contact, route, five parties, one reference, package, equipment and leg. */
 export function buildInttraPrefill(
   bkg: Booking, inq: Inquiry | undefined, liner: LinerRecord | undefined, contactName: string,
 ): Record<string, string> {
   const moveType = MOVE_TYPE_BY_DELIVERY[bkg.delivery_type || ''] || 'PortToPort'
-  const isReefer = /RF|REEFER/i.test(bkg.container_type || '')
+  // Use inquiry containers for equipment only when they have containerType (e.g. '20GP', '40RF')
+  const containers = inq?.containers?.filter(cl => cl.containerType)
+  const hasContainers = containers != null && containers.length > 0
+  const isReefer = hasContainers
+    ? containers.some(cl => /RF/i.test(cl.containerType))
+    : /RF|REEFER/i.test(bkg.container_type || '')
   const carrierScac = liner?.scac?.trim().toUpperCase() ?? ''
   return {
     // Transaction contact
@@ -306,16 +350,8 @@ export function buildInttraPrefill(
     pkg_0_pkgCount: '',
     pkg_0_pkgCode: '',
     pkg_0_pkgDesc: '',
-    // --- Dynamic Equipment (indexed) ---
-    eqCount: '1',
-    eq_0_count: String(bkg.quantity || 1),
-    eq_0_sizeCode: ISO_SIZE_BY_CONTAINER[bkg.container_type] || '22G1',
-    eq_0_haulage: EXPECTED_HAULAGE[moveType] || 'MerchantMerchant',
-    eq_0_supplier: 'CarrierSupplied',
-    eq_0_svcType: '',
-    eq_0_reeferTemp: bkg.reefer_temp || '',
-    eq_0_reeferUnit: 'CEL',
-    eq_0_comments: '',
+    // --- Dynamic Equipment (indexed) --- one row per inquiry container line, or single row from booking
+    ...buildEquipmentEntries(hasContainers ? containers : null, bkg, moveType),
     // --- Dynamic Transport Legs (indexed) ---
     legCount: '1',
     leg_0_stage: 'MainCarriage',

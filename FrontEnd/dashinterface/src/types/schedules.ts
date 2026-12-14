@@ -1,3 +1,43 @@
+// ==================== Schedule Leg ====================
+
+/** Shape of a single leg from the INTTRA schedule response / DB storage (stored as JSONB). */
+export interface ScheduleLeg {
+  sequence: number | null
+  transportID: string | null
+  serviceName: string | null
+  transportType: string | null       // "Vessel", etc.
+  transportName: string | null       // vessel name for this leg
+  conveyanceNumber: string | null    // voyage number for this leg
+  departureUnloc: string | null
+  departureCityName: string | null
+  departureSubdivision: string | null
+  departureCountry: string | null
+  departureTerminal: string | null
+  departureDate: string | null       // ISO datetime
+  arrivalUnloc: string | null
+  arrivalCityName: string | null
+  arrivalSubdivision: string | null
+  arrivalCountry: string | null
+  arrivalTerminal: string | null
+  arrivalDate: string | null         // ISO datetime
+  transitDuration: number | null
+  transshipmentIndicator: boolean | null
+}
+
+/** Extract an ordered port-code chain from a legs array. Sorts by sequence, deduplicates adjacent ports. */
+export function extractLegPorts(legs: ScheduleLeg[] | null): string[] {
+  if (!legs || !Array.isArray(legs) || legs.length === 0) return []
+  const sorted = [...legs].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))
+  const ports: string[] = []
+  for (const leg of sorted) {
+    const dep = leg.departureUnloc
+    if (dep && ports[ports.length - 1] !== dep) ports.push(dep)
+    const arr = leg.arrivalUnloc
+    if (arr && ports[ports.length - 1] !== arr) ports.push(arr)
+  }
+  return ports
+}
+
 // ==================== OCEAN SCHEDULE (INTTRA) ====================
 
 export interface OceanSchedule {
@@ -32,7 +72,7 @@ export interface OceanSchedule {
   allowsBreakbulk: boolean | null
   scheduleSource: string | null
   createdDate: string | null
-  legs: unknown[] | null
+  legs: ScheduleLeg[] | null
   // Liner FK - present in search results when matched to a known liner
   linId?: number | null
   // DB primary key - present when fetched from our DB (completed-for-quoting), absent from live search
@@ -58,7 +98,7 @@ export interface SchedulePayload {
   vgm_cutoff: string | null
   total_duration: number | null
   schedule_type: string | null
-  legs: unknown[] | null
+  legs: ScheduleLeg[] | null
 }
 
 export function toSchedulePayload(s: OceanSchedule): SchedulePayload {

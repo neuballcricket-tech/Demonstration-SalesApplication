@@ -1,4 +1,4 @@
-import type { OceanSchedule } from './schedules'
+import type { OceanSchedule, ScheduleLeg } from './schedules'
 
 // ==================== RATE RECORD (from AMS) ====================
 export interface RateRecord {
@@ -154,7 +154,7 @@ export interface AggregateScheduleEntry {
     allows_breakbulk?: boolean | null
     schedule_source?: string | null
     created_date?: string | null
-    legs?: unknown[] | null
+    legs?: ScheduleLeg[] | null
   }
   tariff_rates: AggregateRate[]
   fak_rates: AggregateRate[]

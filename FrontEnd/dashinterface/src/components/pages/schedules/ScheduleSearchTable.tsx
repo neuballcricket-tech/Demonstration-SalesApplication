@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Save, Ship, X } from 'lucide-react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Check, ChevronDown, ChevronRight, Save, Ship, X } from 'lucide-react'
 import { apiCreateAdhocRate, apiDeleteAdhocRate, apiPatchAdhocRate, apiSaveSchedules } from '../../../api'
 import type { AdhocRateFields } from '../../../api'
 import type { LinerRecord, OceanSchedule } from '../../../types'
+import { extractLegPorts } from '../../../types'
 import { Badge, Button, Checkbox, EmptyState, Tooltip } from '../../ui'
 import { cn } from '../../../lib/cn'
 import { formatMoney } from '../../../lib/money'
@@ -42,6 +43,8 @@ export default function ScheduleSearchTable({ data, linerList, onFlash }: {
   const [adhocDeleting, setAdhocDeleting] = useState(false)
   // Row whose Delete button is showing the "Delete?" confirmation
   const [confirmDeleteIdx, setConfirmDeleteIdx] = useState<number | null>(null)
+  // Rows whose leg detail row is expanded
+  const [expandedLegs, setExpandedLegs] = useState<Set<number>>(new Set())
   // Button to focus after the next render: a swapped or removed button leaves focus on the page body
   const tbodyRef = useRef<HTMLTableSectionElement>(null)
   const pendingFocus = useRef<{ idx: number; action: 'input' | 'delete' | 'cancel' } | null>(null)
@@ -55,7 +58,7 @@ export default function ScheduleSearchTable({ data, linerList, onFlash }: {
   // Reset state when data changes (adjusted while rendering rather than in an effect)
   const [prevData, setPrevData] = useState(data)
   if (data !== prevData) {
-    setPrevData(data); setSelected(new Set()); setModalIdx(null); setConfirmDeleteIdx(null); setSavedAdhocIds(new Map()); setSavedAdhocData(new Map())
+    setPrevData(data); setSelected(new Set()); setModalIdx(null); setConfirmDeleteIdx(null); setExpandedLegs(new Set()); setSavedAdhocIds(new Map()); setSavedAdhocData(new Map())
   }
 
   const toggleSelected = (idx: number) =>
@@ -63,6 +66,9 @@ export default function ScheduleSearchTable({ data, linerList, onFlash }: {
 
   const toggleSelectAll = () =>
     setSelected(prev => prev.size === sorted.length ? new Set() : new Set(sorted.map((_, i) => i)))
+
+  const toggleLegs = (idx: number) =>
+    setExpandedLegs(prev => { const n = new Set(prev); if (n.has(idx)) n.delete(idx); else n.add(idx); return n })
 
   // SCAC -> lin_id lookup from the liner list
   const scacToLinId = useMemo(() => {
@@ -184,8 +190,12 @@ export default function ScheduleSearchTable({ data, linerList, onFlash }: {
               {sorted.length === 0 && (
                 <tr><td colSpan={COLS.length + 1} className="p-0"><EmptyState title="No schedules found." /></td></tr>
               )}
-              {sorted.map((s, i) => (
-                <tr key={`${s.scac}-${s.vesselName}-${s.voyageNumber}-${i}`} data-row={i} className={selected.has(i) ? 'bg-primary-subtle' : i % 2 ? 'bg-canvas' : undefined}>
+              {sorted.map((s, i) => {
+                const legPorts = extractLegPorts(s.legs)
+                const hasLegs = (s.legs?.length ?? 0) > 0
+                return (
+                <Fragment key={`${s.scac}-${s.vesselName}-${s.voyageNumber}-${i}`}>
+                <tr data-row={i} className={selected.has(i) ? 'bg-primary-subtle' : i % 2 ? 'bg-canvas' : undefined}>
                   <td className={cn(SEARCH_TD, 'w-8 border-l-0 text-center')}>
                     <Checkbox
                       checked={selected.has(i)}
@@ -219,9 +229,22 @@ export default function ScheduleSearchTable({ data, linerList, onFlash }: {
                     {s.totalDuration != null ? `${s.totalDuration}d` : '-'}
                   </td>
                   <td className={SEARCH_TD}>
-                    {s.scheduleType ? (
-                      <Badge tone={s.scheduleType === 'direct' ? 'success' : 'warning'}>{s.scheduleType === 'direct' ? 'Direct' : 'T/S'}</Badge>
-                    ) : '-'}
+                    <div className="flex items-center gap-1">
+                      {s.scheduleType ? (
+                        <Badge tone={s.scheduleType === 'direct' ? 'success' : 'warning'}>{s.scheduleType === 'direct' ? 'Direct' : 'T/S'}</Badge>
+                      ) : '-'}
+                      {hasLegs && (
+                        <button
+                          type="button"
+                          className="inline-flex items-center border-0 bg-transparent p-0 text-fg-muted hover:text-fg"
+                          aria-expanded={expandedLegs.has(i)}
+                          aria-label={expandedLegs.has(i) ? 'Hide route' : 'Show route'}
+                          onClick={() => toggleLegs(i)}
+                        >
+                          {expandedLegs.has(i) ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                        </button>
+                      )}
+                    </div>
                   </td>
                   <td className={cn(SEARCH_TD, 'whitespace-nowrap')}>{fmtDate(s.bkCutoff)}</td>
                   {/* Special rate status */}
@@ -287,7 +310,61 @@ export default function ScheduleSearchTable({ data, linerList, onFlash }: {
                     </div>
                   </td>
                 </tr>
-              ))}
+                {expandedLegs.has(i) && hasLegs && (
+                  <tr className="bg-canvas">
+                    <td colSpan={COLS.length + 1} className="border-b border-line-soft px-4 py-2.5">
+                      <div className="flex flex-col gap-1.5">
+                        {/* Port chain summary */}
+                        {legPorts.length >= 2 && (
+                          <div className="flex items-center gap-0.5 text-label">
+                            {legPorts.map((port, pi) => (
+                              <Fragment key={pi}>
+                                {pi > 0 && <ChevronRight size={12} aria-hidden="true" className="shrink-0 text-fg-muted opacity-50" />}
+                                <span className={cn(
+                                  'rounded-card border px-2 py-0.5',
+                                  pi === 0 ? 'border-success/30 bg-success/10 font-semibold text-success'
+                                    : pi === legPorts.length - 1 ? 'border-primary/30 bg-primary/10 font-semibold text-primary'
+                                    : 'border-warning/30 bg-warning/10 text-warning'
+                                )}>
+                                  {port}
+                                </span>
+                              </Fragment>
+                            ))}
+                          </div>
+                        )}
+                        {/* Per-leg detail rows */}
+                        <div className="flex flex-col gap-0.5 text-label text-fg-muted">
+                          {[...s.legs!].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0)).map((leg, li) => (
+                            <div key={li} className="flex items-center gap-2">
+                              <span className="w-4 text-center text-fg-muted">{leg.sequence ?? li + 1}.</span>
+                              <span className="font-semibold text-fg">
+                                {leg.departureCityName || leg.departureUnloc || '?'}
+                              </span>
+                              <ChevronRight size={10} aria-hidden="true" className="shrink-0 opacity-40" />
+                              <span className="font-semibold text-fg">
+                                {leg.arrivalCityName || leg.arrivalUnloc || '?'}
+                              </span>
+                              {leg.transportName && (
+                                <span className="text-fg-muted">
+                                  {'\u00B7'} {leg.transportName}{leg.conveyanceNumber ? ` / ${leg.conveyanceNumber}` : ''}
+                                </span>
+                              )}
+                              {leg.transitDuration != null && (
+                                <span className="text-fg-muted">{'\u00B7'} {leg.transitDuration}d</span>
+                              )}
+                              {leg.transshipmentIndicator && (
+                                <Badge tone="warning" className="ml-1">T/S</Badge>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
+                )
+              })}
             </tbody>
           </table>
         </div>
