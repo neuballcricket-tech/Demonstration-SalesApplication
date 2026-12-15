@@ -16,6 +16,7 @@ import { applyStepEvent, type AgentStep } from './chatAssistant/steps'
 import ChoicePicker from './chatAssistant/ChoicePicker'
 import ReleaseMessage from './chatAssistant/ReleaseMessage'
 import BookingForm from './chatAssistant/BookingForm'
+import AssistantText from './chatAssistant/AssistantText'
 import CommandForm from './chatAssistant/CommandForm'
 import { QUICK_COMMANDS, formatResult } from './chatAssistant/commands'
 
@@ -47,6 +48,8 @@ interface ChatMessage {
   form?: AssistantForm
   /** The booking form was sent; its card to confirm is further down. */
   formSent?: boolean
+  /** Written by the AI in markdown, so shown formatted; command results keep their lines as written. */
+  markdown?: boolean
 }
 
 type Connection = 'connecting' | 'online' | 'signed-out' | 'offline'
@@ -182,7 +185,7 @@ export default function ChatAssistant({
       }
       // The backend closes cards left open when a new message arrives
       const superseded = openActionIds()
-      const replyId = push({ role: 'assistant', content: '', pending: true })
+      const replyId = push({ role: 'assistant', content: '', pending: true, markdown: true })
       try {
         let conv = convId ?? (await createConversation()).conv_id
         setConvId(conv)
@@ -465,7 +468,8 @@ function ChatBubble({ message, stepLabel, children }: { message: ChatMessage; st
         {content && (
           <div
             className={cn(
-              'rounded-card border px-3.5 py-2.5 text-control leading-relaxed whitespace-pre-wrap',
+              'rounded-card border px-3.5 py-2.5 text-control leading-relaxed',
+              !message.markdown && 'whitespace-pre-wrap',
               isUser
                 ? 'border-transparent bg-primary text-white'
                 : message.variant === 'danger'
@@ -475,7 +479,7 @@ function ChatBubble({ message, stepLabel, children }: { message: ChatMessage; st
                     : 'border-line-soft bg-canvas text-fg',
             )}
           >
-            {displayText(content)}
+            {message.markdown ? <AssistantText text={displayText(content)} /> : displayText(content)}
           </div>
         )}
         {children}

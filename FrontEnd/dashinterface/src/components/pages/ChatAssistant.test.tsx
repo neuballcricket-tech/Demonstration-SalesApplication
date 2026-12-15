@@ -605,6 +605,48 @@ describe('Command Center quick commands', () => {
   })
 })
 
+describe('Command Center reply formatting', () => {
+  const reply = (text: string) => online({
+    'POST /assistant/conversations/7/messages': () => new Response(sse(['delta', { text }], ['done', { message_id: null }])),
+  })
+
+  it("shows the AI's markdown as formatting, not as symbols", async () => {
+    reply('Fresh Corp has 2 bookings:\n\n- **Booking 3** - *ONE PROCESSION*, voyage 25N\n- **Booking 1** - booked')
+    const { user } = await renderPage()
+    await user.type(composer(), 'which bookings does Fresh Corp have?{Enter}')
+    const first = await screen.findByText('Booking 3')
+    expect(first.tagName).toBe('STRONG')
+    expect(screen.getByText('ONE PROCESSION').tagName).toBe('EM')
+    const list = first.closest('ul')!
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2)
+    expect(screen.queryByText(/\*\*/)).not.toBeInTheDocument()
+  })
+
+  it('never renders HTML from a reply, and drops unsafe links', async () => {
+    reply('Done <img src="x" alt="pic"> see [this](javascript:alert(1)) or [the docs](https://example.com/docs)')
+    const { user } = await renderPage()
+    await user.type(composer(), 'hi{Enter}')
+    const safe = await screen.findByRole('link', { name: 'the docs' })
+    expect(safe).toHaveAttribute('href', 'https://example.com/docs')
+    expect(safe).toHaveAttribute('target', '_blank')
+    expect(safe).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(document.querySelector('img')).toBeNull()
+    expect(screen.getByText('this').closest('a')?.getAttribute('href') ?? '').not.toMatch(/javascript/i)
+  })
+
+  it('keeps a quick command result as it was written, line by line', async () => {
+    online({
+      'POST /assistant/commands': () => json({ kind: 'result', conv_id: 7, action: null, result: { customers: [
+        { cli_id: 1, name: 'Acme_Exports *Ltd*' }, { cli_id: 2, name: 'Global' }] }, count: 2 }, 201),
+    })
+    const { user } = await renderPage()
+    await open(user, '/find customer')
+    await user.keyboard('a')
+    await user.click(within(form()).getByRole('button', { name: 'Search' }))
+    expect(await screen.findByText(/• Acme_Exports \*Ltd\* \(#1\)\n• Global \(#2\)/, { normalizer: s => s })).toBeInTheDocument()
+  })
+})
+
 describe('Command Center booking commands', () => {
   const caps = (commands: string[]) => ({ ...CAPS, commands })
   /** POST /assistant/commands answered per command. */
