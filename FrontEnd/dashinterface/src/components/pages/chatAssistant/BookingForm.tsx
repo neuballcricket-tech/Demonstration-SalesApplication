@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react'
+import SuggestedPrompt from './SuggestedPrompt'
+import { bookingPrompt } from './suggestedPrompts'
 import { Plus, Send, X } from 'lucide-react'
 import type { BookingOption, NewBookingForm } from '../../../api/assistant'
 import { CONTAINER_TYPES, linerDisplay, type ContainerType, type LinerRecord } from '../../../types'
@@ -235,6 +237,10 @@ export default function BookingForm({ draft, linerList, busy, sent, onSubmit }: 
             {ids => <Textarea {...ids} value={notes} onChange={e => setNotes(e.target.value)} maxLength={2000} rows={3} placeholder="For procurement, e.g. the shipper's preferred slot" />}
           </Field>
 
+          <SuggestedPrompt text={bookingPrompt({
+            inqId: draft.inq_id, carrier: linerName(linId), vessel, voyage, etd, rate, currency,
+            blType: BL_TYPES.find(t => t.value === blType)?.label ?? '',
+          })} />
           <div className="flex items-center justify-end gap-3">
             {missing.length > 0 && <span className="text-label text-danger">Missing: {missing.join(', ')}</span>}
             <Button variant="primary" icon={<Send size={12} aria-hidden="true" />} onClick={submit} disabled={missing.length > 0 || busy}>

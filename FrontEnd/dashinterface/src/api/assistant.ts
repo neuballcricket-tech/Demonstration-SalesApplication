@@ -99,6 +99,8 @@ export type AssistantEvent =
   | { event: 'action_proposed'; data: { action: AssistantAction } }
   | { event: 'choice'; data: AssistantChoice }
   | { event: 'form'; data: AssistantForm }
+  /** The AI filled the form open in the chat: the fields it changed (null empties one). */
+  | { event: 'form_fill'; data: { form: string; set: Record<string, unknown> } }
   | { event: 'delta'; data: { text: string } }
   | { event: 'error'; data: { error: string; message: string } }
   | { event: 'done'; data: { message_id: number | null; input_tokens: number; output_tokens: number } }
@@ -118,7 +120,7 @@ async function assistantError(method: string, path: string, res: Response): Prom
   throw Object.assign(new Error(message), { status: res.status, code: typeof detail?.error === 'string' ? detail.error : undefined })
 }
 
-async function request(method: 'GET' | 'POST', path: string, body?: unknown, timeoutMs = 30_000): Promise<Response> {
+async function request(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown, timeoutMs = 30_000): Promise<Response> {
   const send = async () => {
     await backendSignIn()
     const token = getSessionBearerToken()
@@ -145,6 +147,43 @@ export async function getCapabilities(): Promise<AssistantCapabilities> {
 
 export async function createConversation(): Promise<{ conv_id: number }> {
   return (await request('POST', '/assistant/conversations', {})).json()
+}
+
+/** One of the user's chats, as the history column lists it. */
+export interface ConversationSummary {
+  conv_id: number
+  title: string | null
+  created_at: string
+  last_message_at: string
+  /** Pinned chats come first in the list. */
+  pinned?: boolean
+}
+
+/** A saved chat: its typed messages and replies, and the cards it proposed. */
+export interface ConversationDetail extends ConversationSummary {
+  messages: { msg_id: number; role: 'user' | 'assistant'; content: string | null; created_at: string }[]
+  actions: (AssistantAction & { proposed_at: string })[]
+}
+
+export const CHATS_PER_PAGE = 50
+
+/** The user's chats, most recently used first; `before` (the oldest shown) pages back further. */
+export async function listConversations(before?: string): Promise<ConversationSummary[]> {
+  const query = new URLSearchParams({ limit: String(CHATS_PER_PAGE), ...(before ? { before } : {}) })
+  return (await request('GET', `/assistant/conversations?${query}`)).json()
+}
+
+export async function getConversation(convId: number): Promise<ConversationDetail> {
+  return (await request('GET', `/assistant/conversations/${convId}`)).json()
+}
+
+export async function pinConversation(convId: number, pinned: boolean): Promise<ConversationSummary> {
+  return (await request('PATCH', `/assistant/conversations/${convId}`, { pinned })).json()
+}
+
+/** Takes the chat off the user's list; what was confirmed in it stays saved. */
+export async function deleteConversation(convId: number): Promise<void> {
+  await request('DELETE', `/assistant/conversations/${convId}`)
 }
 
 export async function getAction(actionId: number): Promise<AssistantAction> {
@@ -184,8 +223,11 @@ function parseEvent(block: string): AssistantEvent | null {
  * Sends a chat message and calls onEvent for each event as it arrives. A turn makes real AI calls
  * and can take half a minute. Resolves when the stream ends; rejects if the request fails.
  */
-export async function sendMessage(convId: number, text: string, onEvent: (e: AssistantEvent) => void): Promise<void> {
-  const res = await request('POST', `/assistant/conversations/${convId}/messages`, { text }, 120_000)
+/** The quick-command form open in the chat while a message is sent: the AI fills it from the message. */
+export interface OpenFormValues { name: string; values: Record<string, unknown> }
+
+export async function sendMessage(convId: number, text: string, onEvent: (e: AssistantEvent) => void, form?: OpenFormValues): Promise<void> {
+  const res = await request('POST', `/assistant/conversations/${convId}/messages`, form ? { text, form } : { text }, 120_000)
   if (!res.body) return
   const reader = res.body.getReader()
   const decoder = new TextDecoder()

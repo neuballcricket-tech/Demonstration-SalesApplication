@@ -25,6 +25,10 @@ const WORDING: Record<string, [doing: string, done: string]> = {
   create_inquiry: ['Preparing the inquiry', 'Prepared the inquiry'],
   create_customer: ['Preparing the customer', 'Prepared the customer'],
   submit_rate_text: ['Starting to read the rates', 'Started reading the rates'],
+  fill_customer_form: ['Filling the form', 'Filled the form'],
+  fill_inquiry_form: ['Filling the form', 'Filled the form'],
+  fill_rates_search_form: ['Filling the form', 'Filled the form'],
+  fill_rate_text_form: ['Filling the form', 'Filled the form'],
 }
 
 /** The line shown for a step. `label` is the tool's label, for tools without their own wording. */

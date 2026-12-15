@@ -50,4 +50,11 @@ describe('agent steps', () => {
     expect(stepText({ ...step, status: 'ok' }, 'Find customers')).toBe('Looked up customers')
     expect(stepText({ ...step, name: 'new_tool' }, 'New tool')).toBe('New tool')
   })
+
+  it('every form the chat fills reads the same: filling, then filled', () => {
+    for (const name of ['fill_customer_form', 'fill_inquiry_form', 'fill_rates_search_form', 'fill_rate_text_form']) {
+      expect(stepText({ id: 'a', name, status: 'running', about: 'acme' }, name)).toBe('Filling the form · acme')
+      expect(stepText({ id: 'a', name, status: 'ok' }, name)).toBe('Filled the form')
+    }
+  })
 })

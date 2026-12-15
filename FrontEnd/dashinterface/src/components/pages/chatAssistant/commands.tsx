@@ -56,31 +56,69 @@ type Row = Record<string, unknown>
 const rows = (value: unknown): Row[] => Array.isArray(value) ? value as Row[] : []
 const text = (value: unknown) => value === null || value === undefined || value === '' ? '-' : String(value)
 
-/** A read command's answer as text. A result with an error comes back as its message. */
+/** A value as one markdown table cell, shown exactly as stored: markdown characters are escaped. */
+const cell = (value: unknown) => text(value).replace(/\s+/g, ' ').replace(/([\\`*_{}[\]<>|#~])/g, '\\$1')
+
+/** A markdown table: a header row, then one row per record. */
+function table(headers: string[], body: unknown[][]): string {
+  return [`| ${headers.join(' | ')} |`, `|${headers.map(() => '---').join('|')}|`, ...body.map(r => `| ${r.map(cell).join(' | ')} |`)].join('\n')
+}
+
+/** A read command's answer as markdown (a line, then a table). A result with an error comes back as its message. */
 export function formatResult(command: string, result: Row): string {
   if (typeof result.error === 'string') return typeof result.message === 'string' ? result.message : result.error
   if (command === 'find_customer') {
     const found = rows(result.customers)
     if (found.length === 0) return 'No customers match.'
-    return [`Found ${found.length} customer${found.length === 1 ? '' : 's'}:`, ...found.map(c => `• ${text(c.name)} (#${text(c.cli_id)})`)].join('\n')
+    const head = result.close_match === true ? 'No exact match. Did you mean:' : `Found ${found.length} customer${found.length === 1 ? '' : 's'}:`
+    return `${head}\n\n${table(['#', 'Customer'], found.map(c => [c.cli_id, c.name]))}`
   }
   if (command === 'find_inquiry') {
     const found = rows(result.inquiries)
     if (found.length === 0) return 'No inquiries match.'
-    return [
-      `Found ${found.length} inquir${found.length === 1 ? 'y' : 'ies'}:`,
-      ...found.map(i => `• #${text(i.inq_id)} ${text(i.customer)} - ${text(i.origin)} to ${text(i.destinations)} - ${text(i.workflow_stage)}`),
-    ].join('\n')
+    const many = `${found.length} inquir${found.length === 1 ? 'y' : 'ies'}`
+    const closeTo = rows(result.close_to).map(String)
+    const head = closeTo.length > 0 ? `No exact match. Showing ${many} for ${closeTo.join(', ')}:` : `Found ${many}:`
+    return `${head}\n\n${table(['#', 'Customer', 'Route', 'Stage'], found.map(i => [
+      i.inq_id, i.customer, `${text(i.origin)} to ${text(i.destinations)}`, text(i.workflow_stage).replace(/_/g, ' '),
+    ]))}`
   }
   if (command === 'find_rates') {
     const found = rows(result.rates)
     const lane = `${text(result.pol)} to ${text(result.pod)}`
     if (found.length === 0) return `No valid rates from ${lane}.`
     const total = Number(result.total ?? found.length)
-    return [
-      `${total} rate${total === 1 ? '' : 's'} from ${lane}${total > found.length ? `, the cheapest ${found.length} shown` : ''}:`,
-      ...found.map(r => `• ${text(r.container_type)} ${text(r.liner)} - ${text(r.currency)} ${text(r.rate)} (${text(r.rate_type)}, valid to ${text(r.valid_to)})`),
-    ].join('\n')
+    const head = `${total} rate${total === 1 ? '' : 's'} from ${lane}${total > found.length ? `, the cheapest ${found.length} shown` : ''}:`
+    return `${head}\n\n${table(['Container', 'Carrier', 'Rate', 'Type', 'Valid to'], found.map(r => [
+      r.container_type, r.liner, `${text(r.currency)} ${text(r.rate)}`, r.rate_type, r.valid_to,
+    ]))}`
   }
-  return JSON.stringify(result, null, 2)
+  return '```\n' + JSON.stringify(result, null, 2) + '\n```'
+}
+
+/* ------------------------------------------------------------------ */
+/*  Commands typed in the message box                                 */
+/* ------------------------------------------------------------------ */
+/** Lookups typed as "/find inquiry acme"; every other command opens its form. */
+export const TYPED_COMMANDS = ['find_customer', 'find_inquiry'] as const
+export type TypedCommand = typeof TYPED_COMMANDS[number]
+
+const TYPED = /^\/find\s+(customer|inquiry)(?:\s+(.*))?$/i
+
+/** A typed lookup the user may run, with its text; null for anything else (that goes to the AI). */
+export function typedCommand(text: string, available: string[]): { command: TypedCommand; query: string } | null {
+  const trimmed = text.trim()
+  if (trimmed.includes('\n')) return null
+  const match = TYPED.exec(trimmed)
+  if (!match) return null
+  const command = `find_${match[1].toLowerCase()}` as TypedCommand
+  if (!available.includes(command)) return null
+  return { command, query: (match[2] ?? '').replace(/\s+/g, ' ').trim() }
+}
+
+/** While the box holds "/" and the start of a command, the text that filters the menu; null when it should be closed. */
+export function menuFilter(draft: string): string | null {
+  if (!draft.startsWith('/') || draft.includes('\n')) return null
+  if (/^\/find\s+(customer|inquiry)\s/i.test(draft)) return null      // the command is chosen: its text follows
+  return draft.slice(1)
 }

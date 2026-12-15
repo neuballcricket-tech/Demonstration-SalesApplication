@@ -43,10 +43,10 @@ const RESTRICTED = 'Restricted - requires different role'
 describe('Sidebar navigation', () => {
   it.each<[UserRole, string[]]>([
     ['Admin', ['Dashboard', 'Command Center', 'Workspace', 'Inquiry List', 'New RFQ', 'Rate List', 'Booking List', 'Quotations', 'Shipments', 'Operations', 'Customers', 'KYC Form', 'Schedules', 'Track & Trace']],
-    ['CS', ['Workspace', 'Inquiry List', 'New RFQ', 'Rate List', 'Booking List', 'Customers', 'Schedules', 'Track & Trace']],
-    ['Sales', ['Workspace', 'Inquiry List', 'New RFQ', 'Rate List', 'Customers', 'Schedules', 'Track & Trace']],
+    ['CS', ['Command Center', 'Workspace', 'Inquiry List', 'New RFQ', 'Rate List', 'Booking List', 'Customers', 'Schedules', 'Track & Trace']],
+    ['Sales', ['Command Center', 'Workspace', 'Inquiry List', 'New RFQ', 'Rate List', 'Customers', 'Schedules', 'Track & Trace']],
     ['Procurement', ['Command Center', 'Workspace', 'Inquiry List', 'Rate List', 'Booking List', 'Schedules', 'Track & Trace']],
-    ['Finance', ['Workspace', 'Schedules', 'Track & Trace']],
+    ['Finance', ['Command Center', 'Workspace', 'Schedules', 'Track & Trace']],
   ])('shows the %s pages', (role, pages) => {
     renderSidebar(role)
     expect(itemNames()).toEqual(['Collapse sidebar', ...pages, 'Help & Guide', 'Sign Out'])
@@ -66,13 +66,13 @@ describe('Sidebar navigation', () => {
   it('each page is a link to its address', () => {
     renderSidebar('Finance')
     expect(within(nav()).getAllByRole('link').map(a => [a.textContent, a.getAttribute('href')])).toEqual([
-      ['Workspace', '/workspace'], ['Schedules', '/schedules'], ['Track & Trace', '/tracking'],
+      ['Command Center', '/chat'], ['Workspace', '/workspace'], ['Schedules', '/schedules'], ['Track & Trace', '/tracking'],
     ])
   })
 
   it('is reachable with Tab in order, and Enter opens a page', async () => {
     const { user } = renderSidebar('Finance')
-    for (const name of ['Collapse sidebar', 'Workspace', 'Schedules']) {
+    for (const name of ['Collapse sidebar', 'Command Center', 'Workspace', 'Schedules']) {
       await user.tab()
       expect(item(name)).toHaveFocus()
     }
@@ -123,7 +123,7 @@ describe('Sidebar collapse', () => {
   it('collapses to named icon buttons, keeps focus on the toggle, and expands again', async () => {
     const { user } = renderSidebar('Finance')
     await user.click(item('Collapse sidebar'))
-    expect(itemNames()).toEqual(['Expand sidebar', 'Workspace', 'Schedules', 'Track & Trace', 'Sign Out'])
+    expect(itemNames()).toEqual(['Expand sidebar', 'Command Center', 'Workspace', 'Schedules', 'Track & Trace', 'Sign Out'])
     expect(within(nav()).queryByText('Schedules')).not.toBeInTheDocument()
     expect(item('Expand sidebar')).toHaveFocus()
     expect(item('Workspace')).toHaveAttribute('aria-current', 'page')

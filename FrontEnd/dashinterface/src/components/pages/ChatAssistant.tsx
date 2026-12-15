@@ -1,14 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Send, Sparkles, User as UserIcon, Wifi, WifiOff, ChevronRight, AlertTriangle } from 'lucide-react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Send, SquareSlash, Sparkles, User as UserIcon, Wifi, WifiOff } from 'lucide-react'
 import { usePersistentState } from '../../hooks'
 import { nowStamp, ROLE_LABELS, ROLE_COLORS, type Inquiry, type Customer, type LinerRecord } from '../../types'
 import { useRole } from '../../RoleContext'
 import {
-  confirmAction, createConversation, getAction, getCapabilities, rejectAction, runCommand, sendMessage,
-  type AssistantAction, type AssistantCapabilities, type AssistantChoice, type AssistantError, type AssistantEvent,
+  CHATS_PER_PAGE, confirmAction, createConversation, deleteConversation, getAction, getCapabilities, getConversation,
+  listConversations, pinConversation, rejectAction, runCommand, sendMessage,
+  type AssistantAction, type ConversationSummary, type AssistantCapabilities, type AssistantChoice, type AssistantError, type AssistantEvent,
   type AssistantForm,
 } from '../../api/assistant'
-import { Button, Textarea } from '../ui'
+import { Button, Modal } from '../ui'
 import { cn } from '../../lib/cn'
 import ActionCard from './chatAssistant/ActionCard'
 import AgentSteps from './chatAssistant/AgentSteps'
@@ -17,8 +18,15 @@ import ChoicePicker from './chatAssistant/ChoicePicker'
 import ReleaseMessage from './chatAssistant/ReleaseMessage'
 import BookingForm from './chatAssistant/BookingForm'
 import AssistantText from './chatAssistant/AssistantText'
+import CopyReply from './chatAssistant/CopyReply'
+import { copyText } from './chatAssistant/copyText'
 import CommandForm from './chatAssistant/CommandForm'
-import { QUICK_COMMANDS, formatResult } from './chatAssistant/commands'
+import FormCard from './chatAssistant/FormCard'
+import { hasValues, isFillable, mergeFill, sentValues, type FillableForm, type FormValues } from './chatAssistant/formSpecs'
+import { QUICK_COMMANDS, TYPED_COMMANDS, formatResult, menuFilter, typedCommand, type QuickCommand } from './chatAssistant/commands'
+import SlashMenu, { optionId } from './chatAssistant/SlashMenu'
+import ChatHistory from './chatAssistant/ChatHistory'
+import { threadFromConversation } from './chatAssistant/history'
 
 /* ------------------------------------------------------------------ */
 /*  Component                                                          */
@@ -48,7 +56,7 @@ interface ChatMessage {
   form?: AssistantForm
   /** The booking form was sent; its card to confirm is further down. */
   formSent?: boolean
-  /** Written by the AI in markdown, so shown formatted; command results keep their lines as written. */
+  /** Markdown (an AI reply or a command result's table), so shown formatted; older saved results are plain lines. */
   markdown?: boolean
 }
 
@@ -61,7 +69,7 @@ const GREETING: ChatMessage = {
   content:
     "Hi - I'm an AI assistant for ABC Logistics. I can look up customers, inquiries and rates, log new inquiries, " +
     'and send carrier rates you paste to rate review, depending on your role. Before anything is saved I show you ' +
-    'what will be saved, and nothing is saved until you confirm.\n\nAsk me anything, or use the quick commands on the right!',
+    'what will be saved, and nothing is saved until you confirm.\n\nAsk me anything, or press / for commands.',
 }
 
 const OFFLINE_REPLY: Record<Exclude<Connection, 'online'>, string> = {
@@ -71,6 +79,13 @@ const OFFLINE_REPLY: Record<Exclude<Connection, 'online'>, string> = {
 }
 
 const connectionOf = (err: unknown): Connection => (err as AssistantError).status === 401 ? 'signed-out' : 'offline'
+// What to type while a form is open, as the message box's placeholder
+const FORM_HINT: Record<FillableForm, string> = {
+  new_customer: 'company name is Acme Traders',
+  new_inquiry: 'customer Acme, 2 x 40HC to Hamburg',
+  find_rates: 'Colombo to Hamburg',
+  rates_from_text: 'carrier MSC, tariff',
+}
 const errorMessage = (err: unknown) => err instanceof Error ? err.message : 'Something went wrong'
 
 export default function ChatAssistant({
@@ -89,8 +104,41 @@ export default function ChatAssistant({
   const [capabilities, setCapabilities] = useState<AssistantCapabilities | null>(null)
   const [connection, setConnection] = useState<Connection>('connecting')
   const [activeCmd, setActiveCmd] = useState<string | null>(null)
+  const [cmdTs, setCmdTs] = useState('')
+  // The open quick-command form the chat fills: its values, the ones the latest message changed, and a number
+  // that changes whenever a form opens or closes, so a reply that streams in late never fills another form.
+  const [formValues, setFormValues] = useState<FormValues>({})
+  const [changed, setChanged] = useState<ReadonlySet<string>>(new Set())
+  const formSession = useRef(0)
+  // Where in the thread the open form was opened: later messages show under it, as the ones filling it
+  const [formAt, setFormAt] = useState(0)
+  /** A field typed or picked in the form itself: it takes the value, and is no longer marked as the AI's. */
+  const editForm = (set: FormValues) => {
+    setFormValues(v => mergeFill(v, set))
+    setChanged(prev => new Set([...prev].filter(k => !(k in set))))
+  }
+  // Something that would throw away a filled form, waiting for the user to say Discard
+  const [discarding, setDiscarding] = useState<(() => void) | null>(null)
+  // The dialog keeps focus while it is open, so the message box gets it once the dialog has gone
+  const focusAfterDialog = useRef(false)
+  useEffect(() => {
+    if (discarding || !focusAfterDialog.current) return
+    focusAfterDialog.current = false
+    composerRef.current?.focus()
+  }, [discarding])
+  // The "/" menu: opened by its button, or by typing "/" (until Esc, for that text)
+  const [menuButtonOpen, setMenuButtonOpen] = useState(false)
+  const [menuDismissedFor, setMenuDismissedFor] = useState<string | null>(null)
+  const [menuIndex, setMenuIndex] = useState(0)
+  const [hint, setHint] = useState<string | null>(null)
+  const menuId = useId()
+  const composerAreaRef = useRef<HTMLDivElement | null>(null)
   const [deciding, setDeciding] = useState<number | null>(null)
   const [problems, setProblems] = useState<Record<number, string>>({})
+  const [chats, setChats] = useState<ConversationSummary[] | null>(null)
+  const [chatsProblem, setChatsProblem] = useState<string | null>(null)
+  const [moreChats, setMoreChats] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const composerRef = useRef<HTMLTextAreaElement | null>(null)
   const messagesRef = useRef(messages)
@@ -111,9 +159,95 @@ export default function ChatAssistant({
     void refreshActions(openActionIds())
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ------- Chat history: the newest page, refreshed after each exchange -------
+  const loadChats = () => listConversations().then(
+    // The first page starts with every pinned chat; a full page of the others means older ones may exist
+    page => { setChats(page); setMoreChats(page.filter(c => !c.pinned).length === CHATS_PER_PAGE); setChatsProblem(null) },
+    () => setChatsProblem("Couldn't load your chats."),
+  )
+  useEffect(() => {
+    if (connection === 'online') void loadChats()
+  }, [connection]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const loadOlderChats = async () => {
+    const oldest = chats?.at(-1)          // pinned chats come first, so this is the oldest recent one
+    if (!oldest) return
+    setLoadingMore(true)
+    try {
+      const page = await listConversations(oldest.last_message_at)
+      setChats(prev => [...(prev ?? []), ...page.filter(c => !prev?.some(p => p.conv_id === c.conv_id))])
+      setMoreChats(page.length === CHATS_PER_PAGE)
+    } catch {
+      setChatsProblem("Couldn't load older chats.")
+    } finally {
+      setLoadingMore(false)
+    }
+  }
+
+  /** Empties the form the chat fills; a fill still on its way for the old one is then ignored. */
+  const resetForm = () => {
+    formSession.current += 1
+    setFormValues({})
+    setChanged(new Set())
+  }
+  const resetComposer = () => {
+    resetForm()
+    setActiveCmd(null)
+    setDraft('')
+    setHint(null)
+    setMenuButtonOpen(false)
+    setProblems({})
+  }
+  /** Runs then() at once, or after Discard when a filled form would be lost. */
+  const unlessFormFilled = (then: () => void) => {
+    if (isFillable(activeCmd) && hasValues(formValues)) setDiscarding(() => then)
+    else then()
+  }
+  const newChat = () => {
+    resetComposer()
+    setConvId(null)
+    setMessages([{ ...GREETING, ts: nowStamp() }])
+    composerRef.current?.focus()
+  }
+  const pinChat = async (id: number, pinned: boolean) => {
+    try {
+      await pinConversation(id, pinned)
+      await loadChats()
+    } catch {
+      setChatsProblem(`Couldn't ${pinned ? 'pin' : 'unpin'} that chat. Please try again.`)
+    }
+  }
+  const deleteChat = async (id: number) => {
+    try {
+      await deleteConversation(id)
+      setChats(prev => prev?.filter(c => c.conv_id !== id) ?? null)
+      setChatsProblem(null)
+      if (id === convId) newChat()
+    } catch {
+      setChatsProblem("Couldn't delete that chat. Please try again.")
+    }
+  }
+  const openChat = async (id: number) => {
+    if (id === convId) return
+    try {
+      const chat = await getConversation(id)
+      resetComposer()
+      setConvId(id)
+      setMessages(threadFromConversation(chat))
+      setChatsProblem(null)
+    } catch {
+      setChatsProblem("Couldn't open that chat. Please try again.")
+    }
+  }
+
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })
   }, [messages])
+  // A form that opens is shown from its top, where its first fields are
+  const formTurnRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (activeCmd) formTurnRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+  }, [activeCmd])
 
   // The composer grows with what is typed or pasted (CSS max-height caps it, then it scrolls)
   useLayoutEffect(() => {
@@ -146,9 +280,15 @@ export default function ChatAssistant({
 
   const toolLabel = (name: string) => capabilities?.tools.find(t => t.name === name)?.label ?? name.replace(/_/g, ' ')
 
-  const onEvent = (replyId: string, e: AssistantEvent) => {
+  const onEvent = (replyId: string, e: AssistantEvent, session: number) => {
     update(replyId, m => ({ ...m, steps: applyStepEvent(m.steps ?? [], e) }))
     switch (e.event) {
+      case 'form_fill':
+        // Not into a form closed, switched or reopened since the message was sent
+        if (session !== formSession.current) break
+        setFormValues(v => mergeFill(v, e.data.set))
+        setChanged(prev => new Set([...prev, ...Object.keys(e.data.set)]))
+        break
       case 'action_proposed':
         update(replyId, m => ({ ...m, actions: [...(m.actions ?? []), e.data.action] }))
         break
@@ -175,6 +315,10 @@ export default function ChatAssistant({
     if (!message || busy) return
     push({ role: 'user', content: message })
     setDraft('')
+    // The open form goes with the message as it is now; only this message's fills are highlighted
+    const session = formSession.current
+    const form = isFillable(activeCmd) ? { name: activeCmd, values: sentValues(activeCmd, formValues) } : undefined
+    if (form) setChanged(new Set())
 
     setBusy(true)
     try {
@@ -190,13 +334,13 @@ export default function ChatAssistant({
         let conv = convId ?? (await createConversation()).conv_id
         setConvId(conv)
         try {
-          await sendMessage(conv, message, e => onEvent(replyId, e))
+          await sendMessage(conv, message, e => onEvent(replyId, e, session), form)
         } catch (err) {
           // The saved conversation belongs to an earlier sign-in: start a new one
           if ((err as AssistantError).status !== 404) throw err
           conv = (await createConversation()).conv_id
           setConvId(conv)
-          await sendMessage(conv, message, e => onEvent(replyId, e))
+          await sendMessage(conv, message, e => onEvent(replyId, e, session), form)
         }
       } catch (err) {
         update(replyId, m => ({ ...m, content: errorMessage(err), variant: 'danger' }))
@@ -209,15 +353,50 @@ export default function ChatAssistant({
         variant: m.content || m.actions?.length || m.choice || m.form ? m.variant : 'danger',
       }))
       await refreshActions(superseded)
+      void loadChats()
     } finally {
       setBusy(false)
     }
   }
 
+  /** Enter or Send: a typed lookup ("/find inquiry acme") runs as a command; anything else goes to the AI. */
+  const submitDraft = () => {
+    const typed = typedCommand(draft, capabilities?.commands ?? [])
+    if (!typed) return void send()
+    if (busy) return
+    if (typed.command === 'find_customer' && !typed.query) return setHint('Type a customer name after /find customer')
+    const label = typed.command === 'find_customer' ? '/find customer' : '/find inquiry'
+    setDraft('')
+    void submitCommand(typed.command, typed.query ? { query: typed.query } : {}, `${label} - ${typed.query || 'latest'}`)
+  }
+
   const onKeyDown: React.KeyboardEventHandler<HTMLTextAreaElement> = e => {
+    if (menuOpen) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        if (menuCommands.length > 0) {
+          const step = e.key === 'ArrowDown' ? 1 : -1
+          setMenuIndex(i => (i + step + menuCommands.length) % menuCommands.length)
+        }
+        return
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        closeMenu()
+        return
+      }
+      // Enter picks the highlighted command, unless a whole lookup is typed already ("/find inquiry")
+      if (e.key === 'Enter' && !e.shiftKey && !typedCommand(draft, capabilities?.commands ?? [])) {
+        e.preventDefault()
+        const picked = menuCommands[menuIndex]
+        if (picked) pickCommand(picked)
+        return
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
-      void send()
+      setMenuButtonOpen(false)
+      submitDraft()
     }
   }
 
@@ -240,25 +419,27 @@ export default function ChatAssistant({
 
   // ------- Quick commands: the form's fields go straight to the backend, no AI involved -------
   const closeCommand = () => {
+    resetForm()
     setActiveCmd(null)
     composerRef.current?.focus()
   }
 
-  /** Runs a quick command; true once the backend took it. */
-  const submitCommand = async (command: string, args: Record<string, unknown>, summary: string): Promise<boolean> => {
+  /** Runs a quick command; true once the backend took it. Only the open form's own command closes it. */
+  const submitCommand = async (command: string, args: Record<string, unknown>, summary: string, fromOpenForm = false): Promise<boolean> => {
     setBusy(true)
     push({ role: 'user', content: summary })
     try {
       const res = await runCommand(command, args, convId)
-      if (res.conv_id != null) setConvId(res.conv_id)
+      if (res.conv_id != null) { setConvId(res.conv_id); void loadChats() }
       if (res.kind === 'action' && res.action) {
         push({ role: 'assistant', content: '', actions: [res.action] })
       } else {
         const result = res.result ?? {}
         if (typeof result.form === 'string') push({ role: 'assistant', content: '', form: result as unknown as AssistantForm })
-        else push({ role: 'assistant', content: formatResult(command, result), variant: typeof result.error === 'string' ? 'warning' : undefined })
+        else push({ role: 'assistant', content: formatResult(command, result), markdown: true, variant: typeof result.error === 'string' ? 'warning' : undefined })
       }
-      closeCommand()
+      if (fromOpenForm) closeCommand()
+      else composerRef.current?.focus()
       return true
     } catch (err) {
       // The form stays open, so its fields can be fixed
@@ -270,9 +451,86 @@ export default function ChatAssistant({
     }
   }
 
+  const renderMessage = (m: ChatMessage) => (
+    <ChatBubble key={m.id} message={m} stepLabel={toolLabel}>
+      {m.actions?.map(a => (
+        <ActionCard
+          key={a.action_id}
+          action={a}
+          deciding={deciding === a.action_id}
+          problem={problems[a.action_id]}
+          onConfirm={() => void decide(a, true)}
+          onReject={() => void decide(a, false)}
+        />
+      ))}
+      {m.form?.form === 'new_booking' && (
+        <BookingForm
+          draft={m.form}
+          linerList={linerList}
+          busy={busy}
+          sent={!!m.formSent}
+          onSubmit={(args, summary) => void submitCommand('new_booking', args, summary)
+            .then(ok => { if (ok) update(m.id, msg => ({ ...msg, formSent: true })) })}
+        />
+      )}
+      {m.form?.form === 'release_message' && (
+        <ReleaseMessage bookingId={m.form.booking_id} message={m.form.values.message} />
+      )}
+      {m.choice && (
+        <ChoicePicker
+          choice={m.choice}
+          answered={m.choice.picked}
+          // Only the latest question can be answered
+          disabled={busy || m.id !== messages[messages.length - 1]?.id}
+          onPick={label => {
+            update(m.id, msg => ({ ...msg, choice: msg.choice && { ...msg.choice, picked: label } }))
+            void send(label)
+          }}
+        />
+      )}
+    </ChatBubble>
+  )
+
   const commands = QUICK_COMMANDS.filter(c => capabilities?.commands.includes(c.id))
   const command = QUICK_COMMANDS.find(c => c.id === activeCmd)
   const unavailable = capabilities?.unavailable_modules ?? []
+
+  // ------- The "/" menu -------
+  const typedFilter = menuFilter(draft)
+  const menuOpen = menuButtonOpen || (typedFilter !== null && menuDismissedFor !== draft)
+  const words = (typedFilter ?? '').trim().toLowerCase()
+  const menuCommands = words ? commands.filter(c => c.label.slice(1).toLowerCase().includes(words)) : commands
+  const closeMenu = () => {
+    setMenuButtonOpen(false)
+    setMenuDismissedFor(draft)
+  }
+  const pickCommand = (cmd: QuickCommand) => {
+    setMenuButtonOpen(false)
+    setMenuIndex(0)
+    if ((TYPED_COMMANDS as readonly string[]).includes(cmd.id)) {
+      setDraft(`${cmd.label} `)
+      composerRef.current?.focus()
+      return
+    }
+    const fromSlash = draft.startsWith('/')         // the "/new..." that opened the menu is done with
+    unlessFormFilled(() => {
+      resetForm()
+      if (fromSlash) setDraft('')
+      setActiveCmd(cmd.id)
+      setFormAt(messagesRef.current.length)
+      setCmdTs(nowStamp())
+      composerRef.current?.focus()
+    })
+  }
+  // A click outside the menu and the message box closes the menu
+  useEffect(() => {
+    if (!menuButtonOpen) return
+    const onDown = (e: MouseEvent) => {
+      if (!composerAreaRef.current?.contains(e.target as Node)) setMenuButtonOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [menuButtonOpen])
   const status = busy ? 'AI thinking...'
     : connection === 'online' ? 'AI online'
     : connection === 'connecting' ? 'Connecting...'
@@ -281,7 +539,7 @@ export default function ChatAssistant({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center justify-between border-0 border-b border-line-soft px-6 pt-4 pb-3">
+      <div className="flex items-center justify-between px-6 pt-4 pb-3">
         <div className="flex items-center gap-2">
           <Sparkles size={18} aria-hidden="true" className="text-primary" />
           <div>
@@ -311,125 +569,145 @@ export default function ChatAssistant({
       <div className="flex min-h-0 flex-1 gap-4">
         {/* ---- Chat column ---- */}
         <div className="relative flex min-h-[480px] flex-1 flex-col overflow-hidden rounded-card border border-line-soft bg-surface">
-          <div ref={scrollRef} className="flex flex-1 flex-col gap-4 overflow-y-auto px-6 py-5">
-            {messages.map(m => (
-              <ChatBubble key={m.id} message={m} stepLabel={toolLabel}>
-                {m.actions?.map(a => (
-                  <ActionCard
-                    key={a.action_id}
-                    action={a}
-                    deciding={deciding === a.action_id}
-                    problem={problems[a.action_id]}
-                    onConfirm={() => void decide(a, true)}
-                    onReject={() => void decide(a, false)}
-                  />
-                ))}
-                {m.form?.form === 'new_booking' && (
-                  <BookingForm
-                    draft={m.form}
-                    linerList={linerList}
+          <div ref={scrollRef} role="log" aria-label="Conversation" className="flex min-h-40 flex-1 flex-col gap-4 overflow-y-auto px-6 py-5">
+            {(command ? messages.slice(0, formAt) : messages).map(renderMessage)}
+            {/* The open form is the AI's turn where it was opened; the messages that fill it follow, grouped under it */}
+            {command && (
+              <>
+              <div ref={formTurnRef} className="scroll-mt-4">
+              <ChatBubble message={{ id: 'form', role: 'assistant', content: '', ts: cmdTs }}>
+                {isFillable(command.id) ? (
+                  <>
+                    <p className="m-0 text-control text-fg">Type the details in the chat and I'll fill this in.</p>
+                    <FormCard
+                      key={command.id}
+                      form={command.id}
+                      command={command}
+                      customers={customers}
+                      linerList={linerList}
+                      values={formValues}
+                      changed={changed}
+                      busy={busy}
+                      onChange={editForm}
+                      onSubmit={(args, summary) => void submitCommand(command.submitAs ?? command.id, args, summary, true)}
+                      onCancel={() => unlessFormFilled(closeCommand)}
+                    />
+                  </>
+                ) : (
+                  <CommandForm
+                    key={command.id}
+                    command={command}
                     busy={busy}
-                    sent={!!m.formSent}
-                    onSubmit={(args, summary) => void submitCommand('new_booking', args, summary)
-                      .then(ok => { if (ok) update(m.id, msg => ({ ...msg, formSent: true })) })}
-                  />
-                )}
-                {m.form?.form === 'release_message' && (
-                  <ReleaseMessage bookingId={m.form.booking_id} message={m.form.values.message} />
-                )}
-                {m.choice && (
-                  <ChoicePicker
-                    choice={m.choice}
-                    answered={m.choice.picked}
-                    // Only the latest question can be answered
-                    disabled={busy || m.id !== messages[messages.length - 1]?.id}
-                    onPick={label => {
-                      update(m.id, msg => ({ ...msg, choice: msg.choice && { ...msg.choice, picked: label } }))
-                      void send(label)
-                    }}
+                    onSubmit={(args, summary) => void submitCommand(command.submitAs ?? command.id, args, summary, true)}
+                    onClose={closeCommand}
                   />
                 )}
               </ChatBubble>
-            ))}
-          </div>
-
-          {/* Active form above the input */}
-          {command && (
-            <CommandForm
-              key={command.id}
-              command={command}
-              customers={customers}
-              linerList={linerList}
-              busy={busy}
-              onSubmit={(args, summary) => void submitCommand(command.submitAs ?? command.id, args, summary)}
-              onClose={closeCommand}
-            />
-          )}
-
-          <div className="flex items-end gap-3 border-0 border-t border-line-soft bg-canvas px-4 py-3.5">
-            <Textarea
-              ref={composerRef}
-              aria-label="Message"
-              value={draft}
-              onChange={e => setDraft(e.target.value)}
-              onKeyDown={onKeyDown}
-              placeholder="Ask a question, give an instruction or paste a carrier's rates - or use a quick command on the right. Enter to send."
-              rows={2}
-              className="max-h-60 min-h-8 flex-1 resize-none overflow-y-auto leading-normal"
-            />
-            <Button
-              variant="primary"
-              className="px-4"
-              icon={<Send size={12} aria-hidden="true" />}
-              onClick={() => { void send(); composerRef.current?.focus() }}
-              disabled={!draft.trim() || busy}
-            >
-              {busy ? 'Waiting...' : 'Send'}
-            </Button>
-          </div>
-        </div>
-
-        {/* ---- Quick Commands sidebar ---- */}
-        <div className="flex w-[210px] shrink-0 flex-col overflow-hidden rounded-card border border-line-soft bg-surface max-[1080px]:hidden">
-          <div className="flex items-center gap-1.5 border-0 border-b border-line-soft px-3.5 py-3 text-label font-bold tracking-label text-fg-label uppercase">
-            <ChevronRight size={13} aria-hidden="true" />
-            <span>Quick Commands</span>
-          </div>
-          <div className="flex flex-1 flex-col gap-1 overflow-y-auto p-2">
-            {commands.map(cmd => {
-              const active = activeCmd === cmd.id
-              return (
-                <button
-                  key={cmd.id}
-                  type="button"
-                  className={cn(
-                    'group flex w-full items-center gap-1.5 rounded-card border border-transparent bg-transparent px-2 py-2 text-left font-sans text-control transition-colors hover:border-line-soft hover:bg-surface-hover',
-                    active && 'border-primary bg-primary-subtle hover:border-primary hover:bg-primary-subtle',
-                  )}
-                  onClick={() => setActiveCmd(cmd.id)}
-                  title={cmd.description}
-                >
-                  <span className="flex size-5.5 shrink-0 items-center justify-center" style={{ color: cmd.color }} aria-hidden="true">{cmd.icon}</span>
-                  <span className={cn('font-mono font-semibold whitespace-nowrap', active ? 'text-primary' : 'text-fg-label group-hover:text-fg')}>{cmd.label}</span>
-                </button>
-              )
-            })}
-            {commands.length === 0 && (
-              <p className="m-0 px-2 py-2 text-label text-fg-muted">
-                {connection === 'online' ? 'No quick commands for your role yet.' : 'Quick commands appear once the AI assistant is online.'}
-              </p>
+              </div>
+              {messages.length > formAt && (
+                <div role="group" aria-label={`Filling ${command.label}`} className="ml-10 flex flex-col gap-4 border-0 border-l-2 border-primary-subtle pl-4">
+                  {messages.slice(formAt).map(renderMessage)}
+                </div>
+              )}
+              </>
             )}
           </div>
-          {unavailable.length > 0 && (
-            <div role="status" className="flex gap-1.5 border-0 border-t border-line-soft bg-warning-bg px-3.5 py-2.5 text-label leading-normal text-fg">
-              <AlertTriangle size={12} aria-hidden="true" className="mt-0.5 shrink-0 text-warning" />
-              <span>Unavailable right now: {unavailable.map(m => m.replace(/_/g, ' ')).join(', ')}. Everything else works.</span>
+
+          <div ref={composerAreaRef} className="relative border-0 border-t border-line-soft bg-canvas px-4 py-3.5">
+            {menuOpen && (
+              <SlashMenu
+                id={menuId}
+                commands={menuCommands}
+                activeIndex={Math.min(menuIndex, menuCommands.length - 1)}
+                unavailable={unavailable}
+                emptyText={
+                  connection !== 'online' ? 'Commands appear once the AI assistant is online.'
+                    : commands.length === 0 ? 'No commands for your role yet.'
+                    : 'No command matches.'
+                }
+                onPick={pickCommand}
+              />
+            )}
+            {/* One box, like a chat app's: the "/" button, the message and Send share a line the height of a button */}
+            <div className="flex items-end gap-1 rounded-card border border-line bg-surface p-1 transition-colors focus-within:border-primary focus-within:shadow-[var(--shadow-focus)]">
+              <Button
+                variant="ghost"
+                className="w-8 shrink-0 px-0 text-fg-muted hover:text-fg"
+                aria-label="Commands"
+                aria-haspopup="listbox"
+                aria-expanded={menuOpen}
+                icon={<SquareSlash size={16} aria-hidden="true" />}
+                onClick={() => {
+                  if (menuOpen) closeMenu()
+                  else { setMenuButtonOpen(true); setMenuIndex(0) }
+                  composerRef.current?.focus()
+                }}
+              />
+              <textarea
+                ref={composerRef}
+                aria-label="Message"
+                aria-controls={menuOpen ? menuId : undefined}
+                aria-activedescendant={menuOpen && menuCommands[menuIndex] ? optionId(menuId, menuCommands[menuIndex].id) : undefined}
+                value={draft}
+                onChange={e => { setDraft(e.target.value); setMenuIndex(0); setHint(null) }}
+                onKeyDown={onKeyDown}
+                placeholder={command && isFillable(command.id)
+                  ? `Tell me what to put in the ${command.label} form, e.g. "${FORM_HINT[command.id]}". Enter to send.`
+                  : "Ask a question, give an instruction or paste a carrier's rates. Type / for commands, Enter to send."}
+                rows={1}
+                className="max-h-60 min-h-8 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-1.5 py-1.5 font-sans text-control leading-5 text-fg outline-none placeholder:text-fg-muted focus-visible:shadow-none"
+              />
+              <Button
+                variant="primary"
+                className="shrink-0 px-4"
+                icon={<Send size={12} aria-hidden="true" />}
+                onClick={() => { submitDraft(); composerRef.current?.focus() }}
+                disabled={!draft.trim() || busy}
+              >
+                {busy ? 'Waiting...' : 'Send'}
+              </Button>
             </div>
-          )}
-          <div className="border-0 border-t border-line-soft px-3.5 py-2.5 text-label leading-normal text-fg-muted">
-            Click a command to open a structured form. Look-ups answer at once; anything to save waits for your Confirm.
+            {hint && <p role="status" className="m-0 mt-1.5 pl-10 text-label text-warning">{hint}</p>}
           </div>
         </div>
+
+        <ChatHistory
+          chats={chats}
+          problem={connection === 'online' ? chatsProblem : 'Your chats show here once the AI assistant is online.'}
+          currentId={convId}
+          hasMore={moreChats}
+          loadingMore={loadingMore}
+          busy={busy}
+          onOpen={id => { if (id !== convId) unlessFormFilled(() => void openChat(id)) }}
+          onNew={() => unlessFormFilled(newChat)}
+          onMore={() => void loadOlderChats()}
+          onPin={(id, pinned) => void pinChat(id, pinned)}
+          onDelete={id => void deleteChat(id)}
+        />
+        <Modal
+          isOpen={discarding !== null}
+          onClose={() => setDiscarding(null)}
+          title="Discard this form?"
+          size="sm"
+          footer={(
+            <>
+              <Button onClick={() => setDiscarding(null)}>Keep editing</Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  const then = discarding
+                  focusAfterDialog.current = true
+                  setDiscarding(null)
+                  then?.()
+                }}
+              >
+                Discard
+              </Button>
+            </>
+          )}
+        >
+          <p className="m-0 text-control text-fg">The details you gave for {command?.label} will be lost.</p>
+        </Modal>
       </div>
     </div>
   )
@@ -447,7 +725,7 @@ function ChatBubble({ message, stepLabel, children }: { message: ChatMessage; st
   // Still working and nothing to show yet: the live steps take the reply's place
   const working = !!message.pending && !content && !message.actions?.length && !message.choice && !message.form
   return (
-    <div className={cn('flex max-w-full items-start gap-3', isUser && 'justify-end')}>
+    <div data-turn={message.role} className={cn('flex max-w-full items-start gap-3', isUser && 'justify-end')}>
       <div
         aria-hidden="true"
         className={cn(
@@ -481,6 +759,9 @@ function ChatBubble({ message, stepLabel, children }: { message: ChatMessage; st
           >
             {message.markdown ? <AssistantText text={displayText(content)} /> : displayText(content)}
           </div>
+        )}
+        {content && !isUser && !message.pending && (
+          <CopyReply text={message.markdown ? copyText(displayText(content)) : displayText(content)} />
         )}
         {children}
       </div>

@@ -199,4 +199,14 @@ describe('BookingForm', () => {
     expect(within(form()).getByText('Sent. Confirm it on the card below.')).toBeInTheDocument()
     expect(within(form()).queryByRole('button', { name: 'Send' })).not.toBeInTheDocument()
   })
+
+  it('shows the booking as a sentence the user could have typed, kept up to date', async () => {
+    const { user } = renderForm()
+    const note = () => screen.getByRole('note', { name: 'Suggested prompt' })
+    expect(note()).toHaveTextContent(`Book inquiry ${DRAFT.inq_id} on`)
+    const voyage = screen.getByLabelText(/^Voyage/)
+    await user.clear(voyage)
+    await user.type(voyage, '99X')
+    expect(note()).toHaveTextContent('voyage 99X')
+  })
 })
