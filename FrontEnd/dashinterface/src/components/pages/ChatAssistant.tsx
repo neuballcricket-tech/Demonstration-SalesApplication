@@ -7,10 +7,11 @@ import {
   confirmAction, createConversation, getAction, getCapabilities, rejectAction, runCommand, sendMessage,
   type AssistantAction, type AssistantCapabilities, type AssistantChoice, type AssistantError, type AssistantEvent,
 } from '../../api/assistant'
-import { apiDiscardRateUpload } from '../../api'
 import { Button, Textarea } from '../ui'
 import { cn } from '../../lib/cn'
 import ActionCard from './chatAssistant/ActionCard'
+import AgentSteps from './chatAssistant/AgentSteps'
+import { applyStepEvent, type AgentStep } from './chatAssistant/steps'
 import ChoicePicker from './chatAssistant/ChoicePicker'
 import CommandForm from './chatAssistant/CommandForm'
 import { QUICK_COMMANDS, formatResult } from './chatAssistant/commands'
@@ -33,8 +34,8 @@ interface ChatMessage {
   variant?: 'danger' | 'warning'
   /** The reply is still arriving. */
   pending?: boolean
-  /** What the assistant looked up on the way to the reply. */
-  tools?: string[]
+  /** What the assistant did on the way to the reply, as it happens. */
+  steps?: AgentStep[]
   /** What the assistant wants to save, each waiting for Confirm or Reject. */
   actions?: AssistantAction[]
   /** A question to answer by picking one of its options; `picked` once answered. */
@@ -136,13 +137,8 @@ export default function ChatAssistant({
   const toolLabel = (name: string) => capabilities?.tools.find(t => t.name === name)?.label ?? name.replace(/_/g, ' ')
 
   const onEvent = (replyId: string, e: AssistantEvent) => {
+    update(replyId, m => ({ ...m, steps: applyStepEvent(m.steps ?? [], e) }))
     switch (e.event) {
-      case 'tool':
-        update(replyId, m => ({
-          ...m,
-          tools: [...(m.tools ?? []), e.data.status === 'ok' ? toolLabel(e.data.name) : `${toolLabel(e.data.name)} (${e.data.status.replace(/_/g, ' ')})`],
-        }))
-        break
       case 'action_proposed':
         update(replyId, m => ({ ...m, actions: [...(m.actions ?? []), e.data.action] }))
         break
@@ -195,6 +191,7 @@ export default function ChatAssistant({
       update(replyId, m => ({
         ...m,
         pending: false,
+        steps: m.steps?.map(s => s.status === 'running' ? { ...s, status: 'ok' } : s),
         content: m.content || (m.actions?.length || m.choice ? '' : "The AI assistant didn't respond. Please try again."),
         variant: m.content || m.actions?.length || m.choice ? m.variant : 'danger',
       }))
@@ -219,10 +216,6 @@ export default function ChatAssistant({
       const decided = await (approve ? confirmAction : rejectAction)(action.action_id)
       updateAction(decided)
       if (decided.status === 'executed') onRefreshData?.()
-      // Rejected pasted rates: the rates the AI read for the card are thrown away too
-      if (decided.status === 'rejected' && action.tool_name === 'submit_rate_text' && action.preview.upload_id != null) {
-        apiDiscardRateUpload(action.preview.upload_id).catch(() => {})
-      }
     } catch (err) {
       setProblems(prev => ({ ...prev, [action.action_id]: errorMessage(err) }))
       // It may have been decided or have expired meanwhile
@@ -303,7 +296,7 @@ export default function ChatAssistant({
         <div className="relative flex min-h-[480px] flex-1 flex-col overflow-hidden rounded-card border border-line-soft bg-surface">
           <div ref={scrollRef} className="flex flex-1 flex-col gap-4 overflow-y-auto px-6 py-5">
             {messages.map(m => (
-              <ChatBubble key={m.id} message={m}>
+              <ChatBubble key={m.id} message={m} stepLabel={toolLabel}>
                 {m.actions?.map(a => (
                   <ActionCard
                     key={a.action_id}
@@ -418,10 +411,11 @@ export default function ChatAssistant({
 // Display only: messages (and the state they are stored in) keep their original punctuation.
 const displayText = (text: string) => text.replace(/—/g, '-')
 
-function ChatBubble({ message, children }: { message: ChatMessage; children?: React.ReactNode }) {
+function ChatBubble({ message, stepLabel, children }: { message: ChatMessage; stepLabel?: (name: string) => string; children?: React.ReactNode }) {
   const isUser = message.role === 'user'
-  const thinking = message.pending && !message.content
   const content = message.content
+  // Still working and nothing to show yet: the live steps take the reply's place
+  const working = !!message.pending && !content && !message.actions?.length && !message.choice
   return (
     <div className={cn('flex max-w-full items-start gap-3', isUser && 'justify-end')}>
       <div
@@ -438,15 +432,8 @@ function ChatBubble({ message, children }: { message: ChatMessage; children?: Re
           <span className="font-bold text-fg-label">{isUser ? 'You' : 'AI Assistant'}</span>
           <span>{message.ts}</span>
         </div>
-        {message.tools && message.tools.length > 0 && (
-          <div className="text-label text-fg-muted">Looked up: {message.tools.join(', ')}</div>
-        )}
-        {thinking && (
-          <div role="status" aria-label="Thinking" className="flex h-10 items-center gap-1 rounded-card border border-line-soft bg-canvas px-3.5">
-            {[0, 150, 300].map(delay => (
-              <span key={delay} aria-hidden="true" className="size-1.5 rounded-full bg-fg-muted motion-safe:animate-bounce" style={{ animationDelay: `${delay}ms` }} />
-            ))}
-          </div>
+        {(working || (message.steps?.length ?? 0) > 0) && (
+          <AgentSteps steps={message.steps ?? []} working={working} label={stepLabel ?? (name => name.replace(/_/g, ' '))} />
         )}
         {content && (
           <div

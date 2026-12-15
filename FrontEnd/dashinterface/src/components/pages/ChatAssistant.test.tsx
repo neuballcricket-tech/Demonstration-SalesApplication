@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { I18nProvider } from 'react-aria-components'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -128,7 +128,7 @@ describe('Command Center thread and composer', () => {
     await user.type(composer(), 'Show me Acme')
     await user.keyboard('{Enter}')
 
-    expect(await screen.findByRole('status', { name: 'Thinking' })).toBeInTheDocument()
+    expect(await screen.findByRole('status', { name: 'Thinking…' })).toBeInTheDocument()
     expect(calls('POST /assistant/conversations/7/messages')).toEqual([{ text: 'Show me Acme' }])
     expect(composer()).toHaveValue('')
     expect(composer()).toHaveFocus()
@@ -136,14 +136,18 @@ describe('Command Center thread and composer', () => {
     expect(screen.getByText('AI thinking...')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Waiting...' })).toBeDisabled()
 
-    await act(async () => { stream.enqueue(encode(sse(['tool', { name: 'find_customers', status: 'ok' }]))) })
-    expect(await screen.findByText('Looked up: Find customers')).toBeInTheDocument()
+    // Each step shows while it runs, then is ticked off while the AI thinks again
+    await act(async () => { stream.enqueue(encode(sse(['step', { id: 'c1', name: 'find_customers', status: 'running' }]))) })
+    expect(await screen.findByRole('status', { name: 'Looking up customers…' })).toBeInTheDocument()
+    await act(async () => { stream.enqueue(encode(sse(['tool', { id: 'c1', name: 'find_customers', status: 'ok' }]))) })
+    expect(await screen.findByRole('status', { name: 'Thinking…' })).toHaveTextContent('Looked up customers')
     // An event split across chunks still arrives whole
     await act(async () => { stream.enqueue(encode('event: delta\ndata: {"text": "Acme Exports Ltd is #1."}')) })
     await act(async () => { stream.enqueue(encode('\n\n' + sse(['done', { message_id: 3, input_tokens: 10, output_tokens: 5 }]))); stream.close() })
 
     expect(await screen.findByText('Acme Exports Ltd is #1.')).toBeInTheDocument()
-    expect(screen.queryByRole('status', { name: 'Thinking' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.getByText('1 step')).toBeInTheDocument()                     // folded away once answered
     expect(await screen.findByText('AI online')).toBeInTheDocument()
     // A look-up changes nothing, so the page's data is not reloaded
     expect(onRefreshData).not.toHaveBeenCalled()
@@ -289,6 +293,27 @@ describe('Command Center pickers', () => {
     expect(calls('POST /assistant/conversations/7/messages')[1]).toEqual({ text: 'Tariff' })
     expect(within(picker).queryByRole('button', { name: 'NAC' })).not.toBeInTheDocument()
   })
+
+  it('offers answers to any question as buttons, and a typed answer works too', async () => {
+    let turn = 0
+    const { calls } = online({
+      'POST /assistant/conversations/7/messages': () => new Response(++turn === 1
+        ? sse(['choice', { pick: 'answer', question: 'Which Colombo do you mean?',
+            options: [{ value: 'Colombo, Sri Lanka', label: 'Colombo, Sri Lanka' }, { value: 'Colombo, Brazil', label: 'Colombo, Brazil' }] }],
+          ['done', { message_id: null }])
+        : sse(['delta', { text: 'Got it.' }], ['done', { message_id: null }])),
+    })
+    const { user } = await renderPage('Sales')
+    await user.type(composer(), 'rates CMB to HAM{Enter}')
+    const picker = await screen.findByRole('group', { name: 'Which Colombo do you mean?' })
+    expect(within(picker).getAllByRole('button').map(b => b.textContent)).toEqual(['Colombo, Sri Lanka', 'Colombo, Brazil'])
+    expect(within(picker).getByText('Or type your own answer.')).toBeInTheDocument()
+    await user.type(composer(), 'the one in Sri Lanka{Enter}')
+    expect(await screen.findByText('Got it.')).toBeInTheDocument()
+    expect(calls('POST /assistant/conversations/7/messages')[1]).toEqual({ text: 'the one in Sri Lanka' })
+    expect(within(picker).getByRole('button', { name: 'Colombo, Brazil' })).toBeDisabled()       // only the latest question
+    expect(within(picker).queryByText('Or type your own answer.')).not.toBeInTheDocument()
+  })
 })
 
 describe('Command Center confirm cards', () => {
@@ -329,7 +354,7 @@ describe('Command Center confirm cards', () => {
     expect(onRefreshData).not.toHaveBeenCalled()
   })
 
-  it('throws away the rates the AI read when a rates card is rejected', async () => {
+  it('rejects a rates card and leaves throwing away what was read to the server', async () => {
     const rates = action({ tool_name: 'submit_rate_text', preview: { title: 'Save rates to Rate List', upload_id: 9,
       fields: [{ label: 'Carrier', value: 'MSC' }, { label: 'Rate type', value: 'Tariff' }] } })
     const { calls } = online({
@@ -344,7 +369,8 @@ describe('Command Center confirm cards', () => {
     expect(await within(card).findByText('Reading the rates...')).toBeInTheDocument()
     await user.click(within(card).getByRole('button', { name: 'Reject' }))
     expect(await within(card).findByText('Rejected. Nothing was saved.')).toBeInTheDocument()
-    await waitFor(() => expect(calls('POST /rates/tariff-uploads/9/discard')).toHaveLength(1))
+    expect(calls('POST /assistant/actions/5/reject')).toHaveLength(1)
+    expect(calls('POST /rates/tariff-uploads/9/discard')).toHaveLength(0)        // the backend discards it on reject
   })
 
   it('says why a Confirm failed and shows where the action stands', async () => {

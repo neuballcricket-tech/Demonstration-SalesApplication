@@ -155,6 +155,21 @@
     border-color: var(--color-primary);
   }
 
+  /* Text that shimmers while the AI assistant works on it */
+  .ai-shimmer {
+    background: linear-gradient(90deg, var(--color-fg-muted) 35%, var(--color-fg) 50%, var(--color-fg-muted) 65%);
+    background-size: 300% 100%;
+    background-clip: text;
+    -webkit-background-clip: text;
+    color: transparent;
+    animation: ai-shimmer 1.8s linear infinite;
+  }
+
+  @keyframes ai-shimmer {
+    from { background-position: 100% 0; }
+    to { background-position: 0 0; }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,

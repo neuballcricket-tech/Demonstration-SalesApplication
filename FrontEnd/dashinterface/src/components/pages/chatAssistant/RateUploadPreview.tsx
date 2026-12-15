@@ -86,6 +86,15 @@ export function RateUploadPreview({ uploadId, carrierName, rateType, reloadKey, 
     )
   }
 
+  // Nothing in the message was read as a rate: no terms, lane or grid to show
+  if (review.rows.length === 0) {
+    return (
+      <p className="m-0 text-control text-danger">
+        No rates were found in the message. Reject this card and paste the rates again.
+      </p>
+    )
+  }
+
   const sheet = review.sheets.length === 1 ? review.sheets[0] : undefined
   const drawn = lines.slice(0, ROUTES_SHOWN)
   const setLane = async (value: string) => {

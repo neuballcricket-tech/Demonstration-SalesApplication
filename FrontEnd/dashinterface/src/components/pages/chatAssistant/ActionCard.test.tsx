@@ -79,6 +79,16 @@ describe('ActionCard for pasted rates', () => {
     expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled()
   })
 
+  it('says plainly when the message held no rates, without empty terms or a trade lane', async () => {
+    api.apiGetRateUpload.mockResolvedValue(status('review'))
+    api.apiGetRateUploadReview.mockResolvedValue(review({ rows: [] }))
+    renderCard(rateAction())
+    expect(await screen.findByText('No rates were found in the message. Reject this card and paste the rates again.')).toBeInTheDocument()
+    expect(screen.queryByText('varies')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Trade lane')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled()
+  })
+
   it('reports what was saved', () => {
     renderCard(rateAction({ status: 'executed', result: { upload_id: 7, inserted: 4, updated: 1, unchanged: 0, trimmed: 1 } }))
     expect(screen.getByRole('status')).toHaveTextContent('Saved to the Rate List: 4 new, 1 updated, 0 unchanged.')

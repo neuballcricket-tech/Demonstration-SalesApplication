@@ -11,7 +11,8 @@ interface ChoicePickerProps {
   onPick: (label: string) => void
 }
 
-/** A question from the assistant with every option to pick from: a searchable list for carriers, buttons for short lists. */
+/** A question from the assistant with options to pick from: a searchable list for carriers, buttons for short lists.
+ * Any other question ('answer') suggests a few answers; the user can type their own in the chat box instead. */
 export default function ChoicePicker({ choice, answered, disabled, onPick }: ChoicePickerProps) {
   const [text, setText] = useState('')
   const questionId = useId()
@@ -26,10 +27,11 @@ export default function ChoicePicker({ choice, answered, disabled, onPick }: Cho
           value={text} onChange={setText} items={items} allowsCustomValue={false} menuTrigger="focus"
           isDisabled={disabled} onPick={onPick} />
       ) : (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {choice.options.map(o => (
             <Button key={o.value} size="sm" disabled={disabled} onClick={() => onPick(o.label)}>{o.label}</Button>
           ))}
+          {choice.pick === 'answer' && !disabled && <span className="text-label text-fg-muted">Or type your own answer.</span>}
         </div>
       )}
     </div>

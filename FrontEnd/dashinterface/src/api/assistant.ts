@@ -48,14 +48,16 @@ export interface CommandResult {
 
 /** A question the assistant asks with every option to pick from; the pick is the user's next message. */
 export interface AssistantChoice {
-  pick: 'carrier' | 'rate_type'
+  /** 'answer': any question, with likely answers as buttons; the user may type their own instead. */
+  pick: 'carrier' | 'rate_type' | 'answer'
   question: string
   options: { value: string; label: string }[]
 }
 
 /** The server-sent events of one chat turn. */
 export type AssistantEvent =
-  | { event: 'tool'; data: { name: string; status: string; detail?: Record<string, unknown> } }
+  | { event: 'step'; data: { id: string; name: string; status: 'running'; about?: string } }
+  | { event: 'tool'; data: { id?: string; name: string; status: string; detail?: Record<string, unknown> } }
   | { event: 'action_proposed'; data: { action: AssistantAction } }
   | { event: 'choice'; data: AssistantChoice }
   | { event: 'delta'; data: { text: string } }
