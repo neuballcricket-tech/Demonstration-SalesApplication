@@ -47,14 +47,15 @@ export default function BookingForm({ draft, linerList, busy, sent, onSubmit }: 
   const [rateRemark, setRateRemark] = useState(str(v.rate_remark))
   const [commodity, setCommodity] = useState(str(v.commodity))
   const [hsCode, setHsCode] = useState(str(v.hs_code))
-  const [contractNo, setContractNo] = useState('')
-  const [raNumber, setRaNumber] = useState('')
-  const [routing, setRouting] = useState('')
-  const [blType, setBlType] = useState('')
-  const [bookingType, setBookingType] = useState('')
-  const [reeferTemp, setReeferTemp] = useState('')
-  const [deliveryAgent, setDeliveryAgent] = useState('')
-  const [notes, setNotes] = useState('')
+  // Not in the quotation; the AI fills them in when the user's message says them
+  const [contractNo, setContractNo] = useState(str(v.contract_no))
+  const [raNumber, setRaNumber] = useState(str(v.ra_number))
+  const [routing, setRouting] = useState(str(v.specific_routing))
+  const [blType, setBlType] = useState(str(v.bl_type))
+  const [bookingType, setBookingType] = useState(str(v.booking_type))
+  const [reeferTemp, setReeferTemp] = useState(str(v.reefer_temp))
+  const [deliveryAgent, setDeliveryAgent] = useState(str(v.delivery_agent))
+  const [notes, setNotes] = useState(str(v.notes))
   const [containers, setContainers] = useState<ContainerRow[]>(() => {
     const given = Array.isArray(v.containers) ? v.containers as { container_type?: string; qty?: number }[] : []
     const rows = given.map(c => ({ type: (c.container_type ?? '40HC') as ContainerType, qty: Math.max(1, Number(c.qty) || 1) }))
@@ -69,8 +70,8 @@ export default function BookingForm({ draft, linerList, busy, sent, onSubmit }: 
   }))
   const pickCommodity = (value: string) => {
     setCommodity(value)
-    const hs = draft.commodities.find(c => String(c.com_id) === value)?.hs_code
-    if (hs) setHsCode(hs)
+    // The HS code belongs to the commodity: a commodity without one leaves it for the user to enter
+    setHsCode(draft.commodities.find(c => String(c.com_id) === value)?.hs_code ?? '')
   }
   const updateContainer = (idx: number, patch: Partial<ContainerRow>) =>
     setContainers(prev => prev.map((c, i) => i === idx ? { ...c, ...patch } : c))

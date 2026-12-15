@@ -149,6 +149,32 @@ describe('BookingForm', () => {
     })
   })
 
+  it('keeps what the AI filled in from the message', () => {
+    renderForm({
+      ...DRAFT,
+      values: {
+        ...DRAFT.values, bl_type: 'SEAWAY_BILL', notes: 'Morning slot', contract_no: 'C-26', ra_number: 'RA-1',
+        specific_routing: 'via Colombo', booking_type: 'FAK', reefer_temp: '-18C', delivery_agent: 'Will advise',
+      },
+    })
+    expect(within(form()).getByRole('button', { name: /^Seaway Bill B\/L Type$/ })).toBeInTheDocument()
+    expect(within(form()).getByRole('button', { name: /^FAK Booking Type$/ })).toBeInTheDocument()
+    expect(box('Notes')).toHaveValue('Morning slot')
+    expect(box('Contract No')).toHaveValue('C-26')
+    expect(box('RA No')).toHaveValue('RA-1')
+    expect(box('Specific Routing')).toHaveValue('via Colombo')
+    expect(box('Reefer / PTI')).toHaveValue('-18C')
+    expect(box('Delivery Agent')).toHaveValue('Will advise')
+    expect(within(form()).queryByText(/^Missing:/)).not.toBeInTheDocument()
+  })
+
+  it('clears the HS code when the picked commodity has none', async () => {
+    const { user } = renderForm({ ...DRAFT, commodities: [...DRAFT.commodities, { com_id: 11, name: 'Copra', hs_code: null }] })
+    await pick(user, 'Commodity', 'Copra')
+    expect(box('HS Code')).toHaveValue('')
+    expect(within(form()).getByText('Missing: HS Code, B/L Type, Notes')).toBeInTheDocument()
+  })
+
   it('lists the accepted options when they disagree', () => {
     renderForm({
       ...DRAFT,
