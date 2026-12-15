@@ -1,0 +1,165 @@
+import { apiRenewSignIn, backendSignIn } from './auth'
+import { BASE, formatBackendError, getSessionBearerToken } from './client'
+
+// ---------------------------------------------------------------------------
+// AI assistant (/assistant). Every call needs the signed-in user's token: the backend decides
+// what the user may do from it, never from anything the page sends.
+// ---------------------------------------------------------------------------
+
+export interface ActionPreview {
+  title: string
+  fields: { label: string; value: unknown }[]
+  note?: string
+  /** Pasted rates: the upload the AI is reading them into, shown on the card as they will be saved. */
+  upload_id?: number
+}
+
+export type ActionStatus = 'proposed' | 'executing' | 'executed' | 'rejected' | 'failed' | 'expired'
+
+/** Something the assistant wants to save. Nothing happens until the user confirms it. */
+export interface AssistantAction {
+  action_id: number
+  conv_id: number
+  tool_name: string
+  args: Record<string, unknown>
+  preview: ActionPreview
+  status: ActionStatus
+  result: Record<string, unknown> | null
+  error: Record<string, unknown> | null
+  expires_at: string
+}
+
+export interface AssistantCapabilities {
+  roles: string[]
+  permissions: string[]
+  tools: { name: string; label: string; kind: 'read' | 'write'; description: string }[]
+  /** The quick-command forms this user may use. */
+  commands: string[]
+  /** Parts of the backend that are down; their chat actions fail, the rest still works. */
+  unavailable_modules: string[]
+}
+
+export interface CommandResult {
+  kind: 'action' | 'result'
+  conv_id: number | null
+  action: AssistantAction | null
+  result: Record<string, unknown> | null
+}
+
+/** A question the assistant asks with every option to pick from; the pick is the user's next message. */
+export interface AssistantChoice {
+  pick: 'carrier' | 'rate_type'
+  question: string
+  options: { value: string; label: string }[]
+}
+
+/** The server-sent events of one chat turn. */
+export type AssistantEvent =
+  | { event: 'tool'; data: { name: string; status: string; detail?: Record<string, unknown> } }
+  | { event: 'action_proposed'; data: { action: AssistantAction } }
+  | { event: 'choice'; data: AssistantChoice }
+  | { event: 'delta'; data: { text: string } }
+  | { event: 'error'; data: { error: string; message: string } }
+  | { event: 'done'; data: { message_id: number | null; input_tokens: number; output_tokens: number } }
+
+/** The error carries the HTTP status and the backend's error code (e.g. "action_rejected"). */
+export type AssistantError = Error & { status: number; code?: string }
+
+async function assistantError(method: string, path: string, res: Response): Promise<never> {
+  const body = await res.json().catch(() => null) as { detail?: unknown } | null
+  console.error(`${method} ${path} failed ${res.status}:`, body)
+  const detail = body?.detail as { error?: string; fields?: { loc?: unknown[]; msg?: string }[] } | undefined
+  let message = formatBackendError(res.status, body)
+  // A command's form fields that failed validation (422 invalid_arguments)
+  if (Array.isArray(detail?.fields) && detail.fields.length > 0) {
+    message += ': ' + detail.fields.map(f => [Array.isArray(f.loc) ? f.loc.join('.') : '', f.msg].filter(Boolean).join(' ')).join('; ')
+  }
+  throw Object.assign(new Error(message), { status: res.status, code: typeof detail?.error === 'string' ? detail.error : undefined })
+}
+
+async function request(method: 'GET' | 'POST', path: string, body?: unknown, timeoutMs = 30_000): Promise<Response> {
+  const send = async () => {
+    await backendSignIn()
+    const token = getSessionBearerToken()
+    const headers: Record<string, string> = {}
+    if (body !== undefined) headers['Content-Type'] = 'application/json'
+    if (token) headers.Authorization = `Bearer ${token}`
+    return fetch(`${BASE}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+  }
+  let res = await send()
+  // The token has expired: sign in again once and repeat the call
+  if (res.status === 401 && await apiRenewSignIn()) res = await send()
+  if (!res.ok) await assistantError(method, path, res)
+  return res
+}
+
+export async function getCapabilities(): Promise<AssistantCapabilities> {
+  return (await request('GET', '/assistant/capabilities')).json()
+}
+
+export async function createConversation(): Promise<{ conv_id: number }> {
+  return (await request('POST', '/assistant/conversations', {})).json()
+}
+
+export async function getAction(actionId: number): Promise<AssistantAction> {
+  return (await request('GET', `/assistant/actions/${actionId}`)).json()
+}
+
+export async function confirmAction(actionId: number): Promise<AssistantAction> {
+  return (await request('POST', `/assistant/actions/${actionId}/confirm`, {}, 60_000)).json()
+}
+
+export async function rejectAction(actionId: number): Promise<AssistantAction> {
+  return (await request('POST', `/assistant/actions/${actionId}/reject`, {})).json()
+}
+
+/** A quick-command form: read commands answer at once, write commands come back as an action to confirm. */
+export async function runCommand(command: string, args: Record<string, unknown>, convId: number | null): Promise<CommandResult> {
+  return (await request('POST', '/assistant/commands', { command, args, conv_id: convId }, 60_000)).json()
+}
+
+/** One `event:` / `data:` block of the stream, or null when it carries no data. */
+function parseEvent(block: string): AssistantEvent | null {
+  let event = 'message'
+  const data: string[] = []
+  for (const line of block.split(/\r?\n/)) {
+    if (line.startsWith('event:')) event = line.slice(6).trim()
+    else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''))
+  }
+  if (data.length === 0) return null
+  try {
+    return { event, data: JSON.parse(data.join('\n')) } as AssistantEvent
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Sends a chat message and calls onEvent for each event as it arrives. A turn makes real AI calls
+ * and can take half a minute. Resolves when the stream ends; rejects if the request fails.
+ */
+export async function sendMessage(convId: number, text: string, onEvent: (e: AssistantEvent) => void): Promise<void> {
+  const res = await request('POST', `/assistant/conversations/${convId}/messages`, { text }, 120_000)
+  if (!res.body) return
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    buffer += decoder.decode(value, { stream: !done })
+    let end: RegExpExecArray | null
+    while ((end = /\r?\n\r?\n/.exec(buffer))) {
+      const event = parseEvent(buffer.slice(0, end.index))
+      buffer = buffer.slice(end.index + end[0].length)
+      if (event) onEvent(event)
+    }
+    if (done) break
+  }
+  const last = parseEvent(buffer)
+  if (last) onEvent(last)
+}

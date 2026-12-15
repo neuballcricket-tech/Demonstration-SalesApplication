@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LinerRecord } from '../../types'
@@ -180,14 +180,12 @@ describe('RecordRate Excel upload', () => {
     expect(api.apiCreateRateUpload).not.toHaveBeenCalled()
   })
 
-  it('reads a carrier file in the background, then confirms a change group and shows the review', async () => {
+  it('reads a carrier file in the background, then shows the review and saves it in one step', async () => {
     api.apiCreateRateUpload.mockResolvedValue({ ...STATUS, status: 'queued' })
     api.apiGetRateUpload.mockResolvedValue({ ...STATUS, status: 'review' })
-    api.apiGetRateUploadReview.mockResolvedValueOnce(REVIEW).mockResolvedValue({
-      ...REVIEW, groups: [], blockers: 0, can_approve: true,
-      rows: [{ ...ROW, blocked: false, flags: [flag('price_change', 'confirm', 6)] }],
-    })
+    api.apiGetRateUploadReview.mockResolvedValue(REVIEW)
     api.apiConfirmUploadFlags.mockResolvedValue({ message: '1 flag(s) confirmed' })
+    api.apiApproveRateUpload.mockResolvedValue({ upload_id: 7, inserted: 0, updated: 1, unchanged: 0, trimmed: 1, excluded: 0, tar_ids: [5] })
     const { user, container } = await renderRecordRate()
     await openBulk(user)
     await pickCarrierFormat(user)
@@ -197,13 +195,23 @@ describe('RecordRate Excel upload', () => {
     expect(api.apiCreateRateUpload).toHaveBeenCalledWith(expect.any(File), 1)
     expect(await screen.findByText(/Reading/)).toBeInTheDocument()
 
-    expect(await screen.findByText('Changes to confirm', {}, { timeout: 5000 })).toBeInTheDocument()
-    expect(screen.getByText('20GP +1,140 on 1 lane(s)')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled()
+    expect(await screen.findByText('MSC · Tariff rates', {}, { timeout: 5000 })).toBeInTheDocument()
+    expect(screen.getByText('1 price change since the last upload')).toBeInTheDocument()
+    expect(within(screen.getByRole('button', { name: 'LKCMB to Valencia, 20GP: 5,308' })).getByText('▲ 1,140')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Confirm 1' }))
-    expect(api.apiConfirmUploadFlags).toHaveBeenCalledWith(7, { change_group: 'MED|20GP|USD|+1,140' })
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: 'Save 1 rate to Rate List' }))
+    await user.click(screen.getByRole('checkbox', { name: "I've checked these against the carrier's rates" }))
+    await user.click(screen.getByRole('button', { name: 'Save 1 rate' }))
+    await waitFor(() => expect(api.apiApproveRateUpload).toHaveBeenCalledWith(7))
+    expect(api.apiConfirmUploadFlags).toHaveBeenCalledWith(7, { row_ids: [1] })
+  })
+
+  it('opens an upload straight on its review when linked from the chat', async () => {
+    api.apiGetRateUpload.mockResolvedValue({ ...STATUS, status: 'review' })
+    api.apiGetRateUploadReview.mockResolvedValue(REVIEW)
+    render(<RecordRate onFlash={vi.fn()} onGoBack={vi.fn()} linerList={LINERS} openUploadId={7} />)
+    expect(await screen.findByText('MSC · Tariff rates')).toBeInTheDocument()
+    expect(api.apiGetRateUpload).toHaveBeenCalledWith(7)
   })
 
   it('refuses a file that is not .xlsx, and flashes a failed upload', async () => {

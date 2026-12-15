@@ -1,160 +1,378 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { I18nProvider } from 'react-aria-components'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RoleContext, type RoleContextValue } from '../../RoleContext'
-import type { Customer, UserRole } from '../../types'
+import type { AssistantAction, AssistantCapabilities } from '../../api/assistant'
+import { setSessionBearerToken } from '../../api/client'
+import type { Customer, LinerRecord, UserRole } from '../../types'
 import ChatAssistant from './ChatAssistant'
 
-// A stand-in for the browser WebSocket, so the real useWebSocket hook runs against it
-class FakeSocket {
-  static OPEN = 1
-  static instances: FakeSocket[] = []
-  static online = true
-  readyState = 0
-  sent: string[] = []
-  onopen: (() => void) | null = null
-  onmessage: ((e: { data: string }) => void) | null = null
-  onclose: (() => void) | null = null
-  onerror: (() => void) | null = null
-  url: string
-  constructor(url: string) {
-    this.url = url
-    FakeSocket.instances.push(this)
-    if (FakeSocket.online) queueMicrotask(() => { this.readyState = FakeSocket.OPEN; this.onopen?.() })
-  }
-  send(text: string) { this.sent.push(text) }
-  close() { this.readyState = 3 }
-  reply(data: string) { act(() => this.onmessage?.({ data })) }
-}
-const socket = () => FakeSocket.instances[FakeSocket.instances.length - 1]
 // Punctuation the AI service may send, which the thread normalises for display
 const DASH = String.fromCharCode(0x2014)
-const PREFIX = '[ROLE: Admin (All Access) | User: IT-AD] '
 
 const customer = (id: string, name: string): Customer => ({
   id, name, location: '', tier: 'Regular', payment_terms: 'Pay Upfront', blacklisted: false, credit_hold: false, min_margin_pct: 0,
 })
 const CUSTOMERS = [customer('1', 'Acme Exports Ltd'), customer('2', 'Global Trading Co'), customer('3', 'Acme Exports Ltd')]
+const LINERS: LinerRecord[] = [{ lin_id: 4, name: 'MSC', scac: 'MSCU', is_on_intra: true, has_portal: false }]
+
+const CAPS: AssistantCapabilities = {
+  roles: ['sales'],
+  permissions: ['inquiry.create', 'lookup.read'],
+  tools: [
+    { name: 'find_customers', label: 'Find customers', kind: 'read', description: '' },
+    { name: 'create_inquiry', label: 'New inquiry', kind: 'write', description: '' },
+  ],
+  commands: ['new_inquiry', 'find_customer', 'find_inquiry', 'find_rates'],
+  unavailable_modules: [],
+}
+
+const action = (over: Partial<AssistantAction> = {}): AssistantAction => ({
+  action_id: 5,
+  conv_id: 7,
+  tool_name: 'create_inquiry',
+  args: {},
+  preview: { title: 'New inquiry', fields: [{ label: 'Customer', value: 'Acme Exports Ltd' }, { label: 'Containers', value: ['2x 40HC to DEHAM'] }], note: 'Saved only when you confirm.' },
+  status: 'proposed',
+  result: null,
+  error: null,
+  expires_at: '2026-12-14T10:15:00Z',
+  ...over,
+})
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+const sse = (...events: [string, unknown][]) => events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join('')
+
+type Handler = (body: unknown, init: RequestInit, url: URL) => Response | Promise<Response>
+const routeOf = (url: string, init?: RequestInit) => `${init?.method ?? 'GET'} ${new URL(url, 'http://localhost').pathname.replace(/^\/api/, '')}`
+/** A fake backend: "METHOD /path" -> handler. An unlisted call fails. */
+function stubBackend(routes: Record<string, Handler>) {
+  const fetchMock = vi.fn(async (url: string, init: RequestInit = {}) => {
+    const handler = routes[routeOf(url, init)]
+    if (!handler) throw new Error(`unexpected call ${routeOf(url, init)}`)
+    return handler(init.body ? JSON.parse(String(init.body)) : undefined, init, new URL(url, 'http://localhost'))
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  const calls = (route: string) => fetchMock.mock.calls
+    .filter(([url, init]) => routeOf(url, init) === route)
+    .map(([, init]) => init?.body ? JSON.parse(String(init.body)) : undefined)
+  return { fetchMock, calls }
+}
+
+// The ports the fake backend knows, by name or code (GET /liners/ports/validate)
+const PORTS: Record<string, [string, string, string]> = {
+  colombo: ['LKCMB', 'Colombo', 'Sri Lanka'],
+  hamburg: ['DEHAM', 'Hamburg', 'Germany'],
+  singapore: ['SGSIN', 'Singapore', 'Singapore'],
+}
+const validatePort: Handler = (_body, _init, url) => {
+  const q = (url.searchParams.get('q') ?? '').toLowerCase()
+  const found = Object.entries(PORTS).find(([name, [code]]) => name === q || code.toLowerCase() === q)
+  if (!found) return json({ status: 'not_found' })
+  const [port_code, port_name, country] = found[1]
+  return json({ status: 'valid', port: { port_code, port_name, country } })
+}
+
+const online = (more: Record<string, Handler> = {}, caps = CAPS) => stubBackend({
+  'GET /assistant/capabilities': () => json(caps),
+  'GET /liners/ports/validate': validatePort,
+  'POST /assistant/conversations': () => json({ conv_id: 7 }, 201),
+  ...more,
+})
 
 const roleFor = (activeRole: UserRole) => ({
-  activeEmployee: { id: 9, name: 'IT-AD', role: activeRole },
+  activeEmployee: { id: 8, name: 'sales-test', role: activeRole },
   activeRole,
   hasPermission: () => true,
   canAccessPage: () => true,
 } as unknown as RoleContextValue)
 
-async function renderPage(role: UserRole = 'Admin') {
+async function renderPage(role: UserRole = 'Sales', status = 'AI online') {
   const onRefreshData = vi.fn()
   render(
     <I18nProvider locale="en-GB">
       <RoleContext.Provider value={roleFor(role)}>
-        <ChatAssistant inquiries={[]} customers={CUSTOMERS} linerList={[]} onRefreshData={onRefreshData} />
+        <ChatAssistant inquiries={[]} customers={CUSTOMERS} linerList={LINERS} onRefreshData={onRefreshData} />
       </RoleContext.Provider>
     </I18nProvider>,
   )
-  if (FakeSocket.online) await screen.findByText('AI online')
+  await screen.findByText(status)
   return { user: userEvent.setup({ delay: null }), onRefreshData }
 }
 
+const composer = () => screen.getByRole('textbox', { name: 'Message' })
+
 beforeEach(() => {
   localStorage.clear()
-  FakeSocket.instances = []
-  FakeSocket.online = true
-  vi.stubGlobal('WebSocket', FakeSocket)
+  vi.spyOn(console, 'error').mockImplementation(() => {})
   if (!Element.prototype.scrollTo) Element.prototype.scrollTo = () => {}
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  setSessionBearerToken(undefined)
+})
 
 describe('Command Center thread and composer', () => {
-  it('sends a typed message on Enter with the role prefix, clears the composer and shows the reply', async () => {
+  it('sends a typed message as it is, shows the reply as it streams, and clears the composer', async () => {
+    let stream!: ReadableStreamDefaultController<Uint8Array>
+    const encode = (text: string) => new TextEncoder().encode(text)
+    const { calls } = online({
+      'POST /assistant/conversations/7/messages': () => new Response(new ReadableStream({ start: c => { stream = c } }), { headers: { 'Content-Type': 'text/event-stream' } }),
+    })
     const { user, onRefreshData } = await renderPage()
-    const composer = screen.getByRole('textbox', { name: 'Message' })
     const send = screen.getByRole('button', { name: 'Send' })
     expect(send).toBeDisabled()
 
-    await user.type(composer, 'Show me pending inquiries')
-    expect(send).toBeEnabled()
+    await user.type(composer(), 'Show me Acme')
     await user.keyboard('{Enter}')
 
-    expect(socket().sent).toEqual([PREFIX + 'Show me pending inquiries'])
-    expect(composer).toHaveValue('')
-    expect(composer).toHaveFocus()
-    expect(screen.getByText('Show me pending inquiries')).toBeInTheDocument()
-    expect(screen.getByText('Thinking...')).toBeInTheDocument()
+    expect(await screen.findByRole('status', { name: 'Thinking' })).toBeInTheDocument()
+    expect(calls('POST /assistant/conversations/7/messages')).toEqual([{ text: 'Show me Acme' }])
+    expect(composer()).toHaveValue('')
+    expect(composer()).toHaveFocus()
+    expect(screen.getByText('Show me Acme')).toBeInTheDocument()
     expect(screen.getByText('AI thinking...')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Waiting...' })).toBeDisabled()
 
-    socket().reply('Found 3 pending inquiries.')
-    expect(await screen.findByText('Found 3 pending inquiries.')).toBeInTheDocument()
-    expect(screen.queryByText('Thinking...')).not.toBeInTheDocument()
-    expect(onRefreshData).toHaveBeenCalledTimes(1)
+    await act(async () => { stream.enqueue(encode(sse(['tool', { name: 'find_customers', status: 'ok' }]))) })
+    expect(await screen.findByText('Looked up: Find customers')).toBeInTheDocument()
+    // An event split across chunks still arrives whole
+    await act(async () => { stream.enqueue(encode('event: delta\ndata: {"text": "Acme Exports Ltd is #1."}')) })
+    await act(async () => { stream.enqueue(encode('\n\n' + sse(['done', { message_id: 3, input_tokens: 10, output_tokens: 5 }]))); stream.close() })
+
+    expect(await screen.findByText('Acme Exports Ltd is #1.')).toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: 'Thinking' })).not.toBeInTheDocument()
+    expect(await screen.findByText('AI online')).toBeInTheDocument()
+    // A look-up changes nothing, so the page's data is not reloaded
+    expect(onRefreshData).not.toHaveBeenCalled()
   })
 
-  it('inserts a new line on Shift+Enter, ignores blank drafts, and keeps focus in the composer after a Send click', async () => {
+  it('sends the token with every assistant call', async () => {
+    const { fetchMock } = online({ 'POST /assistant/conversations/7/messages': () => new Response(sse(['delta', { text: 'Hi.' }])) })
+    setSessionBearerToken('tok-1')
     const { user } = await renderPage()
-    const composer = screen.getByRole('textbox', { name: 'Message' })
+    await user.type(composer(), 'Hello{Enter}')
+    await screen.findByText('Hi.')
+    expect(fetchMock.mock.calls.length).toBe(3)
+    for (const [, init] of fetchMock.mock.calls) expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer tok-1')
+  })
 
-    await user.type(composer, '   ')
+  it('inserts a new line on Shift+Enter and ignores blank drafts', async () => {
+    const { calls } = online({ 'POST /assistant/conversations/7/messages': () => new Response(sse(['delta', { text: 'OK.' }])) })
+    const { user } = await renderPage()
+
+    await user.type(composer(), '   ')
     await user.keyboard('{Enter}')
-    expect(socket().sent).toEqual([])
-
-    await user.clear(composer)
-    await user.type(composer, 'line one{Shift>}{Enter}{/Shift}line two')
-    expect(composer).toHaveValue('line one\nline two')
-    expect(socket().sent).toEqual([])
+    await user.clear(composer())
+    await user.type(composer(), 'line one{Shift>}{Enter}{/Shift}line two')
+    expect(composer()).toHaveValue('line one\nline two')
+    expect(calls('POST /assistant/conversations/7/messages')).toEqual([])
 
     await user.click(screen.getByRole('button', { name: 'Send' }))
-    expect(socket().sent).toEqual([PREFIX + 'line one\nline two'])
-    expect(composer).toHaveValue('')
-    expect(composer).toHaveFocus()
+    expect(await screen.findByText('OK.')).toBeInTheDocument()
+    expect(calls('POST /assistant/conversations/7/messages')).toEqual([{ text: 'line one\nline two' }])
+    expect(composer()).toHaveFocus()
   })
 
-  it('normalises message punctuation for display only', async () => {
+  it('grows the composer with a pasted message, and shrinks it again once sent', async () => {
+    // jsdom has no layout: pretend each line is 20px tall
+    vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLTextAreaElement) {
+      return this.value.split('\n').length * 20
+    })
+    online({ 'POST /assistant/conversations/7/messages': () => new Response(sse(['delta', { text: 'OK.' }])) })
     const { user } = await renderPage()
-    // The seeded greeting already uses a plain hyphen
+
+    await user.click(composer())
+    await user.paste('ONE rates\nCMB - SIN 20GP 450\nCMB - JEA 20GP 900\nCMB - NSA 40HC 650\nValid to 31/12/2026')
+    expect(composer().style.height).toBe('100px')
+
+    await user.keyboard('{Enter}')
+    expect(await screen.findByText('OK.')).toBeInTheDocument()
+    expect(composer().style.height).toBe('20px')
+  })
+
+  it('normalises message punctuation for display only, and keeps the thread per user', async () => {
+    online({ 'POST /assistant/conversations/7/messages': () => new Response(sse(['delta', { text: `Hi ${DASH} I can help.` }])) })
+    const { user } = await renderPage()
     expect(screen.getByText(/^Hi - I'm an AI assistant/)).toBeInTheDocument()
 
     await user.type(composer(), 'Hello{Enter}')
-    socket().reply(`Hi ${DASH} I can help.\nSecond line ${DASH} done.`)
-
     const bubble = await screen.findByText(/^Hi - I can help\./)
-    expect(bubble.textContent).toBe('Hi - I can help.\nSecond line - done.')
-    expect(document.body.textContent).not.toContain(DASH)
-    // What is stored keeps the original text
-    const stored = JSON.parse(localStorage.getItem('mvp-demo:chat-messages')!) as { content: string }[]
-    expect(stored[stored.length - 1].content).toBe(`Hi ${DASH} I can help.\nSecond line ${DASH} done.`)
+    expect(bubble.textContent).toBe('Hi - I can help.')
+    const stored = JSON.parse(localStorage.getItem('mvp-demo:chat-messages-8')!) as { content: string }[]
+    expect(stored[stored.length - 1].content).toBe(`Hi ${DASH} I can help.`)
+    expect(localStorage.getItem('mvp-demo:chat-conversation-8')).toBe('7')
   })
 
-  it('shows the offline badge and an offline reply without sending anything', async () => {
-    FakeSocket.online = false
+  it('shows an error the assistant sends, and a failed reply when the request breaks', async () => {
+    let turn = 0
+    online({
+      'POST /assistant/conversations/7/messages': () => ++turn === 1
+        ? new Response(sse(['error', { error: 'turn_failed', message: 'Something went wrong; nothing was saved' }]))
+        : Promise.reject(new TypeError('Failed to fetch')),
+    })
     const { user } = await renderPage()
-    expect(screen.getByText('AI offline')).toBeInTheDocument()
-
-    await user.type(composer(), 'Are you there?{Enter}')
-    expect(screen.getByText('AI assistant is offline. Please make sure the backend server is running.')).toBeInTheDocument()
-    expect(socket().sent).toEqual([])
+    await user.type(composer(), 'One{Enter}')
+    expect(await screen.findByText('Something went wrong; nothing was saved')).toBeInTheDocument()
+    await user.type(composer(), 'Two{Enter}')
+    expect(await screen.findByText('Failed to fetch')).toBeInTheDocument()
   })
 
-  it('shows a failed reply when the socket closes mid-request', async () => {
+  it('starts a new conversation when the saved one belongs to an earlier sign-in', async () => {
+    localStorage.setItem('mvp-demo:chat-conversation-8', '99')
+    const { calls } = online({
+      'POST /assistant/conversations/99/messages': () => json({ detail: { error: 'conversation_not_found', message: 'Conversation 99 not found' } }, 404),
+      'POST /assistant/conversations/7/messages': () => new Response(sse(['delta', { text: 'Fresh start.' }])),
+    })
     const { user } = await renderPage()
     await user.type(composer(), 'Hello{Enter}')
-    act(() => socket().onclose?.())
-    expect(await screen.findByText("The AI assistant didn't respond. Please try again.")).toBeInTheDocument()
+    expect(await screen.findByText('Fresh start.')).toBeInTheDocument()
+    expect(calls('POST /assistant/conversations')).toHaveLength(1)
   })
 
-  it('locks the commands a role may not use', async () => {
-    await renderPage('Finance')
-    expect(screen.getByRole('button', { name: '/new customer' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '/new customer' })).toHaveAttribute('title', 'Restricted - requires different role')
-    expect(screen.getByRole('button', { name: '/lookup' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: '/lookup' })).toHaveAttribute('title', 'Look up customer or inquiry')
+  it('asks for a sign-in when the backend does not know the user, and sends nothing', async () => {
+    const { calls } = stubBackend({ 'GET /assistant/capabilities': () => json({ detail: { error: 'not_authenticated', message: 'Sign in' } }, 401) })
+    const { user } = await renderPage('Admin', 'Sign-in needed')
+    expect(screen.getByText('Quick commands appear once the AI assistant is online.')).toBeInTheDocument()
+
+    await user.type(composer(), 'Are you there?{Enter}')
+    expect(await screen.findByText(/needs a backend sign-in/)).toBeInTheDocument()
+    expect(calls('POST /assistant/conversations')).toEqual([])
+  })
+
+  it('shows the offline badge and an offline reply when the backend is down', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    const { user } = await renderPage('Sales', 'AI offline')
+    await user.type(composer(), 'Are you there?{Enter}')
+    expect(await screen.findByText('AI assistant is offline. Please make sure the backend server is running.')).toBeInTheDocument()
   })
 })
 
-function composer() {
-  return screen.getByRole('textbox', { name: 'Message' })
-}
+describe('Command Center pickers', () => {
+  const CARRIERS = [{ value: '9', label: 'CMA CGM' }, { value: '45', label: 'MSC' }]
+
+  it('shows every carrier to pick from, and sends the pick as the answer', async () => {
+    let turn = 0
+    const { calls } = online({
+      'POST /assistant/conversations/7/messages': () => new Response(++turn === 1
+        ? sse(['choice', { pick: 'carrier', question: 'Which carrier are these rates from?', options: CARRIERS }], ['done', { message_id: null }])
+        : sse(['delta', { text: 'Thanks.' }], ['done', { message_id: null }])),
+    })
+    const { user } = await renderPage('Procurement')
+    await user.type(composer(), 'Tariff rates CMB-SIN 20GP 210{Enter}')
+    const picker = await screen.findByRole('group', { name: 'Which carrier are these rates from?' })
+    await user.click(within(picker).getByRole('combobox', { name: 'Carrier' }))
+    expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['CMA CGM', 'MSC'])     // all of them, before typing
+    await user.keyboard('cma')
+    await user.click(screen.getByRole('option', { name: 'CMA CGM' }))
+    expect(await screen.findByText('Thanks.')).toBeInTheDocument()
+    expect(calls('POST /assistant/conversations/7/messages')).toEqual([{ text: 'Tariff rates CMB-SIN 20GP 210' }, { text: 'CMA CGM' }])
+    expect(within(picker).getByText('Picked: CMA CGM')).toBeInTheDocument()
+    expect(within(picker).queryByRole('combobox')).not.toBeInTheDocument()
+  })
+
+  it('shows the rate types as buttons', async () => {
+    let turn = 0
+    const { calls } = online({
+      'POST /assistant/conversations/7/messages': () => new Response(++turn === 1
+        ? sse(['choice', { pick: 'rate_type', question: 'What kind of rates are these?',
+            options: [{ value: 'tariff', label: 'Tariff' }, { value: 'nac', label: 'NAC' }] }], ['done', { message_id: null }])
+        : sse(['delta', { text: 'OK.' }], ['done', { message_id: null }])),
+    })
+    const { user } = await renderPage('Procurement')
+    await user.type(composer(), 'MSC rates CMB-SIN 20GP 210{Enter}')
+    const picker = await screen.findByRole('group', { name: 'What kind of rates are these?' })
+    await user.click(within(picker).getByRole('button', { name: 'Tariff' }))
+    expect(await screen.findByText('OK.')).toBeInTheDocument()
+    expect(calls('POST /assistant/conversations/7/messages')[1]).toEqual({ text: 'Tariff' })
+    expect(within(picker).queryByRole('button', { name: 'NAC' })).not.toBeInTheDocument()
+  })
+})
+
+describe('Command Center confirm cards', () => {
+  const proposing = (more: Record<string, Handler> = {}) => online({
+    'POST /assistant/conversations/7/messages': () => new Response(sse(
+      ['tool', { name: 'find_customers', status: 'ok' }],
+      ['action_proposed', { action: action() }],
+      ['done', { message_id: null, input_tokens: 1, output_tokens: 1 }],
+    )),
+    ...more,
+  })
+  const propose = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.type(composer(), 'New inquiry for Acme, CMB to HAM, 2x40HC{Enter}')
+    return screen.findByRole('region', { name: 'New inquiry' })
+  }
+
+  it('shows what will be saved, and saves it on Confirm', async () => {
+    const { calls } = proposing({ 'POST /assistant/actions/5/confirm': () => json(action({ status: 'executed', result: { inq_id: 12 } })) })
+    const { user, onRefreshData } = await renderPage()
+    const card = await propose(user)
+    expect(within(card).getByText('Acme Exports Ltd')).toBeInTheDocument()
+    expect(within(card).getByText('2x 40HC to DEHAM')).toBeInTheDocument()
+    expect(within(card).getByText('Saved only when you confirm.')).toBeInTheDocument()
+
+    await user.click(within(card).getByRole('button', { name: 'Confirm' }))
+    expect(await within(card).findByText('Inquiry #12 created.')).toBeInTheDocument()
+    expect(within(card).queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument()
+    expect(calls('POST /assistant/actions/5/confirm')).toHaveLength(1)
+    expect(onRefreshData).toHaveBeenCalledTimes(1)
+  })
+
+  it('saves nothing on Reject', async () => {
+    proposing({ 'POST /assistant/actions/5/reject': () => json(action({ status: 'rejected', error: { error: 'rejected_by_user' } })) })
+    const { user, onRefreshData } = await renderPage()
+    const card = await propose(user)
+    await user.click(within(card).getByRole('button', { name: 'Reject' }))
+    expect(await within(card).findByText('Rejected. Nothing was saved.')).toBeInTheDocument()
+    expect(onRefreshData).not.toHaveBeenCalled()
+  })
+
+  it('throws away the rates the AI read when a rates card is rejected', async () => {
+    const rates = action({ tool_name: 'submit_rate_text', preview: { title: 'Save rates to Rate List', upload_id: 9,
+      fields: [{ label: 'Carrier', value: 'MSC' }, { label: 'Rate type', value: 'Tariff' }] } })
+    const { calls } = online({
+      'POST /assistant/conversations/7/messages': () => new Response(sse(['action_proposed', { action: rates }], ['done', { message_id: null }])),
+      'GET /rates/tariff-uploads/9': () => json({ upload_id: 9, lin_id: 4, filename: 'pasted-text.txt', status: 'processing', progress: {}, error: null, stale: false }),
+      'POST /assistant/actions/5/reject': () => json({ ...rates, status: 'rejected', error: { error: 'rejected_by_user' } }),
+      'POST /rates/tariff-uploads/9/discard': () => json({ message: 'discarded' }),
+    })
+    const { user } = await renderPage('Procurement')
+    await user.type(composer(), 'MSC tariff: CMB-JEA 20GP 620{Enter}')
+    const card = await screen.findByRole('region', { name: 'Save rates to Rate List' })
+    expect(await within(card).findByText('Reading the rates...')).toBeInTheDocument()
+    await user.click(within(card).getByRole('button', { name: 'Reject' }))
+    expect(await within(card).findByText('Rejected. Nothing was saved.')).toBeInTheDocument()
+    await waitFor(() => expect(calls('POST /rates/tariff-uploads/9/discard')).toHaveLength(1))
+  })
+
+  it('says why a Confirm failed and shows where the action stands', async () => {
+    proposing({
+      'POST /assistant/actions/5/confirm': () => json({ detail: { error: 'action_expired', message: 'This action was expired' } }, 409),
+      'GET /assistant/actions/5': () => json(action({ status: 'expired' })),
+    })
+    const { user } = await renderPage()
+    const card = await propose(user)
+    await user.click(within(card).getByRole('button', { name: 'Confirm' }))
+    expect(await within(card).findByText('This action was expired')).toBeInTheDocument()
+    expect(within(card).getByText('Expired before it was confirmed. Nothing was saved.')).toBeInTheDocument()
+  })
+
+  it('closes a card left open when the next message is sent', async () => {
+    let turn = 0
+    proposing({
+      'POST /assistant/conversations/7/messages': () => new Response(++turn === 1
+        ? sse(['action_proposed', { action: action() }])
+        : sse(['delta', { text: 'Never mind then.' }])),
+      'GET /assistant/actions/5': () => json(action({ status: 'rejected', error: { error: 'superseded' } })),
+    })
+    const { user } = await renderPage()
+    const card = await propose(user)
+    await user.type(composer(), 'Actually, forget it{Enter}')
+    expect(await within(card).findByText('Closed: you sent a new message before confirming. Nothing was saved.')).toBeInTheDocument()
+  })
+})
 
 type User = ReturnType<typeof userEvent.setup>
 const form = () => screen.getByRole('region', { name: /form$/ })
@@ -166,184 +384,197 @@ const pick = async (user: User, label: string, option: string, nth = 0) => {
 const field = (name: string, nth = 0) =>
   within(form()).getAllByLabelText(new RegExp(`^${name.replace(/[/()]/g, '\\$&')}`))[nth]
 const typeIn = (user: User, name: string, text: string, nth = 0) => user.type(field(name, nth), text)
-// For long text: every typed character re-renders the whole form
-const pasteIn = async (user: User, name: string, text: string) => {
-  await user.click(field(name))
-  await user.paste(text)
-}
-const submit = async (user: User) => {
-  await user.click(within(form()).getByRole('button', { name: 'Send to AI' }))
-  const sent = socket().sent.slice()
-  socket().reply('Done.')
-  return sent
+/** Types a port's name and leaves the field, which has the backend check it. */
+const typePort = async (user: User, name: string, text: string, nth = 0) => {
+  await user.click(field(name, nth))
+  await user.keyboard(text)
+  await user.tab()
+  await within(form()).findAllByText(new RegExp(`✓ ${PORTS[text.toLowerCase()][1]}`))
 }
 
-describe('Command Center quick-command forms', () => {
-  it('/new customer sends every field, the empty channel can be picked again, and focus returns to the composer', async () => {
-    const { user } = await renderPage()
-    await open(user, '/new customer')
-    const name = within(form()).getByRole('textbox', { name: 'Customer Name' })
-    expect(name).toHaveFocus()
-    await user.type(name, 'Acme')
-    expect(within(form()).getByRole('status')).toHaveTextContent('Possible duplicates detected')
-    await user.clear(name)
-    await user.type(name, 'TEST Chat Co')
-    await pick(user, 'Customer Type', 'Agent')
-    await typeIn(user, 'Contact Person', 'Jane Roe')
-    await pick(user, 'Contact Channel', 'WhatsApp')
-    await typeIn(user, 'WhatsApp Number', '+94 77 000 0000')
-    await typeIn(user, 'Location', 'Galle, Sri Lanka')
-    await pick(user, 'Tier', 'Key Account')
-    await pick(user, 'Payment Terms', '30-Day Credit')
-
-    expect(await submit(user)).toEqual([PREFIX + '[CMD /new customer] name=TEST Chat Co | location=Galle, Sri Lanka | tier=Key Account | payment_terms=30-Day Credit | customer_type=Agent | contact_person=Jane Roe | contact_channel=WhatsApp | contact_channel_value=+94 77 000 0000'])
-    expect(screen.queryByRole('region', { name: /form$/ })).not.toBeInTheDocument()
-    expect(composer()).toHaveFocus()
-
-    await open(user, '/new customer')
-    await user.type(within(form()).getByRole('textbox', { name: 'Customer Name' }), 'TEST Min Co')
-    await pick(user, 'Contact Channel', 'Email')
-    expect(within(form()).getByRole('textbox', { name: 'Email Address' })).toBeInTheDocument()
-    await pick(user, 'Contact Channel', '- None -')
-    expect(within(form()).queryByRole('textbox', { name: 'Email Address' })).not.toBeInTheDocument()
-    expect((await submit(user)).slice(-1)).toEqual([PREFIX + '[CMD /new customer] name=TEST Min Co | location=Colombo, Sri Lanka | tier=Regular | payment_terms=Pay Upfront | customer_type=Shipper | contact_person= | contact_channel= | contact_channel_value='])
+describe('Command Center quick commands', () => {
+  it('lists only the commands the backend gives the role, and says what is down', async () => {
+    online({}, { ...CAPS, commands: ['find_customer'], unavailable_modules: ['rate_ingestion'] })
+    await renderPage()
+    expect(screen.getByRole('button', { name: '/find customer' })).toBeInTheDocument()
+    for (const hidden of ['/new inquiry', '/rates from text', '/find inquiry', '/find rates']) {
+      expect(screen.queryByRole('button', { name: hidden })).not.toBeInTheDocument()
+    }
+    expect(screen.getByText('Unavailable right now: rate ingestion. Everything else works.')).toBeInTheDocument()
   })
 
-  it('/new inquiry picks a customer from de-duplicated suggestions and sends both containers', async () => {
+  it('/find customer answers at once in the thread and closes the form', async () => {
+    const { calls } = online({
+      'POST /assistant/commands': () => json({ kind: 'result', conv_id: 7, action: null, result: { customers: [{ cli_id: 1, name: 'Acme Exports Ltd' }], count: 1 } }, 201),
+    })
+    const { user } = await renderPage()
+    await open(user, '/find customer')
+    expect(within(form()).getByRole('button', { name: 'Search' })).toBeDisabled()
+    await user.keyboard('acme')
+    await user.click(within(form()).getByRole('button', { name: 'Search' }))
+
+    expect(await screen.findByText('Found 1 customer: • Acme Exports Ltd (#1)', { normalizer: s => s.replace(/\s+/g, ' ') })).toBeInTheDocument()
+    expect(screen.getByText('/find customer - acme')).toBeInTheDocument()
+    expect(calls('POST /assistant/commands')).toEqual([{ command: 'find_customer', args: { query: 'acme' }, conv_id: null }])
+    expect(screen.queryByRole('region', { name: /form$/ })).not.toBeInTheDocument()
+    expect(composer()).toHaveFocus()
+  })
+
+  it('/find rates finds the ports by name, sends their codes and lists the rates', async () => {
+    const { calls } = online({
+      'POST /assistant/commands': () => json({
+        kind: 'result', conv_id: 7, action: null,
+        result: { pol: 'LKCMB', pod: 'DEHAM', total: 1, rates: [{ rate_type: 'tariff', liner: 'MSC', container_type: '40HC', rate: 1850, currency: 'USD', valid_to: '2026-12-31' }] },
+      }, 201),
+    })
+    const { user } = await renderPage()
+    await open(user, '/find rates')
+    await typePort(user, 'Port of Loading', 'colombo')
+    await typePort(user, 'Port of Discharge', 'Hamburg')
+    await pick(user, 'Container Type', '40HC')
+    await user.click(within(form()).getByRole('button', { name: 'Search' }))
+
+    expect(await screen.findByText('1 rate from LKCMB to DEHAM: • 40HC MSC - USD 1850 (tariff, valid to 2026-12-31)', { normalizer: s => s.replace(/\s+/g, ' ') })).toBeInTheDocument()
+    expect(calls('POST /assistant/commands')).toEqual([{ command: 'find_rates', args: { pol: 'LKCMB', pod: 'DEHAM', container_type: '40HC' }, conv_id: null }])
+  })
+
+  it('/new inquiry picks the customer and its contact, and comes back as a card to confirm', async () => {
+    const { calls } = online({
+      'GET /clients/clients/1/contacts': () => json([{ cpid: 31, name: 'Ravi Perera' }]),
+      'POST /assistant/commands': () => json({ kind: 'action', conv_id: 7, action: action(), result: null }, 201),
+    })
     const { user } = await renderPage()
     await open(user, '/new inquiry')
-    const customer = within(form()).getByRole('combobox', { name: 'Customer Name' })
-    expect(customer).toHaveFocus()
-    await user.type(customer, 'acm')
+    const customerBox = within(form()).getByRole('combobox', { name: 'Customer' })
+    expect(customerBox).toHaveFocus()
+    await user.type(customerBox, 'acm')
     expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['Acme Exports Ltd'])
     await user.click(screen.getByRole('option', { name: 'Acme Exports Ltd' }))
-    await pasteIn(user, 'Contact Person', 'Ravi Perera')
-    await pasteIn(user, 'Request / Description', '2x 40HC Colombo to Hamburg - garments')
-    await pasteIn(user, 'Origin', 'Colombo/Sri Lanka')
-    await pick(user, 'Priority', 'High')
-    await pick(user, 'Channel', 'WhatsApp')
-    await pasteIn(user, 'WhatsApp Number', '+94 77 123 4567')
-    await pick(user, 'SBU', 'Ocean Imports')
-    await pick(user, 'Delivery Type', 'Door to Door')
-    await pasteIn(user, 'Remarks', 'Handle with care')
-    await pick(user, 'Commodity Type', 'Textiles and textile articles')
-    await pasteIn(user, 'Commodity Name', 'Cotton T-shirts')
-    await pasteIn(user, 'Destination', 'Hamburg/Germany')
-    await pick(user, 'Container Type', '40HC')
+    expect(await within(form()).findByRole('button', { name: /Ravi Perera Contact Person$/ })).toBeInTheDocument()
+    await typePort(user, 'Origin Port', 'colombo')
+    await typeIn(user, 'Commodity', 'Garments')
     const qty = within(form()).getByRole('spinbutton', { name: 'Qty' })
-    // Replace the 1 (clearing the field snaps it back to 1, as before)
     await user.type(qty, '2', { initialSelectionStart: 0, initialSelectionEnd: 1 })
-    await typeIn(user, 'Weight (kg)', '18000')
-    await pick(user, 'FCL / LCL', 'LCL')
-    await typeIn(user, 'Zip Code', '20095')
-    await typeIn(user, 'Free Time (days)', '14')
-
-    // A third container is added and removed again; the second copies the first's commodity and destination
+    expect(within(form()).getByRole('button', { name: 'Prepare' })).toBeDisabled()
+    await typePort(user, 'Destination Port', 'hamburg')
+    // A second, reefer container
     await user.click(within(form()).getByRole('button', { name: 'Add Container' }))
-    await user.click(within(form()).getByRole('button', { name: 'Add Container' }))
-    await user.click(within(form()).getByRole('button', { name: 'Remove container 3' }))
-    expect(within(form()).queryByRole('button', { name: 'Remove container 3' })).not.toBeInTheDocument()
-    const qty2 = within(form()).getAllByRole('spinbutton', { name: 'Qty' })[1]
-    await user.type(qty2, '3', { initialSelectionStart: 0, initialSelectionEnd: 1 })
-    await pick(user, 'Container Type', '20GP', 1)
+    await pick(user, 'Type', '40RF', 1)
+    await typeIn(user, 'Temperature', '-18')
+    await user.click(within(form()).getByRole('button', { name: 'Prepare' }))
 
-    expect(await submit(user)).toEqual([PREFIX + '[CMD /new inquiry] customer=Acme Exports Ltd | request=2x 40HC Colombo to Hamburg - garments | origin=Colombo/Sri Lanka | channel=WhatsApp | sbu=Ocean Imports | delivery_type=door-to-door | priority=High | contact_person=Ravi Perera | contact_channel_id=+94 77 123 4567 | preferred_liners= | remark=Handle with care | container_1=[type=40HC, qty=2, weight=18000, commodity_type=Textiles and textile articles, commodity_name=Cotton T-shirts, destination=Hamburg/Germany, fcl_lcl=LCL, zip_code=20095, door_agents=, free_time=14] | container_2=[type=20GP, qty=3, weight=, commodity_type=Textiles and textile articles, commodity_name=Cotton T-shirts, destination=Hamburg/Germany, fcl_lcl=FCL, zip_code=, door_agents=, free_time=]'])
+    expect(await screen.findByRole('region', { name: 'New inquiry' })).toBeInTheDocument()
+    expect(calls('POST /assistant/commands')).toEqual([{
+      command: 'new_inquiry',
+      conv_id: null,
+      args: {
+        cli_id: 1, cp_id: 31, origin: 'LKCMB', commodity: 'Garments',
+        containers: [{ container_type: '40HC', qty: 2, destination: 'DEHAM' }, { container_type: '40RF', qty: 1, destination: 'DEHAM', temperature: -18 }],
+      },
+    }])
   })
 
-  it('/follow up toggles the checkbox with Space, and /new task sends a typed date and a custom customer', async () => {
+  it('/new customer sends the company and its main contact, leaving out empty fields', async () => {
+    const { calls } = online({
+      'POST /assistant/commands': () => json({ kind: 'action', conv_id: 7, action: action({ tool_name: 'create_customer', preview: { title: 'New customer', fields: [{ label: 'Customer', value: 'Acme Trading' }] } }), result: null }, 201),
+    }, { ...CAPS, commands: ['new_customer'] })
     const { user } = await renderPage()
-    await open(user, '/follow up')
+    await open(user, '/new customer')
+    expect(field('Company Name')).toHaveFocus()
+    await user.keyboard('Acme Trading')
+    await typeIn(user, 'Street', '12 Galle Road')
+    await typeIn(user, 'City', 'Colombo')
+    await typeIn(user, 'Country', 'Sri Lanka')
+    expect(within(form()).getByRole('button', { name: 'Prepare' })).toBeDisabled()        // the contact is needed too
+    await typeIn(user, 'Contact Name', 'Ravi Perera')
+    await typeIn(user, 'Email', 'ravi@acme.lk')
+    await user.click(within(form()).getByRole('button', { name: 'Prepare' }))
+
+    expect(await screen.findByRole('region', { name: 'New customer' })).toBeInTheDocument()
+    expect(calls('POST /assistant/commands')).toEqual([{
+      command: 'new_customer',
+      conv_id: null,
+      args: {
+        name: 'Acme Trading', addr_street_ln: '12 Galle Road', addr_city: 'Colombo', addr_country: 'Sri Lanka',
+        contact: { name: 'Ravi Perera', email: 'ravi@acme.lk' },
+      },
+    }])
+  })
+
+  it('/new inquiry takes a new contact when the customer has none', async () => {
+    const { calls } = online({
+      'GET /clients/clients/2/contacts': () => json([]),
+      'POST /assistant/commands': () => json({ kind: 'action', conv_id: 7, action: action(), result: null }, 201),
+    })
+    const { user } = await renderPage()
+    await open(user, '/new inquiry')
     await user.keyboard('Global Trading Co')
-    await typeIn(user, 'Follow-up Note', 'Called.{Shift>}{Enter}{/Shift}Second line.')
-    within(form()).getByRole('checkbox', { name: 'Mark inquiry as complete' }).focus()
-    await user.keyboard(' ')
-    expect(within(form()).getByRole('checkbox', { name: 'Mark inquiry as complete' })).toBeChecked()
-    expect(await submit(user)).toEqual([PREFIX + '[CMD /follow up] customer=Global Trading Co | note=Called.\nSecond line. | mark_complete=true'])
-
-    await open(user, '/new task')
-    await user.keyboard('TEST Custom Customer')
-    await typeIn(user, 'Task Description', 'Send quotation')
-    await user.click(within(screen.getByRole('group', { name: 'Due Date' })).getAllByRole('spinbutton')[0])
-    await user.keyboard('15122026')
-    expect((await submit(user)).slice(-1)).toEqual([PREFIX + '[CMD /new task] customer=TEST Custom Customer | task=Send quotation | due_date=2026-12-15'])
+    await typeIn(user, 'New Contact Name', 'Jane Roe')
+    await typePort(user, 'Origin Port', 'colombo')
+    await typePort(user, 'Destination Port', 'singapore')
+    await user.click(within(form()).getByRole('button', { name: 'Prepare' }))
+    await screen.findByRole('region', { name: 'New inquiry' })
+    expect(calls('POST /assistant/commands')[0].args).toMatchObject({ cli_id: 2, contact_name: 'Jane Roe' })
   })
 
-  it('sends the Select choices of /blacklist, /credit hold and /change tier', async () => {
-    const { user } = await renderPage()
-    const cases: Array<[string, string, string, string, string]> = [
-      ['/blacklist', 'Pacific Freight Inc', 'Action', 'Remove from Blacklist', '[CMD /blacklist] customer=Pacific Freight Inc | action=remove'],
-      ['/credit hold', 'Tokyo Container Corp', 'Action', 'Clear Credit Hold', '[CMD /credit hold] customer=Tokyo Container Corp | action=remove'],
-      ['/change tier', 'Dubai Trade Hub FZE', 'New Tier', 'Walk-in', '[CMD /change tier] customer=Dubai Trade Hub FZE | tier=Walk-in'],
-    ]
-    for (const [cmd, customer, label, option, expected] of cases) {
-      await open(user, cmd)
-      await user.keyboard(customer)
-      await pick(user, label, option)
-      expect((await submit(user)).slice(-1)).toEqual([PREFIX + expected])
-    }
+  it('/rates from text sends the carrier, the rate type and the pasted text', async () => {
+    const { calls } = online({
+      'POST /assistant/commands': () => json({ kind: 'action', conv_id: 7, action: action({ tool_name: 'submit_rate_text', preview: { title: 'Send rates to review', fields: [] } }), result: null }, 201),
+    }, { ...CAPS, commands: ['rates_from_text'] })
+    const { user } = await renderPage('Procurement')
+    await open(user, '/rates from text')
+    await pick(user, 'Carrier', 'MSC – MSCU')
+    await user.click(field('Rates'))
+    await user.paste('CMB-HAM 40HC USD 1850\nvalid till 31 Dec')
+    expect(within(form()).getByRole('button', { name: 'Prepare' })).toBeDisabled()     // the rate type is not assumed
+    await pick(user, 'Rate type', 'Tariff')
+    await user.click(within(form()).getByRole('button', { name: 'Prepare' }))
+    expect(await screen.findByRole('region', { name: 'Send rates to review' })).toBeInTheDocument()
+    expect(calls('POST /assistant/commands')).toEqual([{ command: 'rates_from_text', args: { lin_id: 4, rate_type: 'tariff', text: 'CMB-HAM 40HC USD 1850\nvalid till 31 Dec' }, conv_id: null }])
+    expect(screen.getByText(/\/rates from text - MSC – MSCU, Tariff/)).toBeInTheDocument()
   })
 
-  it('sends /new booking, /confirm booking, /release booking, /quote, /lookup and /complete', async () => {
-    const { user } = await renderPage()
-    await open(user, '/new booking')
-    await user.keyboard('Lanka Clearing Services')
-    await typeIn(user, 'Quote ID', 'QUO-501')
-    await typeIn(user, 'Shipping Line', 'Maersk')
-    const type = within(form()).getByRole('textbox', { name: 'Container Type' })
-    await user.clear(type)
-    await user.type(type, "40'HC")
-    const quantity = within(form()).getByRole('spinbutton', { name: 'Quantity' })
-    await user.clear(quantity)
-    await user.type(quantity, '2')
-    await user.click(within(form()).getByRole('checkbox', { name: 'Urgent - book directly with liner (skip Procurement)' }))
-    expect((await submit(user)).slice(-1)).toEqual([PREFIX + "[CMD /new booking] customer=Lanka Clearing Services | quote_id=QUO-501 | shipping_line=Maersk | container_type=40'HC | quantity=2 | is_urgent=true"])
-
-    await open(user, '/confirm booking')
-    await user.keyboard('BKG-901')
-    await typeIn(user, 'Vessel Name', 'Ever Given')
-    await typeIn(user, 'Voyage Number', 'VOY-2026-042')
-    expect((await submit(user)).slice(-1)).toEqual([PREFIX + '[CMD /confirm booking] booking_id=BKG-901 | vessel_name=Ever Given | voyage_number=VOY-2026-042'])
-
-    await open(user, '/release booking')
-    await user.keyboard('BKG-902')
-    await typeIn(user, 'Instructions / Note', 'Collect by May 20')
-    expect((await submit(user)).slice(-1)).toEqual([PREFIX + '[CMD /release booking] booking_id=BKG-902 | note=Collect by May 20'])
-
-    await open(user, '/quote')
-    await user.keyboard('Hamburg Imports GmbH')
-    expect((await submit(user)).slice(-1)).toEqual([PREFIX + '[CMD /quote] customer=Hamburg Imports GmbH'])
-
-    await open(user, '/lookup')
-    await user.keyboard('INQ-1041')
-    expect((await submit(user)).slice(-1)).toEqual([PREFIX + '[CMD /lookup] query=INQ-1041'])
-
-    await open(user, '/complete')
-    await user.keyboard('Oceanic Transport Pty')
-    await typeIn(user, 'Note (optional)', 'Booking confirmed')
-    expect((await submit(user)).slice(-1)).toEqual([PREFIX + '[CMD /complete] customer=Oceanic Transport Pty | note=Booking confirmed'])
+  it('/rates from text says other rate types are not available yet and sends nothing', async () => {
+    const { calls } = online({}, { ...CAPS, commands: ['rates_from_text'] })
+    const { user } = await renderPage('Procurement')
+    await open(user, '/rates from text')
+    await pick(user, 'Carrier', 'MSC – MSCU')
+    await user.click(field('Rates'))
+    await user.paste('NAC for Acme: CMB-HAM 40HC USD 1650')
+    await pick(user, 'Rate type', 'NAC')
+    expect(within(form()).getByText('Saving NAC rates here is not available yet. Only Tariff rates can be sent for now.')).toBeInTheDocument()
+    expect(within(form()).getByRole('button', { name: 'Prepare' })).toBeDisabled()
+    await pick(user, 'Rate type', 'Tariff')
+    expect(within(form()).queryByText(/not available yet/)).not.toBeInTheDocument()
+    expect(calls('POST /assistant/commands')).toEqual([])
   })
 
-  it('sends nothing while a required field is empty, and Cancel or Close closes the form without sending', async () => {
+  it('keeps the form open and names the bad fields when the backend refuses them', async () => {
+    online({
+      'POST /assistant/commands': () => json({ detail: { error: 'invalid_arguments', message: 'Some fields are missing or invalid', fields: [{ loc: ['cargo_ready_date'], msg: 'must not be in the past' }] } }, 422),
+    })
     const { user } = await renderPage()
-    await open(user, '/new booking')
-    await user.keyboard('Lanka Clearing Services')
-    await user.click(within(form()).getByRole('button', { name: 'Send to AI' }))
-    expect(socket().sent).toEqual([])
+    await open(user, '/find rates')
+    await typePort(user, 'Port of Loading', 'colombo')
+    await typePort(user, 'Port of Discharge', 'hamburg')
+    await user.click(within(form()).getByRole('button', { name: 'Search' }))
+    expect(await screen.findByText('Some fields are missing or invalid: cargo_ready_date must not be in the past')).toBeInTheDocument()
     expect(form()).toBeInTheDocument()
+  })
 
-    await user.click(within(form()).getByRole('button', { name: 'Cancel' }))
-    expect(screen.queryByRole('region', { name: /form$/ })).not.toBeInTheDocument()
-    expect(composer()).toHaveFocus()
-
-    await open(user, '/lookup')
+  it('Cancel or Close closes the form without sending, and a reopened form starts clean', async () => {
+    const { calls } = online()
+    const { user } = await renderPage()
+    await open(user, '/find inquiry')
     await user.keyboard('typed but closed')
     await user.click(within(form()).getByRole('button', { name: 'Close form' }))
     expect(screen.queryByRole('region', { name: /form$/ })).not.toBeInTheDocument()
     expect(composer()).toHaveFocus()
-    expect(socket().sent).toEqual([])
 
-    // Reopening starts from a clean form
-    await open(user, '/lookup')
-    expect(within(form()).getByRole('textbox', { name: 'Search Query' })).toHaveValue('')
+    await open(user, '/find inquiry')
+    expect(within(form()).getByRole('textbox', { name: 'Search' })).toHaveValue('')
+    await user.click(within(form()).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('region', { name: /form$/ })).not.toBeInTheDocument()
+    expect(calls('POST /assistant/commands')).toEqual([])
   })
 })

@@ -191,6 +191,8 @@ export interface RateUploadStatus {
   upload_id: number
   lin_id: number
   filename: string
+  /** How the rates arrived: an uploaded workbook or text pasted into the chat. */
+  source_kind?: 'xlsx' | 'text'
   status: RateUploadState
   progress: { stage?: string; sheets_done?: number; sheets_total?: number }
   error: { error?: string; message?: string } | null

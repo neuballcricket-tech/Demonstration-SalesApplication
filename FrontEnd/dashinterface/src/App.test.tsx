@@ -762,23 +762,32 @@ describe('App sign-in', () => {
     vi.stubGlobal('fetch', fetchMock)
     return fetchMock
   }
-  // The backend has no /auth/switch-user (backend review, 3 Dec), so the app no longer calls it
+  // The test logins sign in to the backend as the employee they stand for, for the AI assistant's token
   const switchUserCalls = (fetchMock: ReturnType<typeof stubBackend>) =>
-    fetchMock.mock.calls.filter(([url]) => String(url).includes('/auth/switch-user'))
+    fetchMock.mock.calls.map(([url]) => String(url)).filter(url => url.includes('/auth/switch-user'))
 
-  it('loads the data after sign-in without calling switch-user', async () => {
+  it('signs in to the backend as the mapped employee and loads the data', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const fetchMock = stubBackend()
     const user = userEvent.setup({ delay: null })
     renderApp()
-    await user.click(await screen.findByRole('button', { name: /^IT-AD/ }))
-    await user.type(screen.getByLabelText('Password'), 'it-ad-9x')
+    await user.click(await screen.findByRole('button', { name: /^cs-test/ }))
+    await user.type(screen.getByLabelText('Password'), 'cs/sal-15g')
     await user.click(screen.getByRole('button', { name: 'Sign In' }))
     expect(await screen.findByRole('listitem')).toHaveTextContent('General')
-    expect(switchUserCalls(fetchMock)).toHaveLength(0)
+    expect(switchUserCalls(fetchMock)).toEqual([expect.stringMatching(/\/auth\/switch-user\/3$/)])
   })
 
-  it('loads the data for a saved session without calling switch-user', async () => {
+  it('signs in again for a saved session, as the token is not stored', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    sessionStorage.setItem('loggedInEmployeeId', '8')
+    const fetchMock = stubBackend()
+    renderApp()
+    expect(await screen.findByRole('listitem')).toHaveTextContent('General')
+    expect(switchUserCalls(fetchMock)).toEqual([expect.stringMatching(/\/auth\/switch-user\/1$/)])
+  })
+
+  it('does not sign in to the backend for IT-AD, which has no backend employee', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     sessionStorage.setItem('loggedInEmployeeId', '9')
     const fetchMock = stubBackend()

@@ -266,6 +266,7 @@ export function renderRoutes(ctx: RoutesContext) {
         return (
           <RecordRate
             linerList={linerList}
+            openUploadId={Number(searchParams.get('upload')) || undefined}
             onFlash={flash}
             onGoBack={() => navigateTo('workspace')}
           />

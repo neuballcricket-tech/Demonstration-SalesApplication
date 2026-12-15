@@ -111,6 +111,18 @@ export const EMPLOYEE_ROLE_MAP: Record<number, UserRole> = {
   9: 'Admin',
 }
 
+/**
+ * The backend employee each test login signs in as (POST /auth/switch-user), as the test logins' own
+ * ids are not backend employees. IT-AD has none: the backend has no IT or admin employee yet, so it
+ * gets no token and the AI assistant asks it to sign in.
+ */
+export const BACKEND_EMPLOYEE_ID: Record<number, number> = {
+  5: 2, // Bob Procurement
+  6: 4, // Dave Finance
+  7: 3, // Carol CS
+  8: 1, // Alice Sales
+}
+
 export interface Employee {
   id: number
   name: string

@@ -59,9 +59,11 @@ interface RecordRateProps {
   onFlash: (msg: string, action?: { label: string; onClick: () => void }) => void
   onGoBack: () => void
   linerList: LinerRecord[]
+  /** A carrier upload to open straight away (a link from the chat): Excel Upload opens on its review. */
+  openUploadId?: number
 }
 
-export default function RecordRate({ onFlash, onGoBack, linerList }: RecordRateProps) {
+export default function RecordRate({ onFlash, onGoBack, linerList, openUploadId }: RecordRateProps) {
   // Mode: edit form or review summary
   const [mode, setMode] = useState<'edit' | 'review'>('edit')
   // Rate type
@@ -99,7 +101,7 @@ export default function RecordRate({ onFlash, onGoBack, linerList }: RecordRateP
   const [rrApplicableCustomers, setRrApplicableCustomers] = useState<string[]>([])
 
   // Bulk upload state
-  const [entryMode, setEntryMode] = useState<'manual' | 'bulk'>('manual')
+  const [entryMode, setEntryMode] = useState<'manual' | 'bulk'>(openUploadId ? 'bulk' : 'manual')
   // An Excel upload or save is running: switching rate type or entry mode would drop its result
   const [bulkBusy, setBulkBusy] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -377,7 +379,7 @@ export default function RecordRate({ onFlash, onGoBack, linerList }: RecordRateP
         )}
 
         {/* ---- Bulk Upload UI ---- */}
-        {rrType === 'Tariff Rate' && entryMode === 'bulk' && <BulkTariffUpload onFlash={onFlash} onBusyChange={setBulkBusy} linerList={linerList} tradeLanes={tradeLaneList} />}
+        {rrType === 'Tariff Rate' && entryMode === 'bulk' && <BulkTariffUpload onFlash={onFlash} onBusyChange={setBulkBusy} linerList={linerList} tradeLanes={tradeLaneList} openUploadId={openUploadId} />}
 
         {/* ---- Tariff Rate fields (manual) ---- */}
         {rrType === 'Tariff Rate' && entryMode === 'manual' && (

@@ -45,7 +45,7 @@ const NAV_ITEMS: { id: PageId; label: string; icon: typeof MessageSquare }[] = [
 const ROLE_NAV_VISIBLE: Partial<Record<UserRole, PageId[]>> = {
   CS: ['workspace', 'inquiry-list', 'rfq-new', 'rate-list', 'booking-list', 'customers', 'schedules', 'tracking'],
   Sales: ['workspace', 'inquiry-list', 'rfq-new', 'rate-list', 'customers', 'schedules', 'tracking'],
-  Procurement: ['workspace', 'inquiry-list', 'rate-list', 'booking-list', 'schedules', 'tracking'],
+  Procurement: ['chat', 'workspace', 'inquiry-list', 'rate-list', 'booking-list', 'schedules', 'tracking'],
   Finance: ['workspace', 'schedules', 'tracking'],
 }
 

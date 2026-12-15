@@ -21,11 +21,13 @@ interface BulkTariffUploadProps {
   onBusyChange: (busy: boolean) => void
   linerList: LinerRecord[]
   tradeLanes: TradeLaneRecord[]
+  /** A carrier upload to open on arrival. */
+  openUploadId?: number
 }
 
 /** Record Rate's "Excel Upload" entry mode for tariff rates. */
-export function BulkTariffUpload({ onFlash, onBusyChange, linerList, tradeLanes }: BulkTariffUploadProps) {
-  const [format, setFormat] = useState<SheetFormat>('standardized')
+export function BulkTariffUpload({ onFlash, onBusyChange, linerList, tradeLanes, openUploadId }: BulkTariffUploadProps) {
+  const [format, setFormat] = useState<SheetFormat>(openUploadId ? 'carrier' : 'standardized')
   const [uploading, setUploading] = useState(false)
   const [result, setResult] = useState<BulkTariffUploadResult | null>(null)
   // Carrier files
@@ -54,6 +56,10 @@ export function BulkTariffUpload({ onFlash, onBusyChange, linerList, tradeLanes 
       onBusyChange(false)
     }
   }
+
+  useEffect(() => {
+    if (openUploadId) apiGetRateUpload(openUploadId).then(watch).catch(e => onFlash(`Could not open the upload: ${(e as Error).message}`))
+  }, [openUploadId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleFile = async (file: File) => {
     if (uploading) return
@@ -93,9 +99,8 @@ export function BulkTariffUpload({ onFlash, onBusyChange, linerList, tradeLanes 
       <div className="mb-3">
         <div className="mb-3 flex items-center gap-3">
           <Button size="sm" onClick={finishReview}>Back to uploads</Button>
-          <span className="text-control text-fg-muted">{linerName(job.lin_id)}</span>
         </div>
-        <RateUploadReview uploadId={job.upload_id} tradeLanes={tradeLanes} onFlash={onFlash} onDone={finishReview} />
+        <RateUploadReview uploadId={job.upload_id} carrierName={linerName(job.lin_id)} tradeLanes={tradeLanes} onFlash={onFlash} onDone={finishReview} />
       </div>
     )
   }

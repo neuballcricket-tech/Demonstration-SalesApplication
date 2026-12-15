@@ -45,7 +45,7 @@ describe('Sidebar navigation', () => {
     ['Admin', ['Dashboard', 'Command Center', 'Workspace', 'Inquiry List', 'New RFQ', 'Rate List', 'Booking List', 'Quotations', 'Shipments', 'Operations', 'Customers', 'KYC Form', 'Schedules', 'Track & Trace']],
     ['CS', ['Workspace', 'Inquiry List', 'New RFQ', 'Rate List', 'Booking List', 'Customers', 'Schedules', 'Track & Trace']],
     ['Sales', ['Workspace', 'Inquiry List', 'New RFQ', 'Rate List', 'Customers', 'Schedules', 'Track & Trace']],
-    ['Procurement', ['Workspace', 'Inquiry List', 'Rate List', 'Booking List', 'Schedules', 'Track & Trace']],
+    ['Procurement', ['Command Center', 'Workspace', 'Inquiry List', 'Rate List', 'Booking List', 'Schedules', 'Track & Trace']],
     ['Finance', ['Workspace', 'Schedules', 'Track & Trace']],
   ])('shows the %s pages', (role, pages) => {
     renderSidebar(role)
