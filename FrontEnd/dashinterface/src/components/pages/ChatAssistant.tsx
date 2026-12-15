@@ -6,6 +6,7 @@ import { useRole } from '../../RoleContext'
 import {
   confirmAction, createConversation, getAction, getCapabilities, rejectAction, runCommand, sendMessage,
   type AssistantAction, type AssistantCapabilities, type AssistantChoice, type AssistantError, type AssistantEvent,
+  type AssistantForm,
 } from '../../api/assistant'
 import { Button, Textarea } from '../ui'
 import { cn } from '../../lib/cn'
@@ -13,6 +14,7 @@ import ActionCard from './chatAssistant/ActionCard'
 import AgentSteps from './chatAssistant/AgentSteps'
 import { applyStepEvent, type AgentStep } from './chatAssistant/steps'
 import ChoicePicker from './chatAssistant/ChoicePicker'
+import ReleaseMessage from './chatAssistant/ReleaseMessage'
 import CommandForm from './chatAssistant/CommandForm'
 import { QUICK_COMMANDS, formatResult } from './chatAssistant/commands'
 
@@ -40,6 +42,8 @@ interface ChatMessage {
   actions?: AssistantAction[]
   /** A question to answer by picking one of its options; `picked` once answered. */
   choice?: AssistantChoice & { picked?: string }
+  /** A form the assistant opened: the booking form or the release message. */
+  form?: AssistantForm
 }
 
 type Connection = 'connecting' | 'online' | 'signed-out' | 'offline'
@@ -145,6 +149,9 @@ export default function ChatAssistant({
       case 'choice':
         update(replyId, m => ({ ...m, choice: e.data }))
         break
+      case 'form':
+        update(replyId, m => ({ ...m, form: e.data }))
+        break
       case 'delta':
         update(replyId, m => ({ ...m, content: m.content ? `${m.content}\n\n${e.data.text}` : e.data.text }))
         break
@@ -192,8 +199,8 @@ export default function ChatAssistant({
         ...m,
         pending: false,
         steps: m.steps?.map(s => s.status === 'running' ? { ...s, status: 'ok' } : s),
-        content: m.content || (m.actions?.length || m.choice ? '' : "The AI assistant didn't respond. Please try again."),
-        variant: m.content || m.actions?.length || m.choice ? m.variant : 'danger',
+        content: m.content || (m.actions?.length || m.choice || m.form ? '' : "The AI assistant didn't respond. Please try again."),
+        variant: m.content || m.actions?.length || m.choice || m.form ? m.variant : 'danger',
       }))
       await refreshActions(superseded)
     } finally {
@@ -241,7 +248,8 @@ export default function ChatAssistant({
         push({ role: 'assistant', content: '', actions: [res.action] })
       } else {
         const result = res.result ?? {}
-        push({ role: 'assistant', content: formatResult(command, result), variant: typeof result.error === 'string' ? 'warning' : undefined })
+        if (typeof result.form === 'string') push({ role: 'assistant', content: '', form: result as unknown as AssistantForm })
+        else push({ role: 'assistant', content: formatResult(command, result), variant: typeof result.error === 'string' ? 'warning' : undefined })
       }
       closeCommand()
     } catch (err) {
@@ -307,6 +315,9 @@ export default function ChatAssistant({
                     onReject={() => void decide(a, false)}
                   />
                 ))}
+                {m.form?.form === 'release_message' && (
+                  <ReleaseMessage bookingId={m.form.booking_id} message={m.form.values.message} />
+                )}
                 {m.choice && (
                   <ChoicePicker
                     choice={m.choice}
@@ -415,7 +426,7 @@ function ChatBubble({ message, stepLabel, children }: { message: ChatMessage; st
   const isUser = message.role === 'user'
   const content = message.content
   // Still working and nothing to show yet: the live steps take the reply's place
-  const working = !!message.pending && !content && !message.actions?.length && !message.choice
+  const working = !!message.pending && !content && !message.actions?.length && !message.choice && !message.form
   return (
     <div className={cn('flex max-w-full items-start gap-3', isUser && 'justify-end')}>
       <div

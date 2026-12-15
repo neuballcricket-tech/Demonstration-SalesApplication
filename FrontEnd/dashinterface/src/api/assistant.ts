@@ -54,12 +54,34 @@ export interface AssistantChoice {
   options: { value: string; label: string }[]
 }
 
+/** One accepted quotation option, shown above the booking form when the options disagree. */
+export interface BookingOption {
+  option_id: number
+  cont_id: number
+  container_type: string
+  qty: number
+  destination: string | null
+  lin_id: number | null
+  vessel: string | null
+  voyage: string | null
+  vessel_etd: string | null
+  agreed_rate: string | null
+  currency: string | null
+}
+
+/** A form the assistant opens in the thread: the new booking request (prefilled), or the release message to copy.
+ * What the user sends from it is a quick command; the AI never saves a booking by itself. */
+export type AssistantForm =
+  | { form: 'new_booking'; inq_id: number; customer: string | null; values: Record<string, unknown>; options: BookingOption[] }
+  | { form: 'release_message'; booking_id: number; values: { message: string } }
+
 /** The server-sent events of one chat turn. */
 export type AssistantEvent =
   | { event: 'step'; data: { id: string; name: string; status: 'running'; about?: string } }
   | { event: 'tool'; data: { id?: string; name: string; status: string; detail?: Record<string, unknown> } }
   | { event: 'action_proposed'; data: { action: AssistantAction } }
   | { event: 'choice'; data: AssistantChoice }
+  | { event: 'form'; data: AssistantForm }
   | { event: 'delta'; data: { text: string } }
   | { event: 'error'; data: { error: string; message: string } }
   | { event: 'done'; data: { message_id: number | null; input_tokens: number; output_tokens: number } }

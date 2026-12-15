@@ -604,3 +604,18 @@ describe('Command Center quick commands', () => {
     expect(calls('POST /assistant/commands')).toEqual([])
   })
 })
+
+describe('Command Center forms the assistant opens', () => {
+  it('a form event shows the release message to copy', async () => {
+    online({
+      'POST /assistant/conversations/7/messages': () => new Response(sse(
+        ['form', { form: 'release_message', booking_id: 1, values: { message: 'Dear Jane,\n\nBooking no.: MSCU123' } }],
+        ['done', { message_id: null }])),
+    })
+    const { user } = await renderPage('Sales')
+    await user.type(composer(), 'release message for booking 1{Enter}')
+    const box = await screen.findByRole('textbox', { name: 'Release message for booking 1' })
+    expect(box).toHaveValue('Dear Jane,\n\nBooking no.: MSCU123')
+    expect(screen.queryByText("The AI assistant didn't respond. Please try again.")).not.toBeInTheDocument()
+  })
+})
