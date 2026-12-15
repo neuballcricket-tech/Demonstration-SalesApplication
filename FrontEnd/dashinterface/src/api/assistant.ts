@@ -69,10 +69,27 @@ export interface BookingOption {
   currency: string | null
 }
 
+/** One of the inquiry's commodities, to pick by name on the booking form. */
+export interface BookingCommodity {
+  com_id: number
+  name: string | null
+  hs_code: string | null
+}
+
+/** The new booking request, prefilled from the inquiry's accepted quotation. Every value can be changed. */
+export interface NewBookingForm {
+  form: 'new_booking'
+  inq_id: number
+  customer: string | null
+  values: Record<string, unknown>
+  options: BookingOption[]
+  commodities: BookingCommodity[]
+}
+
 /** A form the assistant opens in the thread: the new booking request (prefilled), or the release message to copy.
  * What the user sends from it is a quick command; the AI never saves a booking by itself. */
 export type AssistantForm =
-  | { form: 'new_booking'; inq_id: number; customer: string | null; values: Record<string, unknown>; options: BookingOption[] }
+  | NewBookingForm
   | { form: 'release_message'; booking_id: number; values: { message: string } }
 
 /** The server-sent events of one chat turn. */

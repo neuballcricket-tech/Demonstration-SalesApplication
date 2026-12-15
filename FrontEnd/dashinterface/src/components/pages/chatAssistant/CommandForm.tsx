@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Plus, Send, X } from 'lucide-react'
 import { apiGetClientContacts } from '../../../api'
+import { runCommand } from '../../../api/assistant'
 import { CONTAINER_TYPES, linerDisplay, type ContainerType, type Customer, type LinerRecord } from '../../../types'
 import { Button, ComboBox, DatePicker, Field, Input, NumberInput, Select, Textarea, Tooltip, uniqueItems, type Option } from '../../ui'
 import { cn } from '../../../lib/cn'
 import PortCombobox from '../../shared/PortCombobox'
-import { CHAT_RATE_TYPES, RATE_TYPES, type QuickCommand } from './commands'
+import { CHAT_RATE_TYPES, RATE_TYPES, SERVICE_MODES, type QuickCommand } from './commands'
 
 /* ------------------------------------------------------------------ */
 /*  Forms                                                              */
@@ -14,17 +15,52 @@ const ROW = 'grid grid-cols-2 gap-x-4 gap-y-3'
 const NEW_CONTACT = 'new'
 const CONTAINER_OPTIONS: Option[] = CONTAINER_TYPES.map(t => ({ value: t, label: t }))
 const ANY_CONTAINER_OPTIONS: Option[] = [{ value: '', label: 'Any' }, ...CONTAINER_OPTIONS]
-const SERVICE_MODE_OPTIONS: Option[] = [
-  { value: '', label: '- None -' },
-  { value: 'PORT_TO_PORT', label: 'Port to Port' },
-  { value: 'DOOR_TO_DOOR', label: 'Door to Door' },
-  { value: 'PORT_TO_DOOR', label: 'Port to Door' },
-  { value: 'DOOR_TO_PORT', label: 'Door to Port' },
-]
+const SERVICE_MODE_OPTIONS: Option[] = [{ value: '', label: '- None -' }, ...SERVICE_MODES]
 const isReefer = (type: string) => type.endsWith('RF')
 // A port field holds a UN/LOCODE only once the port is picked or checked by the backend (PortCombobox)
 /** Leaves out empty optional fields, so the backend sees them as not given. */
 const optional = (value: string) => value.trim() || undefined
+
+type Row = Record<string, unknown>
+const rowsOf = (value: unknown): Row[] => Array.isArray(value) ? value as Row[] : []
+const human = (value: unknown) => String(value ?? '').replace(/_/g, ' ')
+const BOOKING_STATUS: Record<string, string> = {
+  request_initiated: 'requested', request_booking_success: 'booked', request_booking_failure: 'failed',
+  release_order_received: 'release order received',
+}
+const bookingLabel = (b: Row) => `#${b.booking_id} ${b.customer} - ${b.origin} to ${b.destination}`
+  + `${b.liner ? `, ${b.liner}` : ''} (${BOOKING_STATUS[String(b.status)] ?? human(b.status)})`
+const inquiryLabel = (i: Row) => `#${i.inq_id} ${i.customer} - ${i.origin} to ${i.destinations} (${human(i.workflow_stage)})`
+const openBookings = (r: Row) => rowsOf(r.bookings).filter(b => b.status !== 'release_order_received')
+
+/** The commands that act on one inquiry or booking: the read command that lists what to pick from, and the picked id's name. */
+const PICKERS: Record<string, { label: string; id: 'inq_id' | 'booking_id'; lookup: string; args: Row; options: (r: Row) => Option[]; empty: string; reason?: boolean }> = {
+  new_booking: {
+    label: 'Inquiry', id: 'inq_id', lookup: 'bookable_inquiries', args: {},
+    options: r => rowsOf(r.inquiries).map(i => ({ value: String(i.inq_id), label: `#${i.inq_id} ${i.customer} - from ${i.origin}` })),
+    empty: 'No inquiry is ready to book: none has an accepted quotation without a booking under way.',
+  },
+  confirm_booking: {
+    label: 'Booking', id: 'booking_id', lookup: 'find_booking', args: { limit: 25 },
+    options: r => openBookings(r).map(b => ({ value: String(b.booking_id), label: bookingLabel(b) })),
+    empty: 'No booking is waiting for the carrier.',
+  },
+  booking_failed: {
+    label: 'Booking', id: 'booking_id', lookup: 'find_booking', args: { limit: 25 }, reason: true,
+    options: r => openBookings(r).map(b => ({ value: String(b.booking_id), label: bookingLabel(b) })),
+    empty: 'No booking is waiting for the carrier.',
+  },
+  release_message: {
+    label: 'Booking', id: 'booking_id', lookup: 'find_booking', args: { status: 'release_order_received', limit: 25 },
+    options: r => rowsOf(r.bookings).map(b => ({ value: String(b.booking_id), label: bookingLabel(b) })),
+    empty: 'No booking has a release order yet.',
+  },
+  close_inquiry: {
+    label: 'Inquiry', id: 'inq_id', lookup: 'find_inquiry', args: {}, reason: true,
+    options: r => rowsOf(r.inquiries).filter(i => i.workflow_stage !== 'closed').map(i => ({ value: String(i.inq_id), label: inquiryLabel(i) })),
+    empty: 'No open inquiries.',
+  },
+}
 
 interface ContainerRow { type: ContainerType; qty: number; destination: string; temperature: string }
 const emptyContainer = (): ContainerRow => ({ type: '40HC', qty: 1, destination: '', temperature: '' })
@@ -65,6 +101,21 @@ export default function CommandForm({ command, customers, linerList, busy, onSub
   const [pol, setPol] = useState('')
   const [pod, setPod] = useState('')
   const [containerType, setContainerType] = useState('')
+  // the commands that act on one inquiry or booking
+  const picker = PICKERS[command.id]
+  const [choices, setChoices] = useState<{ options: Option[]; problem?: string } | null>(null)
+  const [picked, setPicked] = useState('')
+  const [reason, setReason] = useState('')
+  useEffect(() => {
+    if (!picker) return
+    let current = true
+    runCommand(picker.lookup, picker.args, null)
+      .then(res => { if (current) setChoices({ options: picker.options(res.result ?? {}) }) })
+      .catch((err: unknown) => {
+        if (current) setChoices({ options: [], problem: err instanceof Error ? err.message : 'The list could not be loaded' })
+      })
+    return () => { current = false }
+  }, [picker])
 
   const customerItems = useMemo(() => uniqueItems(customers.map(c => ({ value: c.name }))), [customers])
   const customer = customers.find(c => c.name === customerName.trim())
@@ -115,6 +166,8 @@ export default function CommandForm({ command, customers, linerList, busy, onSub
     case 'find_rates':
       ready = pol !== '' && pod !== ''
       break
+    default:
+      ready = !!picker && picked !== '' && (!picker.reason || reason.trim() !== '')
   }
 
   const submit = () => {
@@ -169,6 +222,10 @@ export default function CommandForm({ command, customers, linerList, busy, onSub
           pol, pod, cargo_ready_date: optional(readyDate), container_type: optional(containerType),
         }, `/find rates - ${pol} to ${pod}${containerType ? `, ${containerType}` : ''}${readyDate ? `, ready ${readyDate}` : ''}`)
         break
+      default:
+        if (!picker) return
+        onSubmit({ [picker.id]: Number(picked), ...(picker.reason ? { reason: reason.trim() } : {}) },
+          `${command.label} - ${choices?.options.find(o => o.value === picked)?.label ?? picked}${picker.reason ? `: ${reason.trim()}` : ''}`)
     }
   }
 
@@ -335,6 +392,20 @@ export default function CommandForm({ command, customers, linerList, busy, onSub
           <Field label="Search" hint="Customer name, RFQ ref or port code; empty for the latest">
             {ids => <Input {...ids} value={query} onChange={e => setQuery(e.target.value)} placeholder="e.g. Acme or DEHAM" autoFocus />}
           </Field>
+        )}
+        {picker && (
+          <>
+            <Field label={picker.label} required
+              hint={choices === null ? 'Loading...' : choices.problem ?? (choices.options.length === 0 ? picker.empty : undefined)}>
+              {ids => <Select {...ids} value={picked} onChange={setPicked} options={choices?.options ?? []} placeholder={`- Select ${picker.label.toLowerCase()} -`} />}
+            </Field>
+            {picker.reason && (
+              <Field label="Reason" required>
+                {ids => <Textarea {...ids} value={reason} onChange={e => setReason(e.target.value)} maxLength={200} rows={2}
+                  placeholder={command.id === 'close_inquiry' ? 'e.g. The customer went with another forwarder' : 'e.g. No space on the vessel'} />}
+              </Field>
+            )}
+          </>
         )}
         {command.id === 'find_rates' && (
           <>

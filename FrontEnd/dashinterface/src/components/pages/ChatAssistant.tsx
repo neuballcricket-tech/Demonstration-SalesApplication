@@ -15,6 +15,7 @@ import AgentSteps from './chatAssistant/AgentSteps'
 import { applyStepEvent, type AgentStep } from './chatAssistant/steps'
 import ChoicePicker from './chatAssistant/ChoicePicker'
 import ReleaseMessage from './chatAssistant/ReleaseMessage'
+import BookingForm from './chatAssistant/BookingForm'
 import CommandForm from './chatAssistant/CommandForm'
 import { QUICK_COMMANDS, formatResult } from './chatAssistant/commands'
 
@@ -44,6 +45,8 @@ interface ChatMessage {
   choice?: AssistantChoice & { picked?: string }
   /** A form the assistant opened: the booking form or the release message. */
   form?: AssistantForm
+  /** The booking form was sent; its card to confirm is further down. */
+  formSent?: boolean
 }
 
 type Connection = 'connecting' | 'online' | 'signed-out' | 'offline'
@@ -238,7 +241,8 @@ export default function ChatAssistant({
     composerRef.current?.focus()
   }
 
-  const submitCommand = async (command: string, args: Record<string, unknown>, summary: string) => {
+  /** Runs a quick command; true once the backend took it. */
+  const submitCommand = async (command: string, args: Record<string, unknown>, summary: string): Promise<boolean> => {
     setBusy(true)
     push({ role: 'user', content: summary })
     try {
@@ -252,10 +256,12 @@ export default function ChatAssistant({
         else push({ role: 'assistant', content: formatResult(command, result), variant: typeof result.error === 'string' ? 'warning' : undefined })
       }
       closeCommand()
+      return true
     } catch (err) {
       // The form stays open, so its fields can be fixed
       push({ role: 'assistant', content: errorMessage(err), variant: 'danger' })
       if ((err as AssistantError).status === 401) setConnection('signed-out')
+      return false
     } finally {
       setBusy(false)
     }
@@ -315,6 +321,16 @@ export default function ChatAssistant({
                     onReject={() => void decide(a, false)}
                   />
                 ))}
+                {m.form?.form === 'new_booking' && (
+                  <BookingForm
+                    draft={m.form}
+                    linerList={linerList}
+                    busy={busy}
+                    sent={!!m.formSent}
+                    onSubmit={(args, summary) => void submitCommand('new_booking', args, summary)
+                      .then(ok => { if (ok) update(m.id, msg => ({ ...msg, formSent: true })) })}
+                  />
+                )}
                 {m.form?.form === 'release_message' && (
                   <ReleaseMessage bookingId={m.form.booking_id} message={m.form.values.message} />
                 )}
@@ -342,7 +358,7 @@ export default function ChatAssistant({
               customers={customers}
               linerList={linerList}
               busy={busy}
-              onSubmit={(args, summary) => void submitCommand(command.id, args, summary)}
+              onSubmit={(args, summary) => void submitCommand(command.submitAs ?? command.id, args, summary)}
               onClose={closeCommand}
             />
           )}

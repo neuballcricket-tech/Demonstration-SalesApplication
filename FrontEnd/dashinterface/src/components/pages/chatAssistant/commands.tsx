@@ -1,4 +1,4 @@
-import { FileSpreadsheet, PackagePlus, Search, Ship, UserPlus, Users } from 'lucide-react'
+import { Anchor, Archive, CircleCheck, CircleX, FileSpreadsheet, MessageSquareText, PackagePlus, Search, Ship, UserPlus, Users } from 'lucide-react'
 import { COLOR } from '../../ui/tokens'
 
 /* ------------------------------------------------------------------ */
@@ -7,6 +7,8 @@ import { COLOR } from '../../ui/tokens'
 export interface QuickCommand {
   /** The backend's command name. */
   id: string
+  /** The backend command the form sends, when it is not `id` (/new booking first loads the draft to fill in). */
+  submitAs?: string
   label: string
   icon: React.ReactNode
   color: string
@@ -21,6 +23,19 @@ export const QUICK_COMMANDS: QuickCommand[] = [
   { id: 'find_customer',   label: '/find customer',   icon: <Users size={14} />,           color: COLOR.primary, description: 'Look up a customer' },
   { id: 'find_inquiry',    label: '/find inquiry',    icon: <Search size={14} />,          color: '#64748b',     description: 'Look up inquiries' },
   { id: 'find_rates',      label: '/find rates',      icon: <Ship size={14} />,            color: '#0d9488',     description: 'Rates between two ports' },
+  { id: 'new_booking',     label: '/new booking',     icon: <Anchor size={14} />,          color: '#2563eb',     description: 'Booking request from the accepted quotation', submitAs: 'booking_draft' },
+  { id: 'confirm_booking', label: '/confirm booking', icon: <CircleCheck size={14} />,     color: '#16a34a',     description: 'The carrier accepted a booking' },
+  { id: 'booking_failed',  label: '/booking failed',  icon: <CircleX size={14} />,         color: '#dc2626',     description: 'The carrier refused a booking' },
+  { id: 'release_message', label: '/release message', icon: <MessageSquareText size={14} />, color: '#0891b2',   description: 'The release order as a message for the customer' },
+  { id: 'close_inquiry',   label: '/close inquiry',   icon: <Archive size={14} />,         color: '#64748b',     description: 'Close a lost inquiry' },
+]
+
+/** How the cargo moves door or port to door or port: an inquiry's service mode, a booking's delivery type. */
+export const SERVICE_MODES = [
+  { value: 'PORT_TO_PORT', label: 'Port to Port' },
+  { value: 'DOOR_TO_DOOR', label: 'Door to Door' },
+  { value: 'PORT_TO_DOOR', label: 'Port to Door' },
+  { value: 'DOOR_TO_PORT', label: 'Door to Port' },
 ]
 
 /** Kinds of rate the backend's rates_from_text knows. Only these can be saved from the chat for now. */

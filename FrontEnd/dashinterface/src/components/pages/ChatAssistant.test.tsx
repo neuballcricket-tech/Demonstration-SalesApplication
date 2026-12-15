@@ -605,6 +605,83 @@ describe('Command Center quick commands', () => {
   })
 })
 
+describe('Command Center booking commands', () => {
+  const caps = (commands: string[]) => ({ ...CAPS, commands })
+  /** POST /assistant/commands answered per command. */
+  const commandsRoute = (answers: Record<string, (args: Record<string, unknown>) => unknown>): Handler =>
+    body => {
+      const { command, args } = body as { command: string; args: Record<string, unknown> }
+      return json(answers[command](args), 201)
+    }
+
+  it('slash /close inquiry sends the picked inquiry and reason', async () => {
+    const { calls } = online({
+      'POST /assistant/commands': commandsRoute({
+        find_inquiry: () => ({ kind: 'result', conv_id: null, action: null, result: { inquiries: [
+          { inq_id: 9, customer: 'Acme Exports Ltd', origin: 'LKCMB', destinations: 'DEHAM', workflow_stage: 'quotation_rejected' },
+          { inq_id: 4, customer: 'Global Trading Co', origin: 'LKCMB', destinations: 'SGSIN', workflow_stage: 'closed' },
+        ] } }),
+        close_inquiry: () => ({ kind: 'action', conv_id: 7, result: null, action: action({ tool_name: 'close_inquiry',
+          preview: { title: 'Close inquiry', fields: [{ label: 'Inquiry', value: '#9' }] } }) }),
+      }),
+    }, caps(['close_inquiry', 'find_inquiry']))
+    const { user } = await renderPage()
+    await open(user, '/close inquiry')
+    expect(within(form()).getByRole('button', { name: 'Prepare' })).toBeDisabled()
+    await user.click(within(form()).getByRole('button', { name: / Inquiry$/ }))
+    // A closed inquiry is not offered
+    expect(screen.queryByRole('option', { name: /#4/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('option', { name: '#9 Acme Exports Ltd - LKCMB to DEHAM (quotation rejected)' }))
+    await typeIn(user, 'Reason', 'Customer went with another forwarder')
+    await user.click(within(form()).getByRole('button', { name: 'Prepare' }))
+
+    expect(await screen.findByText('Close inquiry')).toBeInTheDocument()
+    expect(calls('POST /assistant/commands')).toEqual([
+      { command: 'find_inquiry', args: {}, conv_id: null },
+      { command: 'close_inquiry', args: { inq_id: 9, reason: 'Customer went with another forwarder' }, conv_id: null },
+    ])
+  })
+
+  it('/new booking loads the draft into the thread, sends the form for a card, and marks the form sent', async () => {
+    const DRAFT = {
+      form: 'new_booking', inq_id: 8, customer: 'Fresh Corp', options: [],
+      commodities: [{ com_id: 7, name: 'Coconut milk', hs_code: '2106.90' }],
+      values: {
+        inq_id: 8, cli_id: 3, lin_id: 4, origin: 'LKCMB', destination: 'SGSIN', vessel: 'MSC ANNA', voyage: '611W',
+        vessel_etd: '2026-12-20T00:00:00', cargo_ready_date: '2026-12-18', delivery_type: 'PORT_TO_PORT', delivery_term: 'FOB',
+        agreed_rate: '1351.00', commodity: 7, hs_code: '2106.90', containers: [{ container_type: '20GP', qty: 1 }],
+      },
+    }
+    const { calls } = online({
+      'POST /assistant/commands': commandsRoute({
+        bookable_inquiries: () => ({ kind: 'result', conv_id: null, action: null, result: { inquiries: [
+          { inq_id: 8, customer: 'Fresh Corp', origin: 'LKCMB', quote_id: 3 },
+        ] } }),
+        booking_draft: () => ({ kind: 'result', conv_id: null, action: null, result: DRAFT }),
+        new_booking: () => ({ kind: 'action', conv_id: 7, result: null, action: action({ tool_name: 'create_booking',
+          preview: { title: 'New booking request', fields: [{ label: 'Inquiry', value: '#8' }] } }) }),
+      }),
+    }, caps(['new_booking', 'booking_draft', 'bookable_inquiries']))
+    const { user } = await renderPage('CS')
+    await open(user, '/new booking')
+    await pick(user, 'Inquiry', '#8 Fresh Corp - from LKCMB')
+    await user.click(within(form()).getByRole('button', { name: 'Prepare' }))
+
+    const booking = await screen.findByRole('region', { name: 'New booking request for inquiry 8' })
+    await user.click(within(booking).getAllByRole('button', { name: / B\/L Type$/ })[0])
+    await user.click(screen.getByRole('option', { name: 'OBL' }))
+    await user.type(within(booking).getByRole('textbox', { name: 'Notes' }), 'Morning slot')
+    await user.click(within(booking).getByRole('button', { name: 'Send' }))
+
+    expect(await screen.findByText('New booking request')).toBeInTheDocument()
+    expect(within(booking).getByText('Sent. Confirm it on the card below.')).toBeInTheDocument()
+    const sent = calls('POST /assistant/commands')
+    expect(sent.map(c => c.command)).toEqual(['bookable_inquiries', 'booking_draft', 'new_booking'])
+    expect(sent[1].args).toEqual({ inq_id: 8 })
+    expect(sent[2].args).toMatchObject({ inq_id: 8, cli_id: 3, lin_id: 4, bl_type: 'OBL', notes: 'Morning slot' })
+  })
+})
+
 describe('Command Center forms the assistant opens', () => {
   it('a form event shows the release message to copy', async () => {
     online({
