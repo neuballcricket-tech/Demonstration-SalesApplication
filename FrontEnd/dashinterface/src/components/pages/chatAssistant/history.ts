@@ -2,6 +2,13 @@ import type { AssistantAction, AssistantChoice, AssistantEvent, AssistantForm, C
 import { commandReply } from './commands'
 import { applyStepEvent, type AgentStep } from './steps'
 
+/** A form in the thread, and the write its Send proposes: once that card exists, the form was sent. */
+const SAVED_BY: Record<string, string> = {
+  new_booking: 'create_booking',
+  new_quotation: 'create_quotation',
+  quotation_answer: 'record_quotation_answer',
+}
+
 /** A thread message rebuilt from a saved chat (a subset of the chat page's message). */
 export interface HistoryMessage {
   id: string
@@ -80,8 +87,9 @@ export function threadFromConversation(chat: Pick<ConversationDetail, 'conv_id' 
       const answer = later.find(n => n.role === 'user')
       return answer ? { ...m, choice: { ...m.choice, picked: answer.content } } : m
     }
-    if (m.form?.form === 'new_booking') {
-      return { ...m, formSent: later.some(n => n.actions?.some(a => a.tool_name === 'create_booking')) }
+    const saves = m.form && SAVED_BY[m.form.form]
+    if (saves) {
+      return { ...m, formSent: later.some(n => n.actions?.some(a => a.tool_name === saves)) }
     }
     return m
   })

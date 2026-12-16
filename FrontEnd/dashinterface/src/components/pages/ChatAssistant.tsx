@@ -17,6 +17,8 @@ import { applyStepEvent, type AgentStep } from './chatAssistant/steps'
 import ChoicePicker from './chatAssistant/ChoicePicker'
 import ReleaseMessage from './chatAssistant/ReleaseMessage'
 import BookingForm from './chatAssistant/BookingForm'
+import QuotationAnswerForm from './chatAssistant/QuotationAnswerForm'
+import QuotationForm from './chatAssistant/QuotationForm'
 import AssistantText from './chatAssistant/AssistantText'
 import CopyReply from './chatAssistant/CopyReply'
 import { copyText } from './chatAssistant/copyText'
@@ -469,6 +471,24 @@ export default function ChatAssistant({
           busy={busy}
           sent={!!m.formSent}
           onSubmit={(args, summary) => void submitCommand('new_booking', args, summary)
+            .then(ok => { if (ok) update(m.id, msg => ({ ...msg, formSent: true })) })}
+        />
+      )}
+      {m.form?.form === 'new_quotation' && (
+        <QuotationForm
+          draft={m.form}
+          busy={busy}
+          sent={!!m.formSent}
+          onSubmit={(args, summary) => void submitCommand('new_quotation', args, summary)
+            .then(ok => { if (ok) update(m.id, msg => ({ ...msg, formSent: true })) })}
+        />
+      )}
+      {m.form?.form === 'quotation_answer' && (
+        <QuotationAnswerForm
+          draft={m.form}
+          busy={busy}
+          sent={!!m.formSent}
+          onSubmit={(args, summary) => void submitCommand('quotation_answer', args, summary)
             .then(ok => { if (ok) update(m.id, msg => ({ ...msg, formSent: true })) })}
         />
       )}

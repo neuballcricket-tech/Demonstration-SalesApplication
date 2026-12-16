@@ -85,6 +85,20 @@ describe('a reopened chat shows what its bubbles showed', () => {
     expect(open([{ ...action(9, '2026-12-16T10:02:00Z'), tool_name: 'create_booking' }])?.formSent).toBe(true)
   })
 
+  it('a quotation form, new or answer, is marked sent once its card was proposed', () => {
+    for (const [form, tool] of [
+      [{ form: 'new_quotation', inq_id: 10, customer: 'Acme', origin: 'LKCMB', containers: [], values: { acceptance_deadline: '2026-12-30', options: [] } }, 'create_quotation'],
+      [{ form: 'quotation_answer', quote_id: 12, inq_id: 10, customer: 'Acme', containers: [] }, 'record_quotation_answer'],
+    ] as const) {
+      const open = (actions: (AssistantAction & { proposed_at: string })[]) => threadFromConversation({
+        conv_id: 4, title: 'x', actions,
+        messages: [msg(2, 'assistant', null, '2026-12-16T10:00:05Z', { command: 'quotation_draft', result: form })],
+      }).find(m => m.form)
+      expect(open([])).toMatchObject({ form, formSent: false })
+      expect(open([{ ...action(9, '2026-12-16T10:02:00Z'), tool_name: tool }])?.formSent).toBe(true)
+    }
+  })
+
   it('a quick lookup comes back as the line the user saw and its result, drawn as it was', () => {
     const result = { customers: [{ cli_id: 1, name: 'Acme Exports Ltd' }], count: 1, close_match: false }
     const thread = threadFromConversation({

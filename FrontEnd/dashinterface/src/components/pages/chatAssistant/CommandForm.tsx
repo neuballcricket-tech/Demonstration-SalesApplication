@@ -20,9 +20,31 @@ const bookingLabel = (b: Row) => `#${b.booking_id} ${b.customer} - ${b.origin} t
   + `${b.liner ? `, ${b.liner}` : ''} (${BOOKING_STATUS[String(b.status)] ?? human(b.status)})`
 const inquiryLabel = (i: Row) => `#${i.inq_id} ${i.customer} - ${i.origin} to ${i.destinations} (${human(i.workflow_stage)})`
 const openBookings = (r: Row) => rowsOf(r.bookings).filter(b => b.status !== 'release_order_received')
+const quotationLabel = (q: Row) => `#Q${q.quote_id} ${q.customer} - inquiry #${q.inq_id} from ${q.origin}`
+const quotations = (r: Row) => rowsOf(r.quotations).map(q => ({ value: String(q.quote_id), label: quotationLabel(q) }))
+const SEND_BY: Option[] = [{ value: 'email', label: 'Email' }, { value: 'whatsapp', label: 'WhatsApp' }]
 
 /** The commands that act on one inquiry or booking: the read command that lists what to pick from, and the picked id's name. */
-const PICKERS: Record<string, { label: string; id: 'inq_id' | 'booking_id'; lookup: string; args: Row; options: (r: Row) => Option[]; empty: string; reason?: boolean }> = {
+const PICKERS: Record<string, {
+  label: string; id: 'inq_id' | 'booking_id' | 'quote_id'; lookup: string; args: Row; options: (r: Row) => Option[]; empty: string
+  /** Asks why (close inquiry, booking failed). */
+  reason?: boolean
+  /** Asks how the quotation went to the customer (sent_via). */
+  via?: boolean
+}> = {
+  new_quotation: {
+    label: 'Inquiry', id: 'inq_id', lookup: 'quotable_inquiries', args: {},
+    options: r => rowsOf(r.inquiries).map(i => ({ value: String(i.inq_id), label: `#${i.inq_id} ${i.customer} - from ${i.origin}` })),
+    empty: "No inquiry is ready to quote: none has procurement's rates without a quotation under way.",
+  },
+  send_quotation: {
+    label: 'Quotation', id: 'quote_id', lookup: 'find_quotation', args: { status: 'saved', limit: 25 }, via: true,
+    options: quotations, empty: 'No saved quotation is waiting to be sent.',
+  },
+  quotation_answer: {
+    label: 'Quotation', id: 'quote_id', lookup: 'find_quotation', args: { status: 'sent', limit: 25 },
+    options: quotations, empty: 'No quotation is waiting for the customer.',
+  },
   new_booking: {
     label: 'Inquiry', id: 'inq_id', lookup: 'bookable_inquiries', args: {},
     options: r => rowsOf(r.inquiries).map(i => ({ value: String(i.inq_id), label: `#${i.inq_id} ${i.customer} - from ${i.origin}` })),
@@ -63,6 +85,7 @@ export default function CommandForm({ command, busy, onSubmit, onClose }: Comman
   const [choices, setChoices] = useState<{ options: Option[]; problem?: string } | null>(null)
   const [picked, setPicked] = useState('')
   const [reason, setReason] = useState('')
+  const [via, setVia] = useState('')
   useEffect(() => {
     if (!picker) return
     let current = true
@@ -75,11 +98,13 @@ export default function CommandForm({ command, busy, onSubmit, onClose }: Comman
   }, [picker])
 
   if (!picker) return null
-  const ready = picked !== '' && (!picker.reason || reason.trim() !== '')
+  const ready = picked !== '' && (!picker.reason || reason.trim() !== '') && (!picker.via || via !== '')
   const submit = () => {
     if (!ready || busy) return
-    onSubmit({ [picker.id]: Number(picked), ...(picker.reason ? { reason: reason.trim() } : {}) },
-      `${command.label} - ${choices?.options.find(o => o.value === picked)?.label ?? picked}${picker.reason ? `: ${reason.trim()}` : ''}`)
+    const viaLabel = SEND_BY.find(o => o.value === via)?.label
+    onSubmit({ [picker.id]: Number(picked), ...(picker.reason ? { reason: reason.trim() } : {}), ...(picker.via ? { sent_via: via } : {}) },
+      `${command.label} - ${choices?.options.find(o => o.value === picked)?.label ?? picked}`
+        + `${picker.reason ? `: ${reason.trim()}` : ''}${picker.via ? ` by ${viaLabel}` : ''}`)
   }
 
   return (
@@ -98,6 +123,11 @@ export default function CommandForm({ command, busy, onSubmit, onClose }: Comman
           hint={choices === null ? 'Loading...' : choices.problem ?? (choices.options.length === 0 ? picker.empty : undefined)}>
           {ids => <Select {...ids} value={picked} onChange={setPicked} options={choices?.options ?? []} placeholder={`- Select ${picker.label.toLowerCase()} -`} />}
         </Field>
+        {picker.via && (
+          <Field label="Send by" required hint="Nothing is sent from FreightOS: you send it to the customer.">
+            {ids => <Select {...ids} value={via} onChange={setVia} options={SEND_BY} placeholder="- Select -" />}
+          </Field>
+        )}
         {picker.reason && (
           <Field label="Reason" required>
             {ids => <Textarea {...ids} value={reason} onChange={e => setReason(e.target.value)} maxLength={200} rows={2}

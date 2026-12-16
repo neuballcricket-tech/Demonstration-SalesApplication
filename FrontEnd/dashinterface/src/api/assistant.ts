@@ -86,11 +86,52 @@ export interface NewBookingForm {
   commodities: BookingCommodity[]
 }
 
-/** A form the assistant opens in the thread: the new booking request (prefilled), or the release message to copy.
- * What the user sends from it is a quick command; the AI never saves a booking by itself. */
+/** One of procurement's rates for a container, as the new-quotation form lists it. Money comes as exact strings. */
+export interface QuotationRateOption {
+  option_id: number
+  rate_type: string | null
+  liner: string | null
+  vessel: string | null
+  voyage: string | null
+  etd: string | null
+  eta: string | null
+  rate: string | null
+  currency: string | null
+  /** False when the rate row is gone: the option cannot go on the quotation. */
+  quotable: boolean
+}
+
+/** The new quotation: procurement's rates per container; values holds the deadline and any margins already stated. */
+export interface NewQuotationForm {
+  form: 'new_quotation'
+  inq_id: number
+  customer: string | null
+  origin: string | null
+  containers: { cont_id: number; container_type: string | null; options: QuotationRateOption[] }[]
+  values: { acceptance_deadline: string; options: { option_id: number; margin: string; is_percentage: boolean }[] }
+}
+
+/** The customer's answer to a sent quotation: its options per container, with what was quoted. */
+export interface QuotationAnswerFormData {
+  form: 'quotation_answer'
+  quote_id: number
+  inq_id: number
+  customer: string | null
+  containers: {
+    cont_id: number
+    container_type: string | null
+    qty: number | null
+    options: { option_id: number; currency: string | null; final_amt: string | null; vessel: string | null; voyage: string | null }[]
+  }[]
+}
+
+/** A form the assistant opens in the thread: the new booking request (prefilled), the release message to copy, the new
+ * quotation, or the customer's answer to one. What the user sends from it is a quick command; the AI never saves by itself. */
 export type AssistantForm =
   | NewBookingForm
   | { form: 'release_message'; booking_id: number; values: { message: string } }
+  | NewQuotationForm
+  | QuotationAnswerFormData
 
 /** The server-sent events of one chat turn. */
 export type AssistantEvent =

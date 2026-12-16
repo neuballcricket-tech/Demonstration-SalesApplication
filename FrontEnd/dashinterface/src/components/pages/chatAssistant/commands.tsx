@@ -1,4 +1,4 @@
-import { Anchor, Archive, CircleCheck, CircleX, FileSpreadsheet, MessageSquareText, PackagePlus, Search, Ship, UserPlus, Users } from 'lucide-react'
+import { Anchor, Archive, CircleCheck, CircleX, FileSpreadsheet, FileText, MessageSquareText, PackagePlus, Search, Send, Ship, ThumbsUp, UserPlus, Users } from 'lucide-react'
 import type { AssistantForm } from '../../../api/assistant'
 import { COLOR } from '../../ui/tokens'
 
@@ -24,6 +24,9 @@ export const QUICK_COMMANDS: QuickCommand[] = [
   { id: 'find_customer',   label: '/find customer',   icon: <Users size={14} />,           color: COLOR.primary, description: 'Look up a customer' },
   { id: 'find_inquiry',    label: '/find inquiry',    icon: <Search size={14} />,          color: '#64748b',     description: 'Look up inquiries' },
   { id: 'find_rates',      label: '/find rates',      icon: <Ship size={14} />,            color: '#0d9488',     description: 'Rates between two ports' },
+  { id: 'new_quotation',   label: '/new quotation',   icon: <FileText size={14} />,        color: '#7c3aed',     description: "Quote an inquiry from procurement's rates", submitAs: 'quotation_draft' },
+  { id: 'send_quotation',  label: '/send quotation',  icon: <Send size={14} />,            color: '#0891b2',     description: 'Mark a saved quotation as sent' },
+  { id: 'quotation_answer', label: '/quotation answer', icon: <ThumbsUp size={14} />,      color: '#16a34a',     description: 'Record whether the customer accepted', submitAs: 'answer_form' },
   { id: 'new_booking',     label: '/new booking',     icon: <Anchor size={14} />,          color: '#2563eb',     description: 'Booking request from the accepted quotation', submitAs: 'booking_draft' },
   { id: 'confirm_booking', label: '/confirm booking', icon: <CircleCheck size={14} />,     color: '#16a34a',     description: 'The carrier accepted a booking' },
   { id: 'booking_failed',  label: '/booking failed',  icon: <CircleX size={14} />,         color: '#dc2626',     description: 'The carrier refused a booking' },
