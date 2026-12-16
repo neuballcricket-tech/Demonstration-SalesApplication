@@ -204,7 +204,7 @@ export interface AcceptedQuotationRow {
   delivery_term: string | null
   commodity: number | null
   hs_code: string | null
-  agreed_rate: number | null
+  agreed_rate: string | null
   rate_remark: string | null
   currency: string | null
   rate_id: number | null

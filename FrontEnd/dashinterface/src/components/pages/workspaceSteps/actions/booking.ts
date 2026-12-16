@@ -55,7 +55,7 @@ export function bookingRequestAction(p: UseWorkspaceActionsParams, item: Workspa
     setBkVesselEtd(aq.vessel_etd ? aq.vessel_etd.split('T')[0] : '')
     setBkVoyage(aq.voyage ?? '')
     setBkPod(aq.destination ?? brInq?.destination ?? '')
-    setBkAgreedRate(aq.agreed_rate != null ? String(aq.agreed_rate) : '')
+    setBkAgreedRate('')
     setBkRateRemark(aq.rate_remark ?? '')
     setBkContractNo('')
     setBkBlType('')
@@ -360,7 +360,7 @@ export function bookingRequestPayload(p: UseWorkspaceActionsParams, modal: Works
     lin_id: resolvedLinId,
     commodity_id: resolvedCommodityId,
     vessel_etd: bkVesselEtd || undefined,
-    agreed_rate: bkAgreedRate ? parseFloat(bkAgreedRate) : undefined,
+    agreed_rate: bkAgreedRate || undefined,
     delivery_term: bkDeliveryTerm || undefined,
     hs_code: bkHsCode || undefined,
     bl_type: bkBlType || undefined,

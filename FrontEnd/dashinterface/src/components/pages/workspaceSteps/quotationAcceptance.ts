@@ -26,6 +26,6 @@ export function canBookAcceptedOptionsTogether(options: AcceptedQuotationRow[]):
     option.lin_id === first.lin_id && option.schedule_id === first.schedule_id &&
     option.vessel === first.vessel && option.voyage === first.voyage &&
     option.vessel_etd === first.vessel_etd && option.destination === first.destination &&
-    option.currency === first.currency && Number(option.agreed_rate) === Number(first.agreed_rate),
+    option.currency === first.currency,
   )
 }

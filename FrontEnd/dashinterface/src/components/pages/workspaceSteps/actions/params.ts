@@ -264,7 +264,7 @@ export interface UseWorkspaceActionsParams {
     container_type: string; quantity: number; origin: string; destination: string;
     is_urgent: boolean; booked_by: number; notes: string; delivery_type?: 'port-to-port' | 'door-to-door';
     inq_id?: number; cli_id?: number; lin_id?: number; commodity_id?: number;
-    vessel_etd?: string; agreed_rate?: number; delivery_term?: string;
+    vessel_etd?: string; agreed_rate?: string; delivery_term?: string;
     hs_code?: string; bl_type?: string; cargo_ready_date?: string;
     contract_no?: string; ra_number?: string; specific_routing?: string;
     booking_type?: string; reefer_temp?: string; delivery_agent?: string;

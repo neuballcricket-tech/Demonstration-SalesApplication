@@ -17,7 +17,7 @@ vi.mock('../../../api', async importOriginal => ({
 const booking = {
   id: 'BKG-1', inq_id: 42, customer_name: 'TEST-AUDIT-FIX (delete me)', origin: 'LKCMB', destination: 'NLRTM',
   shipping_line: 'Maersk', vessel_name: 'V1', voyage_number: 'RA1', container_type: "20'GP", quantity: 1,
-  commodity: 'Tea', cargo_ready_date: '2026-12-20', contract_no: 'C-1', agreed_rate: 1200, rate_remark: 'All in',
+  commodity: 'Tea', cargo_ready_date: '2026-12-20', contract_no: 'C-1', agreed_rate: '1200', rate_remark: 'All in',
   delivery_term: 'FOB', hs_code: '0902', bl_type: 'OBL', booking_type: 'FAK', reefer_temp: '', delivery_agent: 'Agent X',
   specific_routing: 'Direct', ra_number: 'RA-9', vessel_etd: '2026-12-10', notes: 'Commodity: Old | Vessel: Old',
 } as unknown as Booking

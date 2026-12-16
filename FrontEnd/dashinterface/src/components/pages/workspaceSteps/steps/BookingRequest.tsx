@@ -1,5 +1,5 @@
 import type { AcceptedQuotationRow } from '../../../../api'
-import { formatMoney } from '../../../../lib/money'
+import HsCodeCombobox from '../../../shared/HsCodeCombobox'
 import { canBookAcceptedOptionsTogether } from '../quotationAcceptance'
 import type { ReactNode } from "react"
 import { Ship, X } from "lucide-react"
@@ -17,7 +17,7 @@ export function renderBookingRequestStep(stepCtx: StepContext, actionModal: Work
     bkPod, setBkPod, bkContractNo, setBkContractNo, bkAgreedRate, setBkAgreedRate, bkRateRemark, setBkRateRemark,
     bkDeliveryTerm, setBkDeliveryTerm, bkHsCode, setBkHsCode, bkBlType, setBkBlType, bkBookingType, setBkBookingType,
     bkReeferTemp, setBkReeferTemp, bkDeliveryAgent, setBkDeliveryAgent, bkSpecificRouting, setBkSpecificRouting,
-    bkRaNumber, setBkRaNumber, linerList, handleModalSubmit,
+    bkRaNumber, setBkRaNumber, linerList, hsCodes, handleModalSubmit,
   } = stepCtx
   const isCS = selectedItem.actionKind === 'booking-request'
   const acceptedOptions: AcceptedQuotationRow[] = actionModal.sourceData.acceptedOptions ?? []
@@ -60,7 +60,7 @@ export function renderBookingRequestStep(stepCtx: StepContext, actionModal: Work
               {acceptedOptions.map(option => (
                 <li key={option.cont_id ?? option.option_id}>
                   {option.qty} ? {option.container_type} ? {option.destination}
-                  {option.agreed_rate != null && ` ? ${formatMoney(option.agreed_rate, option.currency ?? 'USD')}`}
+                  {option.agreed_rate != null && ` ? ${option.agreed_rate}`}
                   {option.vessel && ` ? ${option.vessel}`}
                   {option.voyage && ` / ${option.voyage}`}
                 </li>
@@ -114,17 +114,13 @@ export function renderBookingRequestStep(stepCtx: StepContext, actionModal: Work
           {ids => <Input {...ids} value={selectedItem.customerName} readOnly className="bg-canvas font-semibold" />}
         </Field>
         <Field label="Agreed Rate" required>
-          {ids => (
-            <div className="relative">
-              <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-2.5 flex items-center text-control text-fg-muted">$</span>
-              <Input {...ids} type="number" min={0} step="any" className="pl-6"
-                value={bkAgreedRate} onChange={e => { const v = e.target.value; if (v === '' || /^\d*\.?\d*$/.test(v)) setBkAgreedRate(v) }} placeholder="e.g. 1200" />
-            </div>
-          )}
+          {ids => <Input {...ids} value={bkAgreedRate} onChange={e => setBkAgreedRate(e.target.value)} placeholder="e.g. 1250.00 USD/TEU" />}
         </Field>
         {brText('Rate Remark', bkRateRemark, setBkRateRemark, 'e.g. As per contract, TBD')}
         {brText('Delivery Term', bkDeliveryTerm, setBkDeliveryTerm, 'CY/CY', true)}
-        {brText('HS Code', bkHsCode, setBkHsCode, 'Harmonized System code', true)}
+        <Field label="HS Code" required>
+          {ids => <HsCodeCombobox {...ids} items={hsCodes} value={bkHsCode} onChange={setBkHsCode} />}
+        </Field>
       </div>
 
       <section className="flex flex-col gap-3">

@@ -1,4 +1,4 @@
-import type { RateRecord, UnifiedRate, PortRecord, ServiceScope, RateSourceType, LinerRecord, TradeLaneRecord, OceanSchedule } from '../types'
+import type { RateRecord, UnifiedRate, PortRecord, ServiceScope, RateSourceType, LinerRecord, TradeLaneRecord, OceanSchedule, AggregateRate, AggregateScheduleEntry, AggregateScheduleRatesResponse, AdhocAggregateRate, RouteRatesEntry } from '../types'
 import { BASE, get, post, patch, del, postFile, throwApiError, getSessionBearerToken } from './client'
 
 // ---------------------------------------------------------------------------
@@ -326,6 +326,7 @@ export interface AdhocRateFields {
   valid_to: string
   teus?: number
   remark?: string
+  container_type?: string
 }
 
 export interface AdhocRateRow extends AdhocRateFields {
@@ -397,4 +398,132 @@ export function apiPatchAdhocRate(adhocId: number, data: Partial<AdhocRateFields
 /** Delete an adhoc rate. */
 export function apiDeleteAdhocRate(adhocId: number): Promise<void> {
   return del<void>(`/rates/adhoc-rates/${adhocId}`)
+}
+
+/** Response from GET /rates/adhoc-rates/schedule/{schedule_id}. */
+export interface AdhocRateScheduleResponse {
+  schedule_id: number
+  scac: string | null
+  lin_id: number | null
+  vessel_name: string | null
+  voyage_number: string | null
+  origin_unloc: string | null
+  destination_unloc: string | null
+  origin_departure_date: string | null
+  destination_arrival_date: string | null
+  adhoc_rates: AdhocRateRow[]
+}
+
+/** Fetch all adhoc rates attached to a saved schedule. */
+export function apiGetAdhocRatesForSchedule(
+  scheduleId: number,
+): Promise<AdhocRateScheduleResponse> {
+  return get<AdhocRateScheduleResponse>(`/rates/adhoc-rates/schedule/${scheduleId}`)
+}
+
+// ---------------------------------------------------------------------------
+// Combined Rates (unified schedule + rates lookup)
+// ---------------------------------------------------------------------------
+
+/** Adhoc rate from combined-rates endpoint (rate/teus as number, not string). */
+interface CombinedAdhocRate {
+  rate_id: number
+  rate: number
+  valid_from: string
+  valid_to: string
+  teus: number
+  remark: string | null
+  container_type: string
+}
+
+/** Per-schedule entry from GET /rates/combined-rates/ */
+interface CombinedScheduleEntry {
+  schedule: AggregateScheduleEntry['schedule']
+  tariff_rates: AggregateRate[]
+  fak_rates: AggregateRate[]
+  special_rate: AggregateRate[]
+  vessel_by_vessel_rate: AggregateRate[]
+  nac: AggregateRate[]
+  contracted_rates: AggregateRate[]
+  adhoc_rates: CombinedAdhocRate[]
+}
+
+interface CombinedRouteRates {
+  tariff_rates: AggregateRate[]
+  fak_rates: AggregateRate[]
+  special_rate: AggregateRate[]
+  vessel_by_vessel_rate: AggregateRate[]
+  nac: AggregateRate[]
+  contracted_rates: AggregateRate[]
+  adhoc_rates: CombinedAdhocRate[]
+}
+
+export interface CombinedRatesResponse {
+  schedules: CombinedScheduleEntry[]
+  route_rates: CombinedRouteRates
+}
+
+/** Fetch schedules + rates in a single call via the combined-rates endpoint. */
+export function apiGetCombinedRates(params: {
+  origin: string
+  destination: string
+  container_type?: string
+  cargo_ready_date?: string
+  weeks_out?: number
+  scac?: string
+  direct_only?: boolean
+  cli_id?: number
+}): Promise<CombinedRatesResponse> {
+  const qs = new URLSearchParams()
+  qs.set('origin', params.origin)
+  qs.set('destination', params.destination)
+  if (params.container_type) qs.set('container_type', params.container_type)
+  if (params.cargo_ready_date) qs.set('cargo_ready_date', params.cargo_ready_date)
+  if (params.weeks_out != null) qs.set('weeks_out', String(params.weeks_out))
+  if (params.scac) qs.set('scac', params.scac)
+  if (params.direct_only) qs.set('direct_only', 'true')
+  if (params.cli_id != null) qs.set('cli_id', String(params.cli_id))
+  return get<CombinedRatesResponse>(`/rates/combined-rates/?${qs}`)
+}
+
+/** Stringify adhoc rate/teus to match AdhocAggregateRate type used by pivotEnrichedData. */
+function normalizeAdhoc(r: CombinedAdhocRate): AdhocAggregateRate {
+  return { ...r, rate: String(r.rate), teus: String(r.teus) }
+}
+
+/**
+ * Convert a CombinedRatesResponse (array-based) into the Record-based
+ * AggregateScheduleRatesResponse expected by pivotEnrichedData() and
+ * getEnrichedSchedulePayloads().
+ */
+export function combinedToAggregateResponse(
+  resp: CombinedRatesResponse,
+): AggregateScheduleRatesResponse {
+  const result: Record<string, AggregateScheduleEntry | RouteRatesEntry> = {}
+
+  resp.schedules.forEach((entry, idx) => {
+    result[String(idx)] = {
+      schedule: entry.schedule,
+      tariff_rates: entry.tariff_rates,
+      fak_rates: entry.fak_rates,
+      special_rate: entry.special_rate,
+      vessel_by_vessel_rate: entry.vessel_by_vessel_rate,
+      nac: entry.nac,
+      contracted_rates: entry.contracted_rates,
+      adhoc_rates: entry.adhoc_rates.map(normalizeAdhoc),
+    } satisfies AggregateScheduleEntry
+  })
+
+  const rr = resp.route_rates
+  result['route_rates'] = {
+    tariff_rates: rr.tariff_rates,
+    fak_rates: rr.fak_rates,
+    special_rate: rr.special_rate,
+    vessel_by_vessel_rate: rr.vessel_by_vessel_rate,
+    nac: rr.nac,
+    contracted_rates: rr.contracted_rates,
+    adhoc_rates: rr.adhoc_rates.map(normalizeAdhoc),
+  } satisfies RouteRatesEntry
+
+  return result as AggregateScheduleRatesResponse
 }

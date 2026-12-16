@@ -236,7 +236,7 @@ export function createBookingActions(deps: BookingActionDeps) {
     is_urgent: boolean; booked_by: number; notes: string; delivery_type?: 'port-to-port' | 'door-to-door';
     // Backend integration fields (internal, never shown to user)
     inq_id?: number; cli_id?: number; lin_id?: number; commodity_id?: number;
-    vessel_etd?: string; agreed_rate?: number; delivery_term?: string;
+    vessel_etd?: string; agreed_rate?: string; delivery_term?: string;
     hs_code?: string; bl_type?: string; cargo_ready_date?: string;
     contract_no?: string; ra_number?: string; specific_routing?: string;
     booking_type?: string; reefer_temp?: string; delivery_agent?: string;
@@ -255,6 +255,9 @@ export function createBookingActions(deps: BookingActionDeps) {
       voyage_number: payload.voyage || '',
       container_type: payload.container_type,
       quantity: payload.quantity,
+      container_summary: payload.containers?.length
+        ? payload.containers.map(c => `${c.qty}x${c.type}`).join(', ')
+        : undefined,
       status: 'Pending Liner',
       is_urgent: payload.is_urgent,
       booked_by: payload.booked_by,
@@ -305,7 +308,7 @@ export function createBookingActions(deps: BookingActionDeps) {
       voyage: payload.voyage || '',
       cargo_ready_date: payload.cargo_ready_date || new Date().toISOString().slice(0, 10),
       delivery_type: deliveryTypeMap[payload.delivery_type || 'port-to-port'] || 'PORT_TO_PORT',
-      agreed_rate: payload.agreed_rate || 0,
+      agreed_rate: payload.agreed_rate || '',
       delivery_term: payload.delivery_term || 'FOB',
       commodity: payload.commodity_id || 0,
       hs_code: payload.hs_code || '',

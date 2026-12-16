@@ -47,7 +47,7 @@ describe('container-scoped options', () => {
   })
 
   it('keeps accepted rates for separate sailings out of a single booking', () => {
-    const first = { cont_id: 10, schedule_id: 1, agreed_rate: 850 } as AcceptedQuotationRow
+    const first = { cont_id: 10, schedule_id: 1, agreed_rate: '850' } as AcceptedQuotationRow
     expect(canBookAcceptedOptionsTogether([first, { ...first, cont_id: 11 }])).toBe(true)
     expect(canBookAcceptedOptionsTogether([first, { ...first, cont_id: 11, schedule_id: 2 }])).toBe(false)
   })

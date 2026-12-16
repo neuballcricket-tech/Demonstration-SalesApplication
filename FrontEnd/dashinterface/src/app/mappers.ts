@@ -64,7 +64,7 @@ export function mapInquiryRows(rows: InquiryRow[]): Inquiry[] {
       containerType: (BE_CONTAINER_TYPE[r.container_type ?? ''] ?? r.container_type ?? '20GP') as ContainerLine['containerType'],
       quantity: r.qty ?? 1,
       weight: r.commodity_weight ?? '',
-      commodityType: (BE_COM_TYPE[r.commodity_type ?? ''] ?? currentCommodityType(r.commodity_type ?? 'Miscellaneous manufactured articles - furniture, toys')) as ContainerLine['commodityType'],
+      commodityType: BE_COM_TYPE[r.commodity_type ?? ''] ?? currentCommodityType(r.commodity_type ?? ''),
       commodityName: r.commodity_name ?? '',
       destination: r.destination,
       isFcl: r.is_fully_loaded,
@@ -74,6 +74,7 @@ export function mapInquiryRows(rows: InquiryRow[]): Inquiry[] {
       temperature: r.temperature ?? undefined,
       address: r.address ?? undefined,
       hs_code: r.hs_code ?? undefined,
+      internal_reference: r.internal_reference ?? undefined,
       com_id: r.com_id,
       cont_id: r.cont_id,
     }))

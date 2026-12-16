@@ -8,7 +8,7 @@ import {
   linerDisplay,
 } from '../../types'
 import { useRole } from '../../RoleContext'
-import { apiFetchAllRates, apiGetTradeLanes, apiGetEmployeesDb, apiGetAuthEmployees, apiCreateVesselRate, apiCreateFakRate, apiCreateSpecialRate, apiCreateRateRequest, apiPatchRateRequestProc, apiAddRateRequestOption, apiGetIncomingRateRequests, apiGetAggregateScheduleRates, apiGetEnrichedScheduleRates, BACKEND_ACTOR_ID } from '../../api'
+import { apiFetchAllRates, apiGetTradeLanes, apiGetEmployeesDb, apiGetAuthEmployees, apiCreateVesselRate, apiCreateFakRate, apiCreateSpecialRate, apiCreateRateRequest, apiPatchRateRequestProc, apiAddRateRequestOption, apiGetIncomingRateRequests, apiGetAggregateScheduleRates, apiGetCombinedRates, combinedToAggregateResponse, BACKEND_ACTOR_ID } from '../../api'
 import { Button, Tooltip, uniqueItems, type Option } from '../ui'
 import { formatMoney, sortWithinCurrency } from '../../lib/money'
 import { MR_TAB_LABELS, allInLabel, findLiner, toRateOption, type ManualRateEntry, type ManualRateOption, type ManualRateSave } from './rateCheck/manualRate'
@@ -200,16 +200,18 @@ export default function RateCheck({
       .finally(() => setDbLoading(false))
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Auto-fetch enriched schedule+rates for CS/Sales
+  // Auto-fetch combined schedule+rates for CS/Sales
   useEffect(() => {
     if (isProcurement) return
     setEnrichedLoading(true)
-    apiGetEnrichedScheduleRates({
+    apiGetCombinedRates({
+      origin: inquiry.origin,
+      destination: dest,
       cli_id: inquiry.cli_id ?? undefined,
-      inq_id: inquiry.inq_id ?? undefined,
     })
+      .then(combinedToAggregateResponse)
       .then(data => { console.log('[RateCheck] enrichedData keys:', Object.keys(data), 'sample schedule_id:', Object.values(data)[0]?.schedule?.schedule_id); setEnrichedData(data) })
-      .catch(err => { console.error('[RateCheck] enriched rates fetch failed:', err); setEnrichedData({}) })
+      .catch(err => { console.error('[RateCheck] combined rates fetch failed:', err); setEnrichedData({}) })
       .finally(() => setEnrichedLoading(false))
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 

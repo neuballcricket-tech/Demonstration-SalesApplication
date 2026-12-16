@@ -226,7 +226,7 @@ describe('Command Center quick-command forms', () => {
     await pick(user, 'SBU', 'Ocean Imports')
     await pick(user, 'Delivery Type', 'Door to Door')
     await pasteIn(user, 'Remarks', 'Handle with care')
-    await pick(user, 'Commodity Type', 'Textiles and textile articles')
+    await pasteIn(user, 'Commodity Type', 'Textiles and textile articles')
     await pasteIn(user, 'Commodity Name', 'Cotton T-shirts')
     await pasteIn(user, 'Destination', 'Hamburg/Germany')
     await pick(user, 'Container Type', '40HC')
@@ -247,7 +247,7 @@ describe('Command Center quick-command forms', () => {
     await user.type(qty2, '3', { initialSelectionStart: 0, initialSelectionEnd: 1 })
     await pick(user, 'Container Type', '20GP', 1)
 
-    expect(await submit(user)).toEqual([PREFIX + '[CMD /new inquiry] customer=Acme Exports Ltd | request=2x 40HC Colombo to Hamburg - garments | origin=Colombo/Sri Lanka | channel=WhatsApp | sbu=Ocean Imports | delivery_type=door-to-door | priority=High | contact_person=Ravi Perera | contact_channel_id=+94 77 123 4567 | preferred_liners= | remark=Handle with care | container_1=[type=40HC, qty=2, weight=18000, commodity_type=Textiles and textile articles, commodity_name=Cotton T-shirts, destination=Hamburg/Germany, fcl_lcl=LCL, zip_code=20095, door_agents=, free_time=14] | container_2=[type=20GP, qty=3, weight=, commodity_type=Textiles and textile articles, commodity_name=Cotton T-shirts, destination=Hamburg/Germany, fcl_lcl=FCL, zip_code=, door_agents=, free_time=]'])
+    expect(await submit(user)).toEqual([PREFIX + '[CMD /new inquiry] customer=Acme Exports Ltd | request=2x 40HC Colombo to Hamburg - garments | origin=Colombo/Sri Lanka | channel=WhatsApp | sbu=Ocean Imports | delivery_type=door-to-door | priority=High | contact_person=Ravi Perera | contact_channel_id=+94 77 123 4567 | preferred_liners= | remark=Handle with care | container_1=[type=40HC, qty=2, weight=18000, commodity_type=Textiles and textile articles, commodity_name=Cotton T-shirts, destination=Hamburg/Germany, fcl_lcl=LCL, zip_code=20095, door_agents=, free_time=14, internal_reference=] | container_2=[type=20GP, qty=3, weight=, commodity_type=Textiles and textile articles, commodity_name=Cotton T-shirts, destination=Hamburg/Germany, fcl_lcl=FCL, zip_code=, door_agents=, free_time=, internal_reference=]'])
   })
 
   it('/follow up toggles the checkbox with Space, and /new task sends a typed date and a custom customer', async () => {

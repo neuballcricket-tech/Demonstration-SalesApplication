@@ -45,6 +45,7 @@ export interface Booking {
   voyage_number: string
   container_type: string
   quantity: number
+  container_summary?: string    // e.g. "1x20'GP, 2x40'HC" — computed from containers array
   status: BookingStatus
   is_urgent: boolean
   booked_by: number
@@ -89,7 +90,7 @@ export interface Booking {
   commodity_id?: number     // Commodity com_id - needed for POST /booking-requests
   // --- Structured fields stored alongside notes for API payloads ---
   vessel_etd?: string
-  agreed_rate?: number
+  agreed_rate?: string
   rate_remark?: string
   delivery_term?: string
   commodity?: string        // Commodity description from booking_request

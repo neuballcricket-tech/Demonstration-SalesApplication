@@ -11,6 +11,7 @@ import {
   type apiPatchInquiry, type apiPatchCommodity, type apiPatchContainer,
   type KycPendingClient, type KycRequestRecord, type PendingConfirmationBooking,
   type UnsentQuotation, type SentQuotationRow, type AcceptedQuotationRow,
+  type HsCodeRecord, type PackageTypeRecord,
 } from '../api'
 import {
   Dashboard, ChatAssistant, InquiryList, RateList, Followups, Customers, Quotations, Shipments, KYCForm,
@@ -43,6 +44,8 @@ export type RoutesContext = SalesRecordActions & BookingActions & InquiryActions
   vesselSchedules: VesselSchedule[]
   kycPendingClients: KycPendingClient[]
   kycRequests: KycRequestRecord[]
+  hsCodes: HsCodeRecord[]
+  packageTypes: PackageTypeRecord[]
   completedRateRequests: CompletedRateRequest[]
   unsentQuotations: UnsentQuotation[]
   sentQuotations: SentQuotationRow[]
@@ -90,7 +93,8 @@ export function renderRoutes(ctx: RoutesContext) {
     markSiSubmitted, vesselSchedules, addVesselSchedule, markBlVesselConfirmed, markBlBookingCreated,
     markDraftBlSent, markLinerBlGenerated, markPreAdviceSent, markPreAlertSent, setBlStatus, recordMasterBl,
     createHouseBl, updateCustomerKyc, autoAdvanceForCustomer, logActivity, startRateCheck, kycPendingClients,
-    setKycPendingClients, kycRequests, setKycRequests, completedRateRequests, unsentQuotations, sentQuotations,
+    setKycPendingClients, kycRequests, setKycRequests, hsCodes, packageTypes,
+    completedRateRequests, unsentQuotations, sentQuotations,
     acceptedQuotations, loadWorkspaceLists, searchParams, keepWorkspaceStep, contactPersonList, activeEmployee,
     addInquiry, rateCheckContext, leaveRateCheck, quotationStep, setConfirmingSignOut, canAccessPage,
   } = ctx
@@ -114,6 +118,7 @@ export function renderRoutes(ctx: RoutesContext) {
             inquiries={inquiries}
             customers={customers}
             linerList={linerList}
+            hsCodes={hsCodes}
             onRefreshData={refreshData}
           />
         )
@@ -147,6 +152,7 @@ export function renderRoutes(ctx: RoutesContext) {
             customers={customers}
             linerList={linerList}
             quotes={quotes}
+            hsCodes={hsCodes}
             onCompleteById={completeInquiryById}
             onAdvanceWorkflow={advanceWorkflow}
             onUpdateCustomer={updateCustomer}
@@ -240,6 +246,8 @@ export function renderRoutes(ctx: RoutesContext) {
             onRefreshWorkspaceData={() => loadWorkspaceLists('workspace')}
             addressStep={searchParams.get('step') ?? undefined}
             onStepChange={keepWorkspaceStep}
+            hsCodes={hsCodes}
+            packageTypes={packageTypes}
           />
         )
       case 'new-inquiry':
@@ -249,6 +257,7 @@ export function renderRoutes(ctx: RoutesContext) {
             linerList={linerList}
             contactPersonList={contactPersonList}
             activeEmployee={activeEmployee}
+            hsCodes={hsCodes}
             onCreateInquiry={addInquiry}
             onFlash={flash}
             onGoBack={() => navigateTo('workspace')}

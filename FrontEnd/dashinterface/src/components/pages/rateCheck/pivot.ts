@@ -1,12 +1,12 @@
-import { resolveLinerName, type AggregateRate, type AggregateScheduleRatesResponse, type LinerRecord, type RouteRatesEntry } from '../../../types'
+import { resolveLinerName, type AdhocAggregateRate, type AggregateRate, type AggregateScheduleRatesResponse, type LinerRecord, type RouteRatesEntry } from '../../../types'
 
 // ---- Pivot data model for enriched schedule+rate tables ----
 
-const RATE_TYPE_ORDER_RC = ['Tariff', 'FAK', 'Special', 'VBV', 'NAC', 'Contracted']
+const RATE_TYPE_ORDER_RC = ['Tariff', 'FAK', 'Special', 'VBV', 'NAC', 'Contracted', 'Adhoc']
 const CNTR_SORT_RC: Record<string, number> = { '20GP': 0, '40GP': 1, '40HC': 2, '20RF': 3, '40RF': 4, '45HC': 5 }
 export const RATE_COLORS_RC: Record<string, string> = {
   Tariff: '#2563eb', FAK: '#7c3aed', Special: '#d97706', VBV: '#16a34a',
-  NAC: '#0891b2', Contracted: '#dc2626',
+  NAC: '#0891b2', Contracted: '#dc2626', Adhoc: '#f59e0b',
 }
 
 export interface SelectableRateCell {
@@ -48,6 +48,25 @@ export interface SelectablePivotResult {
   containerTypes: string[]
 }
 
+/** Convert adhoc aggregate rates (string rate, no currency/lin_id) to AggregateRate[] for the pivot add() helper. */
+const adhocToAgg = (arr: AdhocAggregateRate[] | undefined): AggregateRate[] =>
+  (arr ?? []).map(a => ({
+    rate_id: a.rate_id,
+    lin_id: 0,
+    origin: '',
+    destination: '',
+    container_type: a.container_type,
+    rate: parseFloat(a.rate),
+    currency: 'USD',
+    valid_from: a.valid_from,
+    valid_to: a.valid_to,
+    transit: null,
+    free_time: null,
+    max_weight: null,
+    note: a.remark,
+    special_remark: null,
+  }))
+
 export function pivotEnrichedData(data: AggregateScheduleRatesResponse, liners: readonly LinerRecord[] = []): SelectablePivotResult {
   const allCntr = new Set<string>()
   const allRT = new Set<string>()
@@ -84,6 +103,7 @@ export function pivotEnrichedData(data: AggregateScheduleRatesResponse, liners: 
     add(entry.vessel_by_vessel_rate, 'VBV', 'vessel_by_vessel_rate')
     if (entry.nac) add(entry.nac, 'NAC', 'nac')
     if (entry.contracted_rates) add(entry.contracted_rates, 'Contracted', 'contracted_rates')
+    if (entry.adhoc_rates) add(adhocToAgg(entry.adhoc_rates), 'Adhoc', 'adhoc_rates')
 
     rows.push({
       scheduleId: s.schedule_id,
@@ -156,6 +176,7 @@ export function pivotEnrichedData(data: AggregateScheduleRatesResponse, liners: 
     addRoute(routeEntry.vessel_by_vessel_rate ?? [], 'VBV', 'vessel_by_vessel_rate')
     addRoute(routeEntry.nac ?? [], 'NAC', 'nac')
     addRoute(routeEntry.contracted_rates ?? [], 'Contracted', 'contracted_rates')
+    addRoute(adhocToAgg(routeEntry.adhoc_rates), 'Adhoc', 'adhoc_rates')
     rows.push(...routeRows.values())
   }
 

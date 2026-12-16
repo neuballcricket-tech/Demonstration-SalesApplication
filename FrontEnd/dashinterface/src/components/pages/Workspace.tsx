@@ -8,7 +8,7 @@ import {
   type ReleaseOrderFields, type BackendValidationResult,
 } from '../../types'
 import { useRole } from '../../RoleContext'
-import { apiValidateInttraBooking, type KycPendingClient, type KycRequestRecord, type QuotationOptionRow, type UnsentQuotation, type SentQuotationRow, type AcceptedQuotationRow, type PendingConfirmationBooking } from '../../api'
+import { apiValidateInttraBooking, type KycPendingClient, type KycRequestRecord, type QuotationOptionRow, type UnsentQuotation, type SentQuotationRow, type AcceptedQuotationRow, type PendingConfirmationBooking, type HsCodeRecord, type PackageTypeRecord } from '../../api'
 import type { CompletedRateRequest } from '../../types'
 import { useWorkspaceActions, buildInttraPayload } from './workspaceSteps/useWorkspaceActions'
 import { generateReleaseOrderDraft } from './workspaceSteps/utils'
@@ -49,7 +49,7 @@ interface WorkspaceProps {
     container_type: string; quantity: number; origin: string; destination: string;
     is_urgent: boolean; booked_by: number; notes: string; delivery_type?: 'port-to-port' | 'door-to-door';
     inq_id?: number; cli_id?: number; lin_id?: number; commodity_id?: number;
-    vessel_etd?: string; agreed_rate?: number; delivery_term?: string;
+    vessel_etd?: string; agreed_rate?: string; delivery_term?: string;
     hs_code?: string; bl_type?: string; cargo_ready_date?: string;
     contract_no?: string; ra_number?: string; specific_routing?: string;
     booking_type?: string; reefer_temp?: string; delivery_agent?: string;
@@ -90,6 +90,8 @@ interface WorkspaceProps {
   sentQuotations: SentQuotationRow[]
   acceptedQuotations: AcceptedQuotationRow[]
   linerList: LinerRecord[]
+  hsCodes: HsCodeRecord[]
+  packageTypes: PackageTypeRecord[]
   onRefreshWorkspaceData: () => void
   addressStep?: string   // The step key in the address (?step=, e.g. after rate-check → Prepare Quotation): Workspace opens on it and follows it when it changes (Back, a menu link)
   onStepChange?: (step: string | null) => void   // Told the step the user is on, so the address keeps it across a reload
@@ -113,7 +115,7 @@ export default function Workspace({
   kycPendingClients, onSetKycPendingClients,
   kycRequests, onSetKycRequests, onRefreshKycRequests,
   completedRateRequests, unsentQuotations, sentQuotations, acceptedQuotations,
-  linerList,
+  linerList, hsCodes, packageTypes,
   onRefreshWorkspaceData,
   addressStep, onStepChange,
 }: WorkspaceProps) {
@@ -661,6 +663,7 @@ export default function Workspace({
     getItemKey, inlineActionModal, handleAction, modalSubmitting, handleModalSubmit, submitInlineItem, roleColor, leftPanelOpen,
     setLeftPanelOpen, stepRibbonOpen, setStepRibbonOpen,
     isReleaseQueueStep, pendingConfirmationLoading, pendingConfirmationError, onRefreshPendingConfirmation,
+    hsCodes, packageTypes,
   }
 
   return (

@@ -2,7 +2,7 @@
 import React from "react"
 import { ChevronRight } from "lucide-react"
 import type { Booking, LinerRecord, ReleaseOrderFields } from "../../../types"
-import type { QuotationOptionRow, UnsentQuotation } from "../../../api"
+import type { QuotationOptionRow, UnsentQuotation, HsCodeRecord, PackageTypeRecord } from "../../../api"
 import type { CompletedRateRequest, BackendValidationResult } from "../../../types"
 import type { WorkspaceItem, BlContainerRow, MblContainerRow, QuotationOptionOverride } from "./types"
 import { buildRateSection } from "./utils"
@@ -158,6 +158,8 @@ export interface InlineStepFormsProps {
   bkSpecificRouting: string; setBkSpecificRouting: (v: string) => void
   bkRaNumber: string; setBkRaNumber: (v: string) => void
   formNote: string; setFormNote: (v: string) => void
+  hsCodes: HsCodeRecord[]
+  packageTypes: PackageTypeRecord[]
   linerList: LinerRecord[]
   bookings: Booking[]
   vesselSchedules: import("../../../types").VesselSchedule[]

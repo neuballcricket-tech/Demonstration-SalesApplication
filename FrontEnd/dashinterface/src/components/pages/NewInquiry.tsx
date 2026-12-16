@@ -1,19 +1,20 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ArrowLeft, Plus, Save, X } from 'lucide-react'
 import {
-  SBUS, INQUIRY_PRIORITIES, COMMODITY_TYPES, CONTAINER_TYPES, CONTAINER_TYPE_LABELS,
+  SBUS, INQUIRY_PRIORITIES, CONTAINER_TYPES, CONTAINER_TYPE_LABELS,
   emptyContainerLine, linerDisplay,
   type Inquiry, type LinerRecord, type ContainerLine,
   type ClientRecord, type ContactPersonRecord,
   type SBU, type DeliveryType,
-  type InquiryPriority, type CommodityType, type ContainerType,
+  type InquiryPriority, type ContainerType,
 } from '../../types'
 import TagInput from '../shared/TagInput'
 import PortCombobox from '../shared/PortCombobox'
 import SearchCombobox from '../shared/SearchCombobox'
-import { Button, DatePicker, Field, Input, NumberInput, Select, Tooltip, type Option } from '../ui'
+import HsCodeCombobox from '../shared/HsCodeCombobox'
+import { Button, ComboBox, DatePicker, Field, Input, NumberInput, Select, Tooltip, type ComboBoxItem, type Option } from '../ui'
 import { cn } from '../../lib/cn'
-import { apiGetClientContacts } from '../../api'
+import { apiGetClientContacts, type HsCodeRecord } from '../../api'
 
 const CHANNELS = ['Email', 'WhatsApp', 'Phone', 'WeChat'] as const
 type Channel = typeof CHANNELS[number]
@@ -27,7 +28,6 @@ const DELIVERY_OPTIONS: Option[] = [
   { value: 'port-to-door', label: 'Port to Door' },
   { value: 'door-to-port', label: 'Door to Port' },
 ]
-const COMMODITY_OPTIONS: Option[] = COMMODITY_TYPES.map(c => ({ value: c, label: c }))
 const CONTAINER_OPTIONS: Option[] = CONTAINER_TYPES.map(c => ({ value: c, label: CONTAINER_TYPE_LABELS[c] }))
 const FCL_OPTIONS: Option[] = [{ value: 'FCL', label: 'FCL' }, { value: 'LCL', label: 'LCL' }]
 
@@ -62,13 +62,16 @@ interface NewInquiryProps {
   clientList: ClientRecord[]
   contactPersonList: ContactPersonRecord[]
   linerList: LinerRecord[]
+  hsCodes: HsCodeRecord[]
   activeEmployee: { id: number; name: string }
   onCreateInquiry: (data: Omit<Inquiry, 'id' | 'created_at' | 'status' | 'completed_at' | 'followup_note' | 'inquiry_text'>) => Promise<Inquiry>
   onFlash: (msg: string, action?: { label: string; onClick: () => void }) => void
   onGoBack: () => void
 }
 
-export default function NewInquiry({ clientList, contactPersonList, linerList, activeEmployee, onCreateInquiry, onGoBack }: NewInquiryProps) {
+export default function NewInquiry({ clientList, contactPersonList, linerList, hsCodes = [], activeEmployee, onCreateInquiry, onGoBack }: NewInquiryProps) {
+  // HS-code-based commodity type items: label = description, value = description, sub-text = HS code
+  const commodityItems: ComboBoxItem[] = useMemo(() => hsCodes.map(r => ({ value: r.description, label: r.description, description: r.hscode })), [hsCodes])
   // Inquiry-level state
   const [niCustomer, setNiCustomer] = useState('')
   const [saving, setSaving] = useState(false)
@@ -106,7 +109,7 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, a
     const first = containers[0]
     setContainers(prev => [...prev, {
       ...emptyContainerLine(),
-      commodityType: first?.commodityType ?? 'Miscellaneous manufactured articles - furniture, toys',
+      commodityType: first?.commodityType ?? '',
       commodityName: first?.commodityName ?? '',
       destination: first?.destination ?? '',
     }])
@@ -340,7 +343,13 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, a
             )}
           >
             <Field label="Commodity Type" required>
-              {ids => <Select {...ids} value={c.commodityType} onChange={v => updateContainer(idx, { commodityType: v as CommodityType })} options={COMMODITY_OPTIONS} />}
+              {ids => <ComboBox {...ids} items={commodityItems} value={c.commodityType} allowsCustomValue menuTrigger="input"
+                onChange={v => updateContainer(idx, { commodityType: v })}
+                onPick={desc => {
+                  const match = hsCodes.find(r => r.description === desc)
+                  if (match) updateContainer(idx, { hs_code: match.hscode })
+                }}
+                placeholder="Search by commodity description..." />}
             </Field>
             <Field label="Commodity">
               {ids => <Input {...ids} value={c.commodityName} onChange={e => updateContainer(idx, { commodityName: e.target.value })} placeholder="e.g. Cotton T-shirts" />}
@@ -374,8 +383,11 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, a
               {ids => <NumberInput {...ids} value={c.temperature ?? ''} onChange={e => updateContainer(idx, { temperature: e.target.value === '' ? undefined : Number(e.target.value) })} placeholder="e.g. -18" />}
             </Field>
 
-            <Field label="HS Code" className="col-span-full">
-              {ids => <Input {...ids} value={c.hs_code ?? ''} onChange={e => updateContainer(idx, { hs_code: e.target.value || undefined })} placeholder="e.g. 6109.10" />}
+            <Field label="HS Code">
+              {ids => <HsCodeCombobox {...ids} items={hsCodes} value={c.hs_code ?? ''} onChange={v => updateContainer(idx, { hs_code: v || undefined })} />}
+            </Field>
+            <Field label="Internal Ref / PO Number">
+              {ids => <Input {...ids} value={c.internal_reference ?? ''} onChange={e => updateContainer(idx, { internal_reference: e.target.value || undefined })} placeholder="e.g. PO-2026-0451" />}
             </Field>
 
             <SubHead>Additional Details</SubHead>

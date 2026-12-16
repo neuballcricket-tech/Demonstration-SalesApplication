@@ -8,7 +8,7 @@ import type { AggregateRate, AggregateScheduleRatesResponse, Inquiry, LinerRecor
 import RateCheck, { SelectablePivotRateTable } from './RateCheck'
 
 const api = vi.hoisted(() => ({
-  apiFetchAllRates: vi.fn(), apiGetEnrichedScheduleRates: vi.fn(), apiGetAuthEmployees: vi.fn(),
+  apiFetchAllRates: vi.fn(), apiGetCombinedRates: vi.fn(), apiGetAuthEmployees: vi.fn(),
   apiGetTradeLanes: vi.fn(), apiGetEmployeesDb: vi.fn(), apiValidatePort: vi.fn(),
   apiGetIncomingRateRequests: vi.fn(), apiGetAggregateScheduleRates: vi.fn(),
   apiCreateRateRequest: vi.fn(), apiAddRateRequestOption: vi.fn(), apiPatchRateRequestProc: vi.fn(),
@@ -55,6 +55,14 @@ const AGGREGATE: AggregateScheduleRatesResponse = {
   9101: { schedule: schedule(9101, 'Maersk', 'TEST-AUDIT-FIX Vessel A'), tariff_rates: [rate(501, '20GP', 1450), rate(502, '40GP', 2350)], fak_rates: [rate(601, '40HC', 2200)], special_rate: [], vessel_by_vessel_rate: [], nac: [], contracted_rates: [] },
   9102: { schedule: schedule(9102, 'MSC', 'TEST-AUDIT-FIX Vessel B'), tariff_rates: [rate(511, '20GP', 1500)], fak_rates: [], special_rate: [], vessel_by_vessel_rate: [], nac: [], contracted_rates: [] },
 }
+// Combined-rates response shape (array-based) — converted to AGGREGATE shape by combinedToAggregateResponse
+const COMBINED = {
+  schedules: [
+    { schedule: schedule(9101, 'Maersk', 'TEST-AUDIT-FIX Vessel A'), tariff_rates: [rate(501, '20GP', 1450), rate(502, '40GP', 2350)], fak_rates: [rate(601, '40HC', 2200)], special_rate: [], vessel_by_vessel_rate: [], nac: [], contracted_rates: [], adhoc_rates: [] },
+    { schedule: schedule(9102, 'MSC', 'TEST-AUDIT-FIX Vessel B'), tariff_rates: [rate(511, '20GP', 1500)], fak_rates: [], special_rate: [], vessel_by_vessel_rate: [], nac: [], contracted_rates: [], adhoc_rates: [] },
+  ],
+  route_rates: { tariff_rates: [], fak_rates: [], special_rate: [], vessel_by_vessel_rate: [], nac: [], contracted_rates: [], adhoc_rates: [] },
+}
 
 const inquiry = {
   id: 'INQ-4', inq_id: 4, cli_id: 3, customer_name: 'TEST-AUDIT-FIX Client (delete me)', origin: 'LKCMB', destination: 'DEHAM',
@@ -81,7 +89,7 @@ beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset()
   api.apiFetchAllRates.mockResolvedValue([])
   api.apiGetAuthEmployees.mockResolvedValue([])
-  api.apiGetEnrichedScheduleRates.mockResolvedValue(AGGREGATE)
+  api.apiGetCombinedRates.mockResolvedValue(COMBINED)
   api.apiValidatePort.mockImplementation(async (q: string) => ({
     status: 'valid', port: { port_code: q.toUpperCase(), port_name: q.toUpperCase(), country: '', country_code: '' },
   }))
@@ -255,8 +263,9 @@ describe('RateCheck rate selection', () => {
   })
 
   it('the brief finds the selected schedule rates by schedule id when the response is keyed by position', async () => {
-    const BY_POSITION = { 0: AGGREGATE[9101], 1: AGGREGATE[9102] } as AggregateScheduleRatesResponse
-    api.apiGetEnrichedScheduleRates.mockResolvedValue(BY_POSITION)
+    // Combined-rates adapter always keys by position (0, 1, …) — test with reversed order
+    const REVERSED = { schedules: [COMBINED.schedules[1], COMBINED.schedules[0]], route_rates: COMBINED.route_rates }
+    api.apiGetCombinedRates.mockResolvedValue(REVERSED)
     const { user } = renderRateCheck('cs-sales')
     await user.click(await screen.findByRole('checkbox', { name: 'Select Tariff rates for MSC TEST-AUDIT-FIX Vessel B / 610W' }))
     await user.click(screen.getByRole('button', { name: /Review & Send/ }))
@@ -344,7 +353,7 @@ describe('RateCheck submit and escalation', () => {
   })
 
   it('with no rates found, the review escalates to Procurement from its footer button', async () => {
-    api.apiGetEnrichedScheduleRates.mockResolvedValue({})
+    api.apiGetCombinedRates.mockResolvedValue({ schedules: [], route_rates: { tariff_rates: [], fak_rates: [], special_rate: [], vessel_by_vessel_rate: [], nac: [], contracted_rates: [], adhoc_rates: [] } })
     const pending = deferred<{ request_id: number }>()
     api.apiCreateRateRequest.mockReturnValue(pending.promise)
     const { user, onAdvanceWorkflow, onGoBack } = renderRateCheck('cs-sales')

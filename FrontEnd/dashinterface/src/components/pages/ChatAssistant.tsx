@@ -10,19 +10,20 @@ import { usePersistentState } from '../../hooks'
 import TagInput from '../shared/TagInput'
 import {
   nowStamp, SBUS, ROLE_QUICK_COMMANDS, ROLE_LABELS, ROLE_COLORS,
-  INQUIRY_PRIORITIES, COMMODITY_TYPES, CONTAINER_TYPES, CUSTOMER_TYPES,
+  INQUIRY_PRIORITIES, CONTAINER_TYPES, CUSTOMER_TYPES,
   findDuplicateCustomers, emptyContainerLine,
   type Inquiry, type Customer, type SBU, type CustomerTier, type PaymentTerms, type DeliveryType,
-  type InquiryPriority, type CommodityType, type ContainerType, type CustomerType,
+  type InquiryPriority, type ContainerType, type CustomerType,
   type LinerRecord, type ContainerLine,
   linerDisplay,
 } from '../../types'
+import type { HsCodeRecord } from '../../api'
 import { useRole } from '../../RoleContext'
 import { useWebSocket } from '../../useWebSocket'
 import { COLOR } from '../ui/tokens'
 import {
   Button, Checkbox, ComboBox, DatePicker, Field, Input, NumberInput, Select, Textarea, Tooltip, uniqueItems,
-  type FieldControlProps, type Option,
+  type ComboBoxItem, type FieldControlProps, type Option,
 } from '../ui'
 import { cn } from '../../lib/cn'
 
@@ -66,7 +67,6 @@ const DELIVERY_OPTIONS: Option[] = [
   { value: 'port-to-door', label: 'Port to Door' },
   { value: 'door-to-port', label: 'Door to Port' },
 ]
-const COMMODITY_OPTIONS = opts(COMMODITY_TYPES)
 const CONTAINER_OPTIONS = opts(CONTAINER_TYPES)
 const FCL_OPTIONS = opts(['FCL', 'LCL'])
 const CUSTOMER_TYPE_OPTIONS = opts(CUSTOMER_TYPES)
@@ -103,6 +103,7 @@ interface ChatAssistantProps {
   inquiries: Inquiry[]
   customers: Customer[]
   linerList: LinerRecord[]
+  hsCodes?: HsCodeRecord[]
   onRefreshData?: () => void
 }
 
@@ -117,6 +118,7 @@ interface ChatMessage {
 export default function ChatAssistant({
   customers,
   linerList,
+  hsCodes = [],
   onRefreshData,
 }: ChatAssistantProps) {
   const { activeEmployee, activeRole } = useRole()
@@ -156,6 +158,7 @@ export default function ChatAssistant({
   const [releaseBkgForm, setReleaseBkgForm] = useState<ReleaseBookingForm>({ bookingId: '', note: '' })
 
   const customerItems = useMemo(() => uniqueItems(customers.map(c => ({ value: c.name }))), [customers])
+  const commodityItems: ComboBoxItem[] = useMemo(() => hsCodes.map(r => ({ value: r.description, label: r.description, description: r.hscode })), [hsCodes])
   const formatLinerLabel = (name: string) => {
     const l = linerList.find(x => x.name === name)
     return l ? linerDisplay(l) : name
@@ -263,7 +266,7 @@ export default function ChatAssistant({
         break
       case 'new-inquiry': {
         if (!inqForm.customer.trim() || !inqForm.request.trim()) return
-        const containersStr = inqForm.containers.map((c, i) => `container_${i + 1}=[type=${c.containerType}, qty=${c.quantity}, weight=${c.weight || ''}, commodity_type=${c.commodityType}, commodity_name=${c.commodityName || ''}, destination=${c.destination || 'TBD'}, fcl_lcl=${c.isFcl ? 'FCL' : 'LCL'}, zip_code=${c.zipCode || ''}, door_agents=${c.doorAgents.join(';') || ''}, free_time=${c.freeTime || ''}]`).join(' | ')
+        const containersStr = inqForm.containers.map((c, i) => `container_${i + 1}=[type=${c.containerType}, qty=${c.quantity}, weight=${c.weight || ''}, commodity_type=${c.commodityType}, commodity_name=${c.commodityName || ''}, destination=${c.destination || 'TBD'}, fcl_lcl=${c.isFcl ? 'FCL' : 'LCL'}, zip_code=${c.zipCode || ''}, door_agents=${c.doorAgents.join(';') || ''}, free_time=${c.freeTime || ''}, internal_reference=${c.internal_reference || ''}]`).join(' | ')
         message = `[CMD /new inquiry] customer=${inqForm.customer} | request=${inqForm.request} | origin=${inqForm.origin || 'TBD'} | channel=${inqForm.channel} | sbu=${inqForm.sbu} | delivery_type=${inqForm.deliveryType} | priority=${inqForm.priority} | contact_person=${inqForm.contactPerson || ''} | contact_channel_id=${inqForm.contactChannelId || ''} | preferred_liners=${inqForm.preferredLiners.join(';') || ''} | remark=${inqForm.remark || ''} | ${containersStr}`
         break
       }
@@ -413,7 +416,10 @@ export default function ChatAssistant({
                     </div>
                     <div className={ROW}>
                       <Field label="Commodity Type">
-                        {ids => <Select {...ids} value={c.commodityType} onChange={v => updateContainer(idx, { commodityType: v as CommodityType })} options={COMMODITY_OPTIONS} />}
+                        {ids => <ComboBox {...ids} items={commodityItems} value={c.commodityType} allowsCustomValue menuTrigger="input"
+                          onChange={v => updateContainer(idx, { commodityType: v })}
+                          onPick={desc => { const m = hsCodes.find(r => r.description === desc); if (m) updateContainer(idx, { hs_code: m.hscode }) }}
+                          placeholder="Search by commodity description..." />}
                       </Field>
                       <Field label="Commodity Name">
                         {ids => <Input {...ids} value={c.commodityName} onChange={e => updateContainer(idx, { commodityName: e.target.value })} placeholder="e.g. Cotton T-shirts" />}
@@ -447,6 +453,9 @@ export default function ChatAssistant({
                       </Field>
                     </div>
                     <div className={ROW}>
+                      <Field label="Internal Ref / PO Number">
+                        {ids => <Input {...ids} value={c.internal_reference ?? ''} onChange={e => updateContainer(idx, { internal_reference: e.target.value || undefined })} placeholder="e.g. PO-2026-0451" />}
+                      </Field>
                       <Field label="Door Agent">
                         {ids => (
                           <TagInput
@@ -469,7 +478,7 @@ export default function ChatAssistant({
                   icon={<Plus size={14} aria-hidden="true" />}
                   onClick={() => {
                     const first = inqForm.containers[0]
-                    setInqForm(p => ({ ...p, containers: [...p.containers, { ...emptyContainerLine(), commodityType: first?.commodityType ?? 'Miscellaneous manufactured articles - furniture, toys', commodityName: first?.commodityName ?? '', destination: first?.destination ?? '' }] }))
+                    setInqForm(p => ({ ...p, containers: [...p.containers, { ...emptyContainerLine(), commodityType: first?.commodityType ?? '', commodityName: first?.commodityName ?? '', destination: first?.destination ?? '' }] }))
                   }}
                 >
                   Add Container

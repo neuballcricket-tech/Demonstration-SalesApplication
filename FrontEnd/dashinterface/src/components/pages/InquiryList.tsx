@@ -1,17 +1,19 @@
 import { useMemo, useState, useRef, useEffect, type ReactNode } from 'react'
 import { Eye, CheckCircle2, MessageSquarePlus, X, Edit3, Send, Trash2, Check, ListChecks, Loader2 } from 'lucide-react'
 import {
-  EMPLOYEES, SBUS, INQUIRY_PRIORITIES, COMMODITY_TYPES, CONTAINER_TYPES, CONTAINER_TYPE_LABELS, WORKFLOW_STAGES, stageRoleLabel, stageRoleColor, findCustomer,
+  EMPLOYEES, SBUS, INQUIRY_PRIORITIES, CONTAINER_TYPES, CONTAINER_TYPE_LABELS, WORKFLOW_STAGES, stageRoleLabel, stageRoleColor, findCustomer,
   type Inquiry, type InquiryStatus, type Followup, type Customer, type SBU, type CustomerTier,
   type Quote, type QuoteStatus, type WorkflowStage, type InquiryPriority, type ContainerLine,
   type LinerRecord, linerDisplay,
 } from '../../types'
 import { useRole } from '../../RoleContext'
 import CustomerEditModal from '../shared/CustomerEditModal'
+import HsCodeCombobox from '../shared/HsCodeCombobox'
 import {
   Badge, Button, ComboBox, DatePicker, EmptyState, Field, Input, Modal, NumberInput, Select, Textarea, Tooltip, uniqueItems,
-  type BadgeProps, type Option,
+  type BadgeProps, type ComboBoxItem, type Option,
 } from '../ui'
+import type { HsCodeRecord } from '../../api'
 import { cn } from '../../lib/cn'
 import { formatMoney } from '../../lib/money'
 
@@ -21,6 +23,7 @@ interface InquiryListProps {
   customers: Customer[]
   quotes: Quote[]
   linerList: LinerRecord[]
+  hsCodes: HsCodeRecord[]
   onCompleteById: (id: string) => void
   onAdvanceWorkflow: (inquiryId: string, nextStage: WorkflowStage, skipApi?: boolean) => void
   /** Resolves once saved; rejects after App has shown the error */
@@ -82,7 +85,6 @@ const DELIVERY_TYPE_OPTIONS: Option[] = [
   { value: 'port-to-door', label: 'Port to Door' },
   { value: 'door-to-port', label: 'Door to Port' },
 ]
-const COMMODITY_TYPE_OPTIONS: Option[] = COMMODITY_TYPES.map(t => ({ value: t, label: t }))
 const CONTAINER_TYPE_OPTIONS: Option[] = CONTAINER_TYPES.map(t => ({ value: t, label: CONTAINER_TYPE_LABELS[t] }))
 const LOAD_TYPE_OPTIONS: Option[] = [{ value: 'fcl', label: 'FCL' }, { value: 'lcl', label: 'LCL' }]
 
@@ -148,6 +150,7 @@ type ContainerDraft = {
   is_fully_loaded: boolean
   free_time: string
   temperature: string
+  internal_reference: string
 }
 
 type EditDraft = {
@@ -162,7 +165,8 @@ type EditDraft = {
   containers: ContainerDraft[]
 }
 
-export default function InquiryList({ inquiries, followups, customers, quotes, linerList, onCompleteById, onUpdateCustomer, onAddFollowup, onFlash, onPatchInquiry, onDeleteInquiry }: InquiryListProps) {
+export default function InquiryList({ inquiries, followups, customers, quotes, linerList, hsCodes = [], onCompleteById, onUpdateCustomer, onAddFollowup, onFlash, onPatchInquiry, onDeleteInquiry }: InquiryListProps) {
+  const commodityItems: ComboBoxItem[] = useMemo(() => hsCodes.map(r => ({ value: r.description, label: r.description, description: r.hscode })), [hsCodes])
   const { hasPermission, activeEmployee, activeRole } = useRole()
   const isProcurement = activeRole === 'Procurement'
   const canComplete = hasPermission('inquiry:complete')
@@ -219,7 +223,7 @@ export default function InquiryList({ inquiries, followups, customers, quotes, l
             containerType: inq.container_type ?? '20GP',
             quantity: inq.container_qty ?? 1,
             weight: inq.cargo_weight ?? '',
-            commodityType: inq.commodity_type ?? 'Miscellaneous manufactured articles - furniture, toys',
+            commodityType: inq.commodity_type ?? '',
             commodityName: '',
             destination: inq.destination,
             isFcl: inq.is_fcl ?? true,
@@ -270,6 +274,7 @@ export default function InquiryList({ inquiries, followups, customers, quotes, l
         is_fully_loaded: c.isFcl,
         free_time: c.freeTime !== '' ? String(c.freeTime) : '',
         temperature: c.temperature != null ? String(c.temperature) : '',
+        internal_reference: c.internal_reference ?? '',
       })),
     })
   }
@@ -309,6 +314,7 @@ export default function InquiryList({ inquiries, followups, customers, quotes, l
           is_fully_loaded: c.is_fully_loaded,
           free_time:      c.free_time      || undefined,
           temperature:    c.temperature    ? (parseFloat(c.temperature) || undefined) : undefined,
+          internal_reference: c.internal_reference || undefined,
         },
       }))
 
@@ -905,15 +911,21 @@ export default function InquiryList({ inquiries, followups, customers, quotes, l
                     <h4 className="m-0 mb-2.5 text-control font-bold text-fg">Container {ci + 1}</h4>
                     <div className="grid grid-cols-2 gap-x-4 gap-y-3">
                       <Field label="Commodity Type">
-                        {ids => <Select {...ids} value={cd.com_type} onChange={v => updateContainerDraft(ci, { com_type: v })} options={COMMODITY_TYPE_OPTIONS} placeholder="- select -" />}
+                        {ids => <ComboBox {...ids} items={commodityItems} value={cd.com_type} allowsCustomValue menuTrigger="input"
+                          onChange={v => updateContainerDraft(ci, { com_type: v })}
+                          onPick={desc => {
+                            const match = hsCodes.find(r => r.description === desc)
+                            if (match) updateContainerDraft(ci, { hs_code: match.hscode })
+                          }}
+                          placeholder="Search by commodity description..." />}
                       </Field>
                       <Field label="HS Code">
                         {ids => (
-                          <Input
+                          <HsCodeCombobox
                             {...ids}
+                            items={hsCodes}
                             value={cd.hs_code}
-                            onChange={e => updateContainerDraft(ci, { hs_code: e.target.value })}
-                            placeholder="e.g. 6205.20"
+                            onChange={v => updateContainerDraft(ci, { hs_code: v })}
                           />
                         )}
                       </Field>
@@ -971,6 +983,9 @@ export default function InquiryList({ inquiries, followups, customers, quotes, l
                             placeholder="Reefer only"
                           />
                         )}
+                      </Field>
+                      <Field label="Internal Ref / PO Number">
+                        {ids => <Input {...ids} value={cd.internal_reference} onChange={e => updateContainerDraft(ci, { internal_reference: e.target.value })} placeholder="e.g. PO-2026-0451" />}
                       </Field>
                     </div>
                   </div>

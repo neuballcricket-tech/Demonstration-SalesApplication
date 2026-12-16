@@ -177,7 +177,7 @@ describe('InquiryList edit dialog', () => {
 
     // Values not in the option list (SBU "FCL", commodity "General") show as-is instead of a wrong first option
     expect(d.getByRole('button', { name: / SBU$/ })).toHaveTextContent('FCL')
-    expect(d.getByRole('button', { name: / Commodity Type$/ })).toHaveTextContent('General')
+    expect(d.getByRole('combobox', { name: 'Commodity Type' })).toHaveValue('General')
 
     await user.type(d.getByRole('textbox', { name: 'Incoterm' }), 'FOB')
     await pick(user, / SBU$/, 'Ocean Exports')
@@ -191,8 +191,9 @@ describe('InquiryList edit dialog', () => {
     expect(options).toHaveLength(1) // the duplicate MSC record is listed once
     await user.click(options[0])
     expect(d.getByRole('combobox', { name: 'Preferred Liners' })).toHaveValue('MSC')
-    await pick(user, / Commodity Type$/, 'Textiles and textile articles')
-    await user.type(d.getByRole('textbox', { name: 'HS Code' }), '6205.20')
+    await user.clear(d.getByRole('combobox', { name: 'Commodity Type' }))
+    await user.type(d.getByRole('combobox', { name: 'Commodity Type' }), 'Textiles and textile articles')
+    await user.type(d.getByRole('combobox', { name: 'HS Code' }), '6205.20')
     await user.type(d.getByRole('spinbutton', { name: 'Weight (kg)' }), '12000')
     await pick(user, / Container Type$/, '40 HC')
     await user.clear(d.getByRole('spinbutton', { name: 'Quantity' }))

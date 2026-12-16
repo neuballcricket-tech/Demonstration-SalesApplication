@@ -49,6 +49,7 @@ export function renderDetailPanel(ctx: WorkspaceRenderContext) {
     setHblContainers, mblContainers, setMblContainers, hblCollapsed, toggleHblSection, mblSelectedHblIds,
     setMblSelectedHblIds, mblHblSearch, setMblHblSearch, paField, setPaField, setActiveStep,
     mkReleaseOrderDraft, filteredItems, selectedItem, inlineActionModal, handleAction, submitInlineItem,
+    hsCodes, packageTypes,
   } = ctx
   return (
       <div className="min-w-0 flex-1 overflow-y-auto bg-canvas px-9 py-7">
@@ -314,6 +315,8 @@ export function renderDetailPanel(ctx: WorkspaceRenderContext) {
               setBkRaNumber={setBkRaNumber}
               formNote={formNote}
               setFormNote={setFormNote}
+              hsCodes={hsCodes}
+              packageTypes={packageTypes}
               linerList={linerList}
               bookings={bookings}
               vesselSchedules={vesselSchedules}

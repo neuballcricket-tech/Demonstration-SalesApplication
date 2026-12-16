@@ -20,7 +20,7 @@ export interface RateRecord {
 // Each request is a rate_request row with is_given=true at quotation_prep stage,
 // and options contain the actual rate details fetched from the relevant rate table.
 
-export type RateTableType = 'tariff_rates' | 'fak_rates' | 'special_rate' | 'vessel_by_vessel_rate' | 'contracted_rates' | 'nac'
+export type RateTableType = 'tariff_rates' | 'fak_rates' | 'special_rate' | 'vessel_by_vessel_rate' | 'contracted_rates' | 'nac' | 'adhoc_rates'
 
 /** Rate detail row - union of fields across all 6 rate tables. */
 export interface RateOptionDetail {
@@ -134,6 +134,17 @@ export interface AggregateRate {
   remaining_volume?: number | null
 }
 
+/** Adhoc rate as returned by aggregate/enriched endpoints (different shape from AggregateRate). */
+export interface AdhocAggregateRate {
+  rate_id: number
+  rate: string          // backend returns as string "700.00"
+  valid_from: string
+  valid_to: string
+  teus: string
+  remark: string | null
+  container_type: string
+}
+
 /** Schedule + matched rates for a single schedule_id. */
 export interface AggregateScheduleEntry {
   schedule: IncomingScheduleDetail & {
@@ -162,6 +173,7 @@ export interface AggregateScheduleEntry {
   vessel_by_vessel_rate: AggregateRate[]
   nac: AggregateRate[]
   contracted_rates: AggregateRate[]
+  adhoc_rates?: AdhocAggregateRate[]
 }
 
 /** Route-level rates (not tied to a specific schedule). Returned under the "route_rates" key. */
@@ -172,6 +184,7 @@ export interface RouteRatesEntry {
   vessel_by_vessel_rate: AggregateRate[]
   nac: AggregateRate[]
   contracted_rates: AggregateRate[]
+  adhoc_rates?: AdhocAggregateRate[]
 }
 
 /** Response from GET /inquiries/schedules/aggregate-rates - keyed by schedule_id string. */

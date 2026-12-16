@@ -65,6 +65,7 @@ export interface InquiryRow {
   address: string | null
   is_fully_loaded: boolean
   free_time: string | null
+  internal_reference: string | null
 }
 
 /**
@@ -164,6 +165,7 @@ export function apiCreateInquiry(data: {
       temperature:     c.temperature ?? undefined,
       free_time:       c.freeTime !== '' ? String(c.freeTime) : undefined,
       is_fully_loaded: c.isFcl,  // TODO: doorAgents (c.doorAgents) has no backend field
+      internal_reference: c.internal_reference || undefined,
     }))
   } else {
     // Single-container shorthand path
@@ -262,6 +264,7 @@ function buildInquiryAndContainers(data: {
       temperature:     c.temperature ?? undefined,
       free_time:       c.freeTime !== '' ? String(c.freeTime) : undefined,
       is_fully_loaded: c.isFcl,
+      internal_reference: c.internal_reference || undefined,
     })),
   }
 }
@@ -407,6 +410,7 @@ export function apiPatchContainer(inq_id: number, cont_id: number, data: {
   zip_code?: string
   is_fully_loaded?: boolean
   free_time?: string
+  internal_reference?: string
 }): Promise<Record<string, unknown>> {
   return patch<Record<string, unknown>>(`/inquiries/inquiries/${inq_id}/containers/${cont_id}`, data)
 }

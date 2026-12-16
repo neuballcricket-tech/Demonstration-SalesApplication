@@ -3,6 +3,9 @@ import { AlertTriangle, Globe, Loader2, Plus, X } from "lucide-react"
 import { linerDisplay, type Booking, type LinerRecord, type ValidationIssue } from "../../../../types"
 import { Button, Checkbox, DatePicker, Field, Input, NumberInput, Select, Textarea, Tooltip, type Option } from "../../../ui"
 import PortCombobox from "../../../shared/PortCombobox"
+import HsCodeCombobox from "../../../shared/HsCodeCombobox"
+import PackageTypeCombobox from "../../../shared/PackageTypeCombobox"
+import type { HsCodeRecord, PackageTypeRecord } from "../../../../api"
 import { cn } from "../../../../lib/cn"
 import { SectionHead, StepHeader } from "../shared/components"
 import {
@@ -416,7 +419,7 @@ function renderReferences(f: FormGet, set: FormSet): ReactNode {
   )
 }
 
-function renderPackages(f: FormGet, set: FormSet): ReactNode {
+function renderPackages(f: FormGet, set: FormSet, hsCodes: HsCodeRecord[], packageTypes: PackageTypeRecord[]): ReactNode {
   const pkc = inttraCount(f, INTTRA_PACKAGES)
   return (
     <section className="flex flex-col gap-3">
@@ -429,7 +432,7 @@ function renderPackages(f: FormGet, set: FormSet): ReactNode {
               {ids => <Input {...ids} value={f(`pkg_${i}_goodsDesc`)} onChange={e => set(`pkg_${i}_goodsDesc`, e.target.value)} />}
             </Field>
             <Field label="HS Code" required>
-              {ids => <Input {...ids} value={f(`pkg_${i}_hsCode`)} onChange={e => set(`pkg_${i}_hsCode`, e.target.value)} placeholder="e.g. 6109.10" />}
+              {ids => <HsCodeCombobox {...ids} items={hsCodes} value={f(`pkg_${i}_hsCode`)} onChange={v => set(`pkg_${i}_hsCode`, v)} />}
             </Field>
             <Field label="Classification Type" required>
               {ids => <Select {...ids} value={f(`pkg_${i}_classType`)} onChange={v => set(`pkg_${i}_classType`, v)} options={CLASS_TYPES} />}
@@ -453,14 +456,14 @@ function renderPackages(f: FormGet, set: FormSet): ReactNode {
             <Field label="Package Count">
               {ids => <NumberInput {...ids} min={1} value={f(`pkg_${i}_pkgCount`)} onChange={e => set(`pkg_${i}_pkgCount`, e.target.value)} />}
             </Field>
-            <div className="grid grid-cols-[88px_minmax(0,1fr)] gap-x-2">
-              <Field label="Code">
-                {ids => <Input {...ids} value={f(`pkg_${i}_pkgCode`)} onChange={e => set(`pkg_${i}_pkgCode`, e.target.value)} placeholder="PK" />}
-              </Field>
-              <Field label="Pkg Description">
-                {ids => <Input {...ids} value={f(`pkg_${i}_pkgDesc`)} onChange={e => set(`pkg_${i}_pkgDesc`, e.target.value)} placeholder="e.g. CARTON" />}
-              </Field>
-            </div>
+            <Field label="Package Type" className="col-span-2">
+              {ids => <PackageTypeCombobox {...ids} items={packageTypes} value={f(`pkg_${i}_pkgCode`)}
+                onChange={v => set(`pkg_${i}_pkgCode`, v)}
+                onPick={v => {
+                  const pt = packageTypes.find(p => p.Code === v)
+                  if (pt) set(`pkg_${i}_pkgDesc`, pt.standardName)
+                }} />}
+            </Field>
           </div>
         </section>
       ))}
@@ -559,7 +562,7 @@ function renderSubmit(stepCtx: StepContext): ReactNode {
 
 /** "INTTRA Booking" tab of the Booking step: the full INTTRA booking request, checked locally and by the backend. */
 export function renderInttraBookingForm(stepCtx: StepContext, cbBkg: Booking): ReactNode {
-  const { inttraField: f, setInttraField: set, inttraError, linerList } = stepCtx
+  const { inttraField: f, setInttraField: set, inttraError, linerList, hsCodes, packageTypes } = stepCtx
   return (
     <div className="flex flex-col gap-4">
       <StepHeader title="INTTRA BOOKING REQUEST" subtitle={cbBkg.customer_name} />
@@ -570,7 +573,7 @@ export function renderInttraBookingForm(stepCtx: StepContext, cbBkg: Booking): R
       {renderLegs(f, set)}
       {renderParties(f, set, linerList)}
       {renderReferences(f, set)}
-      {renderPackages(f, set)}
+      {renderPackages(f, set, hsCodes, packageTypes)}
       {renderEquipment(f, set)}
       <section className="flex flex-col gap-3">
         <SectionHead>Other</SectionHead>

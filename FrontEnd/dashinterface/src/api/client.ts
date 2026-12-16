@@ -71,7 +71,7 @@ export function getSessionBearerToken(): string | undefined {
 
 // Money fields the backend returns as decimal strings ("1550.00") since its 3 Dec build; the app works with numbers.
 const MONEY_FIELDS = new Set([
-  'rate', 'surcharge_amt', 'amt', 'final_amt', 'margin', 'agreed_rate', 'cancellationfee', 'credit_limit', 'preferred_rate',
+  'rate', 'surcharge_amt', 'amt', 'final_amt', 'margin', 'cancellationfee', 'credit_limit', 'preferred_rate',
 ])
 const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)$/
 

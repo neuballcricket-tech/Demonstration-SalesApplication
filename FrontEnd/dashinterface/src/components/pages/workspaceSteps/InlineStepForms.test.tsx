@@ -993,7 +993,7 @@ describe('InlineStepForms booking-request', () => {
     await user.type(screen.getByRole('textbox', { name: 'Contract No' }), 'C')
     expect(setBkContractNo).toHaveBeenCalledWith('C')
     expect(setBkRaNumber).toHaveBeenCalledWith('')
-    await user.type(screen.getByRole('spinbutton', { name: /Agreed Rate/ }), '5')
+    await user.type(screen.getByRole('textbox', { name: /Agreed Rate/ }), '5')
     expect(setBkAgreedRate).toHaveBeenCalledWith('5')
     unmount()
     renderStep('booking-request', booking(), brProps({ bkContractNo: 'C', bkRaNumber: 'R' }))

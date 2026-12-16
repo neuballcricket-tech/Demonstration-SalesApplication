@@ -21,7 +21,7 @@ export interface BookingRequestPayload {
   voyage: string
   cargo_ready_date: string
   delivery_type: string
-  agreed_rate: number
+  agreed_rate: string
   delivery_term: string
   commodity: number
   hs_code: string
@@ -52,7 +52,7 @@ export interface BackendBookingRecord {
   voyage: string | null
   cargo_ready_date: string | null
   delivery_type: string | null
-  agreed_rate: number | null
+  agreed_rate: string | null
   rate_remark: string | null
   delivery_term: string | null
   commodity: string | null

@@ -304,7 +304,7 @@ describe('App inquiry mapping', () => {
     renderApp()
     await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(6))
     expect(screen.getAllByRole('listitem').map(li => li.textContent)).toEqual([
-      MISC, MISC, `Own words ${String.fromCharCode(0x2014)} typed by hand`, 'General', MISC, 'Textiles',
+      MISC, MISC, `Own words ${String.fromCharCode(0x2014)} typed by hand`, 'General', '', 'Textiles',
     ])
   })
 
@@ -316,11 +316,7 @@ describe('App inquiry mapping', () => {
     const tableRow = await screen.findByRole('row', { name: /Client 1/ })
     await user.click(within(tableRow).getByRole('button', { name: 'Edit Inquiry' }))
     const dialog = within(screen.getByRole('dialog', { name: 'Edit Inquiry' }))
-    const select = dialog.getByRole('button', { name: / Commodity Type$/ })
-    expect(select).toHaveTextContent(MISC)
-    await user.click(select)
-    expect(screen.getByRole('option', { name: MISC })).toHaveAttribute('aria-selected', 'true')
-    await user.keyboard('{Escape}')
+    expect(dialog.getByRole('combobox', { name: 'Commodity Type' })).toHaveValue(MISC)
 
     writes.length = 0
     await user.click(dialog.getByRole('button', { name: 'Save Changes' }))
@@ -454,7 +450,7 @@ describe('App toast timing', () => {
 describe('App booking mapping', () => {
   const record = (booking_id: number, over: object = {}) => ({
     booking_id, inq_id: 40, cli_id: 3, emp_id_cs: 7, emp_id_proc: 5, lin_id: 2, origin: 'LKCMB', destination: 'DEHAM',
-    vessel: null, vessel_etd: null, voyage: null, cargo_ready_date: '2026-12-20', delivery_type: 'PORT_TO_PORT', agreed_rate: 1500,
+    vessel: null, vessel_etd: null, voyage: null, cargo_ready_date: '2026-12-20', delivery_type: 'PORT_TO_PORT', agreed_rate: '1500',
     rate_remark: 'All in', delivery_term: 'FOB', commodity: 'Frozen fish', hs_code: '0303', contract_no: null, ra_number: null,
     specific_routing: null, bl_type: 'OBL', booking_type: null, reefer_temp: '-18', delivery_agent: null, status: 'request_reviewed',
     notes: null, created_at: '2026-12-01T08:00:00', reviewed_at: '2026-12-02T09:30:00', updated_at: null, updated_by: null,

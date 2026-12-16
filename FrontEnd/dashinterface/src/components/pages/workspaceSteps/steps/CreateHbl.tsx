@@ -3,6 +3,7 @@ import { X } from "lucide-react"
 import type { Booking } from "../../../../types"
 import type { WorkspaceItem, BlContainerRow } from "../types"
 import { Button, Checkbox, DatePicker, Field, Input, Select, Textarea, Tooltip } from "../../../ui"
+import PackageTypeCombobox from "../../../shared/PackageTypeCombobox"
 import { cn } from "../../../../lib/cn"
 import { StepHeader, CollapsibleHead } from "../shared/components"
 import type { StepContext } from "./context"
@@ -10,6 +11,7 @@ import type { StepContext } from "./context"
 export function renderCreateHblStep(stepCtx: StepContext, actionModal: WorkspaceItem): ReactNode {
   const {
     hblField, setHblField, hblContainers, setHblContainers, hblCollapsed, toggleHblSection, formNote, setFormNote,
+    packageTypes,
   } = stepCtx
   const chblBkg = actionModal.sourceData.booking as Booking
   // Helper: input field
@@ -162,8 +164,13 @@ export function renderCreateHblStep(stepCtx: StepContext, actionModal: Workspace
                   <tr key={idx}>
                     {hblColumns.map(c => (
                       <td key={c.key} className="px-0.5 py-1">
-                        <Input aria-label={`${c.label} row ${idx + 1}`} type={c.type} className="px-1.5"
-                          value={row[c.key]} onChange={e => updateRow(idx, { [c.key]: e.target.value })} />
+                        {c.key === 'packageType' ? (
+                          <PackageTypeCombobox aria-label={`${c.label} row ${idx + 1}`} items={packageTypes} controlSize="sm"
+                            value={row.packageType} onChange={v => updateRow(idx, { packageType: v })} />
+                        ) : (
+                          <Input aria-label={`${c.label} row ${idx + 1}`} type={c.type} className="px-1.5"
+                            value={row[c.key]} onChange={e => updateRow(idx, { [c.key]: e.target.value })} />
+                        )}
                       </td>
                     ))}
                     <td className="px-0.5 py-1">
@@ -188,7 +195,9 @@ export function renderCreateHblStep(stepCtx: StepContext, actionModal: Workspace
           {/* Package summary */}
           <div className="grid grid-cols-3 gap-x-4 gap-y-3">
             {hInput('No. of Packages in Figures', 'totalPackages', { type: 'number' })}
-            {hSelect('Package Type', 'packageType', ['', 'PALLETS', 'CARTONS', 'BAGS', 'DRUMS', 'BALES', 'PIECES'])}
+            <Field label="Package Type">
+              {ids => <PackageTypeCombobox {...ids} items={packageTypes} value={hblField('packageType')} onChange={v => setHblField('packageType', v)} />}
+            </Field>
             {hSelect('Print Details', 'printDetails', ['PACKAGE DETAILS', 'CONTAINER DETAILS', 'BOTH', 'NONE'])}
             {hInput('Gross Weight', 'grossWeight', { type: 'number' })}
             {hSelect('Print With (Decimals)', 'printGrossDecimals', ['0', '1', '2', '3'])}

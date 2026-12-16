@@ -286,6 +286,7 @@ export function buildPendingItems({
           vessel_etd: row.vessel_etd ?? undefined,
           container_type: row.containers[0]?.container_type ?? '',
           quantity: row.containers.reduce((total, container) => total + (container.qty ?? 0), 0),
+          container_summary: containerSummary || undefined,
           status: 'Booking Request Successful',
           release_order_attached: false,
         }

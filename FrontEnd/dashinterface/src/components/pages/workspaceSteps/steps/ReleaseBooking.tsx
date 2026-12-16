@@ -45,7 +45,7 @@ export function renderReleaseBookingStep(stepCtx: StepContext, actionModal: Work
           <div className="rounded-card border border-line-soft bg-primary-subtle px-3.5 py-2.5 text-control text-fg">
             <strong>{rbkg.customer_name}</strong> - {rbkg.origin} → {rbkg.destination}
             <div className="mt-0.5 text-fg-muted">
-              {rbkg.quantity}x {rbkg.container_type} · {rbkg.shipping_line || 'No liner'} · {rbkg.vessel_name || 'No vessel'} / {rbkg.voyage_number || '-'}
+              {rbkg.container_summary ?? `${rbkg.quantity}x ${rbkg.container_type}`} · {rbkg.shipping_line || 'No liner'} · {rbkg.vessel_name || 'No vessel'} / {rbkg.voyage_number || '-'}
             </div>
           </div>
 
@@ -83,7 +83,7 @@ export function renderReleaseBookingStep(stepCtx: StepContext, actionModal: Work
 
               {/* Cargo section */}
               {roGroup('Cargo & Container')}
-              {roRow('Container',      `${rbkg.quantity}x ${rbkg.container_type}`)}
+              {roRow('Container',      rbkg.container_summary ?? `${rbkg.quantity}x ${rbkg.container_type}`)}
               {roRow('Cargo',          ro.cargo_description)}
               {roRow('Weight',         ro.cargo_weight ? `${ro.cargo_weight} kg` : undefined)}
               {ro.transport_mode ? roRow('Transport Mode', ro.transport_mode) : null}
