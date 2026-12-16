@@ -106,9 +106,12 @@ export default function RateCheck({
 
   // Enriched pivot for CS/Sales tabular view
   const [incomingRows, setIncomingRows] = useState<IncomingRateRequest[]>([])
-  const rateContainers = isProcurement && incomingRows.some(row => row.cont_id != null)
-    ? incomingRows.map(row => ({ id: row.cont_id, type: row.container_type, destination: row.destination }))
-    : (inquiry.containers ?? []).map(row => ({ id: row.cont_id, type: row.containerType, destination: row.destination || inquiry.destination }))
+  const rateContainers = useMemo(() =>
+    isProcurement && incomingRows.some(row => row.cont_id != null)
+      ? incomingRows.map(row => ({ id: row.cont_id, type: row.container_type, destination: row.destination }))
+      : (inquiry.containers ?? []).map(row => ({ id: row.cont_id, type: row.containerType, destination: row.destination || inquiry.destination })),
+    [isProcurement, incomingRows, inquiry.containers, inquiry.destination],
+  )
 
   const matchingContainers = (type: string | null, destination: string | null) =>
     matchRateContainers(rateContainers, type, destination)
