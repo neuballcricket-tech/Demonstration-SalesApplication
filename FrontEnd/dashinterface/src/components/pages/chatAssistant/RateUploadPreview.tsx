@@ -7,7 +7,7 @@ import {
 import type { TradeLaneRecord } from '../../../types'
 import { ButtonLink, Select } from '../../ui'
 import { CheckList } from '../recordRate/RateUploadReview'
-import { checkItems, containerColumns, fixCount, formatDate, routeLines, sharedValues } from '../recordRate/reviewModel'
+import { checkItems, containerColumns, formatDate, issueCount, routeLines, sharedValues } from '../recordRate/reviewModel'
 import { RouteGrid } from '../recordRate/RouteGrid'
 
 const POLL_MS = 1000
@@ -67,7 +67,8 @@ export function RateUploadPreview({ uploadId, carrierName, rateType, reloadKey, 
 
   const lines = useMemo(() => routeLines(review?.rows ?? []), [review])
   const shared = useMemo(() => sharedValues(review?.rows ?? []), [review])
-  const fixes = review ? fixCount(review) : 0
+  // The chat saves only routine checks (new route, price change); anything else is answered in the review
+  const fixes = review ? issueCount(review) : 0
   const included = review?.rows.filter(r => r.decision === 'include').length ?? 0
   const ready = review != null && review.upload.status === 'review' && fixes === 0 && included > 0
 
@@ -135,9 +136,9 @@ export function RateUploadPreview({ uploadId, carrierName, rateType, reloadKey, 
       {(fixes > 0 || included === 0) && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-control text-danger">
-            {included === 0 ? 'No rates to save.' : `Fix ${plural(fixes, 'problem')} in Record Rate before saving.`}
+            {included === 0 ? 'No rates to save.' : `${plural(fixes, 'issue')} to check in the review before saving.`}
           </span>
-          <ButtonLink size="sm" to={`/record-rate?upload=${uploadId}`}>Open in Record Rate</ButtonLink>
+          <ButtonLink size="sm" to={`/record-rate?upload=${uploadId}`}>Open the review</ButtonLink>
         </div>
       )}
     </div>

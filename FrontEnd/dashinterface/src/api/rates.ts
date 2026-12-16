@@ -238,6 +238,34 @@ export interface UploadFlag {
   refs: string[]
   confirmed_by: number | null
   confirmed_at: string | null
+  /** validity_conflict: the date ranges the sources gave, the one in use first. */
+  choices?: ValidityChoice[]
+  /** port_unresolved: the ports the place name could be (when it matched several). */
+  candidates?: { code: string; name: string }[]
+  /** port_unresolved / port_from_alias: which end of the route. */
+  end?: 'origin' | 'destination'
+}
+
+/** Where a date range came from: the rate's own date cell, a note on the sheet, or the sheet name. */
+export type ValiditySource = 'row' | 'table' | 'sheet_name'
+
+export interface ValidityChoice {
+  sources: ValiditySource[]
+  ref: string | null
+  valid_from: string
+  valid_to: string
+  in_use: boolean
+}
+
+/** approved and rejected are the reviewer's; left_out is the AI's choice nobody changed; to_check is still open. */
+export type ReviewState = 'approved' | 'rejected' | 'left_out' | 'to_check'
+
+/** A question the server says is still open: one per sheet, check and message. */
+export interface UploadQuestion {
+  sheet_id: number
+  code: string
+  message: string
+  row_ids: number[]
 }
 
 export type RateUploadState = 'queued' | 'processing' | 'review' | 'approved' | 'discarded' | 'failed'
@@ -254,6 +282,8 @@ export interface RateUploadStatus {
   stale: boolean
   created_at: string
   approved_at: string | null
+  /** While in review: rates approved or rejected out of those to decide. */
+  review_progress?: { checked: number; total: number } | null
 }
 
 export interface UploadReviewRow {
@@ -289,6 +319,14 @@ export interface UploadReviewRow {
   decision: 'include' | 'exclude'
   edits: { field: string; old: string; new: string; by: number; at: string }[]
   blocked: boolean
+  review_state: ReviewState
+  /** Still to check because of a problem or a check that is not routine. */
+  has_issue: boolean
+  reviewed_by: number | null
+  reviewed_at: string | null
+  /** Dates of the rate the price is compared with. */
+  prev_valid_from: string | null
+  prev_valid_to: string | null
 }
 
 export interface UploadSheet {
@@ -321,8 +359,12 @@ export interface RateUploadReview {
   groups: UploadChangeGroup[]
   rows: UploadReviewRow[]
   can_approve: boolean
+  /** Rates still to check plus unanswered questions. */
   blockers: number
+  /** On the approved rates only. */
   approval_preview: { insert: number; update: number; unchanged: number; trim: number; excluded: number }
+  questions: UploadQuestion[]
+  progress: { to_check: number; questions: number; failed_sheets: string[]; approved: number; checked: number; total: number }
 }
 
 export interface RateUploadApproval {
@@ -338,7 +380,13 @@ export interface RateUploadApproval {
 export type UploadRowPatch = Partial<Pick<UploadReviewRow,
   'origin' | 'destination' | 'container_type' | 'rate' | 'currency' | 'valid_from' | 'valid_to' | 'free_time' | 'transit' | 'tr_ln_id' | 'note' | 'special_remark' | 'decision'>>
 
-export type UploadConfirm = { change_group: string } | { row_ids: number[] } | { sheet_id: number; flag_code: string }
+/** flag_message: only the one question with that message (a rate can carry two of one check, e.g. both ports). */
+export type UploadConfirm = { change_group: string } | { row_ids: number[]; flag_code?: string; flag_message?: string }
+  | { sheet_id: number; flag_code: string; flag_message?: string }
+
+export type ReviewVerdict = 'approve' | 'reject' | 'reset'
+/** Changes for several rates at once: both dates, or the origin. */
+export type UploadRowsChanges = { valid_from: string; valid_to: string } | { origin: string }
 
 const UPLOADS = '/rates/tariff-uploads'
 // Review and approve touch every row of a large workbook (~850 rows): allow longer than the 15s default
@@ -356,15 +404,23 @@ export function apiGetRateUpload(uploadId: number): Promise<RateUploadStatus> {
 export function apiGetRateUploadReview(uploadId: number): Promise<RateUploadReview> {
   return get<RateUploadReview>(`${UPLOADS}/${uploadId}/review`, UPLOAD_SLOW_MS)
 }
-export function apiPatchUploadRow(uploadId: number, rowId: number, body: UploadRowPatch): Promise<UploadReviewRow> {
-  return patch<UploadReviewRow>(`${UPLOADS}/${uploadId}/rows/${rowId}`, body)
+/** Edits one rate; a port chosen for a place not found also fixes the other rates with that place. Returns every rate changed. */
+export function apiPatchUploadRow(uploadId: number, rowId: number, body: UploadRowPatch): Promise<{ rows: UploadReviewRow[] }> {
+  return patch<{ rows: UploadReviewRow[] }>(`${UPLOADS}/${uploadId}/rows/${rowId}`, body, UPLOAD_SLOW_MS)
+}
+/** ✓ / ✗ / undo on rates. Returns every rate changed (a duplicate left out by a ✓ included). */
+export function apiReviewUploadRows(uploadId: number, rowIds: number[], verdict: ReviewVerdict): Promise<{ rows: UploadReviewRow[] }> {
+  return post(`${UPLOADS}/${uploadId}/rows/review`, { row_ids: rowIds, verdict }, UPLOAD_SLOW_MS)
+}
+export function apiEditUploadRows(uploadId: number, rowIds: number[], changes: UploadRowsChanges): Promise<{ rows: UploadReviewRow[] }> {
+  return post(`${UPLOADS}/${uploadId}/rows/edit`, { row_ids: rowIds, changes }, UPLOAD_SLOW_MS)
 }
 export function apiSetUploadRowsDecision(uploadId: number, rowIds: number[], decision: 'include' | 'exclude'): Promise<{ message: string }> {
   return post(`${UPLOADS}/${uploadId}/rows/decision`, { row_ids: rowIds, decision }, UPLOAD_SLOW_MS)
 }
 export function apiPatchUploadSheet(uploadId: number, sheetId: number,
   body: { tr_ln_id?: number; valid_from?: string; valid_to?: string; decision?: 'include' | 'exclude'; skip?: boolean }): Promise<UploadSheet> {
-  return patch<UploadSheet>(`${UPLOADS}/${uploadId}/sheets/${sheetId}`, body)
+  return patch<UploadSheet>(`${UPLOADS}/${uploadId}/sheets/${sheetId}`, body, UPLOAD_SLOW_MS)
 }
 export function apiConfirmUploadFlags(uploadId: number, body: UploadConfirm): Promise<{ message: string }> {
   return post(`${UPLOADS}/${uploadId}/confirm`, body, UPLOAD_SLOW_MS)

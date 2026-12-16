@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LinerRecord } from '../../types'
 import RecordRate from './RecordRate'
@@ -10,6 +11,7 @@ const api = vi.hoisted(() => ({
   apiUploadBulkTariffRates: vi.fn(), apiIngestTariffRates: vi.fn(), apiValidateTariffRates: vi.fn(),
   apiCreateRateUpload: vi.fn(), apiGetRateUpload: vi.fn(), apiListOpenRateUploads: vi.fn(),
   apiGetRateUploadReview: vi.fn(), apiConfirmUploadFlags: vi.fn(), apiApproveRateUpload: vi.fn(), apiSetUploadRowsDecision: vi.fn(),
+  apiReviewUploadRows: vi.fn(),
 }))
 vi.mock('../../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../api')>()), ...api }))
 
@@ -19,7 +21,7 @@ const LINERS = [{ lin_id: 1, name: 'MSC', scac: 'MSCU', is_on_intra: false, has_
 
 async function renderRecordRate() {
   const onFlash = vi.fn()
-  const { container } = render(<RecordRate onFlash={onFlash} onGoBack={vi.fn()} linerList={LINERS} />)
+  const { container } = render(<MemoryRouter><RecordRate onFlash={onFlash} onGoBack={vi.fn()} linerList={LINERS} /></MemoryRouter>)
   await act(async () => {}) // the reference lists are in
   return { onFlash, container, user: userEvent.setup({ delay: null, applyAccept: false }) }
 }
@@ -154,13 +156,19 @@ describe('RecordRate Excel upload', () => {
     valid_from: '2026-09-01', valid_to: '2026-09-15', free_time: null, transit: null, tr_ln_id: 9, vessel: null, note: null, special_remark: null,
     change_kind: 'changed', prev_rate: 4168, delta: 1140, change_group: 'MED|20GP|USD|+1,140', flags: [flag('price_change', 'confirm')],
     decision: 'include', edits: [], blocked: true,
+    review_state: 'to_check', has_issue: false, reviewed_by: null, reviewed_at: null, prev_valid_from: '2026-08-16', prev_valid_to: '2026-08-31',
   }
   const REVIEW = {
     upload: { ...STATUS, status: 'review' }, summary: { rows: 1, ai_seconds: 95 }, flags: [],
     sheets: [{ sheet_id: 3, sheet_index: 0, sheet_name: 'MED', status: 'read', tr_ln_id: 9, suggested_tr_ln_id: 9, signals: {}, flags: [], row_count: 1 }],
     groups: [{ change_group: 'MED|20GP|USD|+1,140', sheet_name: 'MED', kind: 'change', container_type: '20GP', delta: 1140, rows: 1, open: 1 }],
     rows: [REVIEW_ROW], can_approve: false, blockers: 1, approval_preview: { insert: 1, update: 0, unchanged: 0, trim: 0, excluded: 0 },
+    questions: [], progress: { to_check: 1, questions: 0, failed_sheets: [], approved: 0, checked: 0, total: 1 },
   }
+  const APPROVED_ROW = { ...REVIEW_ROW, review_state: 'approved', reviewed_by: 7, reviewed_at: '2026-12-16T10:00:00Z',
+    flags: [flag('price_change', 'confirm', 7)] }
+  const APPROVED = { ...REVIEW, rows: [APPROVED_ROW], can_approve: true, blockers: 0,
+    progress: { to_check: 0, questions: 0, failed_sheets: [], approved: 1, checked: 1, total: 1 } }
   const TARIFF_ROW = {
     liner: 'ONE', trade_lane: 'Asia - Europe', origin: 'LKCMB', destination: 'DEHAM', container_type: '40HC',
     rate: 1200, currency: 'USD', valid_from: '2026-12-01', valid_to: '2026-12-31', max_weight: 0, free_time: null, note: null,
@@ -348,11 +356,11 @@ describe('RecordRate Excel upload', () => {
     expect(api.apiCreateRateUpload).not.toHaveBeenCalled()
   })
 
-  it('reads a carrier file in the background, then shows the review and saves it in one step', async () => {
+  it('reads a carrier file in the background, then shows the review; a ✓ approves the rate and Save adds it', async () => {
     api.apiCreateRateUpload.mockResolvedValue({ ...STATUS, status: 'queued' })
     api.apiGetRateUpload.mockResolvedValue({ ...STATUS, status: 'review' })
     api.apiGetRateUploadReview.mockResolvedValue(REVIEW)
-    api.apiConfirmUploadFlags.mockResolvedValue({ message: '1 flag(s) confirmed' })
+    api.apiReviewUploadRows.mockResolvedValue({ rows: [APPROVED_ROW] })
     api.apiApproveRateUpload.mockResolvedValue({ upload_id: 7, inserted: 0, updated: 1, unchanged: 0, trimmed: 1, excluded: 0, tar_ids: [5] })
     const { user, container } = await renderRecordRate()
     await openBulk(user)
@@ -361,24 +369,39 @@ describe('RecordRate Excel upload', () => {
     await user.click(screen.getByRole('option', { name: 'MSC' }))
     await user.upload(fileInput(container), new File(['x'], 'one.xlsx'))
     expect(api.apiCreateRateUpload).toHaveBeenCalledWith(expect.any(File), 1)
-    expect(await screen.findByText(/Reading/)).toBeInTheDocument()
+    expect(await screen.findByText('The AI is reading your file. Please wait…')).toBeInTheDocument()
 
-    expect(await screen.findByText('MSC · Tariff rates', {}, { timeout: 5000 })).toBeInTheDocument()
-    expect(screen.getByText('1 price change since the last upload')).toBeInTheDocument()
-    expect(within(screen.getByRole('button', { name: 'LKCMB to Valencia, 20GP: 5,308' })).getByText('▲ 1,140')).toBeInTheDocument()
+    expect(await screen.findByText('MSC · Tariff', {}, { timeout: 5000 })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'LKCMB to Valencia, 20GP: 5,308' })).toHaveTextContent('▲ 1,140 from 4,168 (16–31 Aug)')
+    expect(screen.getByRole('button', { name: '1 rate still to check' })).toBeDisabled()
 
-    await user.click(screen.getByRole('button', { name: 'Save 1 rate to Rate List' }))
-    await user.click(screen.getByRole('checkbox', { name: "I've checked these against the carrier's rates" }))
-    await user.click(screen.getByRole('button', { name: 'Save 1 rate' }))
+    await user.click(screen.getByRole('button', { name: 'Approve LKCMB to Valencia, 20GP: 5,308' }))
+    expect(api.apiReviewUploadRows).toHaveBeenCalledWith(7, [1], 'approve')
+    api.apiGetRateUploadReview.mockResolvedValue(APPROVED)
+    await user.click(await screen.findByRole('button', { name: 'Save 1 rate to Rate List' }))
+    await user.click(await screen.findByRole('button', { name: 'Save 1 rate' }))
     await waitFor(() => expect(api.apiApproveRateUpload).toHaveBeenCalledWith(7))
-    expect(api.apiConfirmUploadFlags).toHaveBeenCalledWith(7, { row_ids: [1] })
+    expect(await screen.findByText('✓ 1 MSC rate added to the Rate List (0 new, 1 updated, 1 older rate shortened)')).toBeInTheDocument()
   })
+
+  it('keeps checking a file being read when one check fails, instead of stopping', async () => {
+    api.apiGetRateUpload
+      .mockResolvedValueOnce({ ...STATUS, status: 'processing' })
+      .mockRejectedValueOnce(new Error('Network Error'))
+      .mockResolvedValue({ ...STATUS, status: 'review' })
+    api.apiGetRateUploadReview.mockResolvedValue(REVIEW)
+    const onFlash = vi.fn()
+    render(<RecordRate onFlash={onFlash} onGoBack={vi.fn()} linerList={LINERS} openUploadId={7} />)
+    expect(await screen.findByText('MSC · Tariff', {}, { timeout: 12000 })).toBeInTheDocument()
+    expect(api.apiGetRateUpload).toHaveBeenCalledTimes(3)
+    expect(onFlash).toHaveBeenCalledWith('Could not check the upload (Network Error). Still trying…')
+  }, 20000)
 
   it('opens an upload straight on its review when linked from the chat', async () => {
     api.apiGetRateUpload.mockResolvedValue({ ...STATUS, status: 'review' })
     api.apiGetRateUploadReview.mockResolvedValue(REVIEW)
     render(<RecordRate onFlash={vi.fn()} onGoBack={vi.fn()} linerList={LINERS} openUploadId={7} />)
-    expect(await screen.findByText('MSC · Tariff rates')).toBeInTheDocument()
+    expect(await screen.findByText('MSC · Tariff')).toBeInTheDocument()
     expect(api.apiGetRateUpload).toHaveBeenCalledWith(7)
   })
 })

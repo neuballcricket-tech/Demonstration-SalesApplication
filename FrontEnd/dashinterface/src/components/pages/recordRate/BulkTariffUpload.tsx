@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, FileDown, FileSpreadsheet } from 'lucide-react'
 import {
-  apiCreateRateUpload, apiGetRateUpload, apiIngestTariffRates, apiListOpenRateUploads, apiRetryRateUpload, apiValidateTariffRates,
+  apiCreateRateUpload, apiDiscardRateUpload, apiGetRateUpload, apiIngestTariffRates, apiListOpenRateUploads, apiRetryRateUpload, apiValidateTariffRates,
   type BulkTariffRow, type RateUploadStatus,
 } from '../../../api'
 import type { LinerRecord, TradeLaneRecord } from '../../../types'
 import { Badge, Button, Field, FileButton, Modal, Select, Tooltip, type Option } from '../../ui'
 import { RateUploadReview } from './RateUploadReview'
+import { ReadingPanel } from './ReadingPanel'
 import { RemoveButton } from './RemoveButton'
 
 type SheetFormat = 'standardized' | 'carrier'
@@ -15,6 +16,7 @@ const SHEET_FORMAT_OPTIONS: Option[] = [
   { value: 'carrier', label: 'Carrier file (AI reads it)' },
 ]
 const POLL_MS = 3000
+const POLL_RETRY_MS = 5000
 
 interface RowValidation { valid: boolean; errors: string[] }
 
@@ -51,15 +53,22 @@ export function BulkTariffUpload({ onFlash, onBusyChange, linerList, tradeLanes,
   useEffect(() => { if (format === 'carrier') refreshOpen() }, [format])
   useEffect(() => () => { if (pollTimer.current) clearTimeout(pollTimer.current) }, [])
 
-  // Poll a carrier upload until the AI has read it (review) or it failed
+  // Poll a carrier upload until the AI has read it (review) or it failed. A failed check (a dropped connection) is
+  // retried after a pause rather than leaving the screen waiting forever; the user is told once.
   const watch = (status: RateUploadStatus) => {
     setJob(status)
     if (pollTimer.current) clearTimeout(pollTimer.current)
     if (status.status === 'queued' || (status.status === 'processing' && !status.stale)) {
       onBusyChange(true)
-      pollTimer.current = setTimeout(() => {
-        apiGetRateUpload(status.upload_id).then(watch).catch(e => { onFlash(`Could not check the upload: ${(e as Error).message}`); onBusyChange(false) })
-      }, POLL_MS)
+      const check = (delay: number, failed: boolean) => {
+        pollTimer.current = setTimeout(() => {
+          apiGetRateUpload(status.upload_id).then(watch).catch(e => {
+            if (!failed) onFlash(`Could not check the upload (${(e as Error).message}). Still trying…`)
+            check(POLL_RETRY_MS, true)
+          })
+        }, delay)
+      }
+      check(POLL_MS, false)
     } else {
       onBusyChange(false)
     }
@@ -285,19 +294,12 @@ export function BulkTariffUpload({ onFlash, onBusyChange, linerList, tradeLanes,
       )}
 
 
-      {job && (job.status === 'queued' || job.status === 'processing') && (
-        <div role="status" className="mb-4 text-control text-fg">
-          {job.stale
-            ? <>Reading stopped (the server restarted). <Button size="sm" onClick={() => apiRetryRateUpload(job.upload_id).then(watch).catch(e => onFlash((e as Error).message))}>Retry</Button></>
-            : <>Reading <strong>{job.filename}</strong>: {job.progress.stage ?? 'queued'}
-                {job.progress.sheets_total ? ` (${job.progress.sheets_done ?? 0} of ${job.progress.sheets_total} sheets)` : ''}. This takes about 2 minutes.</>}
-        </div>
-      )}
-      {job?.status === 'failed' && (
-        <div role="status" className="mb-4 text-control text-fg">
-          Reading <strong>{job.filename}</strong> failed: {job.error?.message ?? 'unknown error'}.{' '}
-          <Button size="sm" onClick={() => apiRetryRateUpload(job.upload_id).then(watch).catch(e => onFlash((e as Error).message))}>Retry</Button>
-        </div>
+      {job && (job.status === 'queued' || job.status === 'processing' || job.status === 'failed') && (
+        <ReadingPanel job={job} carrierName={linerName(job.lin_id)}
+          onRetry={() => apiRetryRateUpload(job.upload_id).then(watch).catch(e => onFlash((e as Error).message))}
+          onDiscard={() => apiDiscardRateUpload(job.upload_id)
+            .then(() => { onFlash('Upload discarded'); finishReview() })
+            .catch(e => onFlash((e as Error).message))} />
       )}
 
       {format === 'carrier' && !busy && openUploads.length > 0 && (
@@ -307,7 +309,11 @@ export function BulkTariffUpload({ onFlash, onBusyChange, linerList, tradeLanes,
             {openUploads.map(u => (
               <li key={u.upload_id} className="flex flex-wrap items-center gap-3 text-control">
                 <span className="font-semibold text-fg">{u.filename}</span>
-                <span className="text-fg-muted">{linerName(u.lin_id)} - {u.status}{u.stale ? ' (stopped)' : ''}</span>
+                <span className="text-fg-muted">
+                  {linerName(u.lin_id)} · {u.status === 'review' && u.review_progress
+                    ? `Review · ${u.review_progress.checked} of ${u.review_progress.total} checked`
+                    : `${u.status}${u.stale ? ' (stopped)' : ''}`}
+                </span>
                 <Button size="sm" className="ml-auto" onClick={() => watch(u)}>{u.status === 'review' ? 'Review' : 'Open'}</Button>
               </li>
             ))}

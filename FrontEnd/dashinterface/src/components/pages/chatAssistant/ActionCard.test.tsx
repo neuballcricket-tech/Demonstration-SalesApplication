@@ -65,10 +65,19 @@ describe('ActionCard for pasted rates', () => {
   it('keeps Confirm off while a rate has a problem, and links to the full review', async () => {
     api.apiGetRateUpload.mockResolvedValue(status('review'))
     api.apiGetRateUploadReview.mockResolvedValue(review({ rows: [...MSC_ROWS, reviewRow({ row_id: 6, destination_text: 'Felixstowe',
-      destination: 'GBFXT', flags: [flag('validity_missing', 'block', null, 'No validity dates')] })] }))
+      destination: 'GBFXT', has_issue: true, flags: [flag('validity_missing', 'block', null, 'No validity dates')] })] }))
     renderCard(rateAction())
-    expect(await screen.findByText('Fix 1 problem in Record Rate before saving.')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Open in Record Rate' })).toHaveAttribute('href', '/record-rate?upload=7')
+    expect(await screen.findByText('1 issue to check in the review before saving.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open the review' })).toHaveAttribute('href', '/record-rate?upload=7')
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled()
+  })
+
+  it('keeps Confirm off for a check the user has not seen, such as conflicting dates (the chat will not confirm it)', async () => {
+    api.apiGetRateUpload.mockResolvedValue(status('review'))
+    api.apiGetRateUploadReview.mockResolvedValue(review({ rows: [...MSC_ROWS.slice(1), reviewRow({ has_issue: true,
+      flags: [flag('validity_conflict', 'confirm', null, 'The dates in the message disagree')] })] }))
+    renderCard(rateAction())
+    expect(await screen.findByText('1 issue to check in the review before saving.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled()
   })
 

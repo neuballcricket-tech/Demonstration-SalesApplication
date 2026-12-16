@@ -3,7 +3,7 @@ import type { OceanSchedule } from '../types'
 import { apiSwitchUser } from './auth'
 import {
   apiApproveRateUpload, apiConfirmUploadFlags, apiCreateAdhocRate, apiCreatePort, apiCreateRateUpload, apiGetRateUploadReview, apiGetTradeLanes,
-  apiIngestTariffRates, apiPatchUploadRow, apiSetUploadRowsDecision, apiUploadBulkTariffRates, apiValidatePort, apiValidateTariffRates,
+  apiEditUploadRows, apiIngestTariffRates, apiPatchUploadRow, apiPatchUploadSheet, apiReviewUploadRows, apiSetUploadRowsDecision, apiUploadBulkTariffRates, apiValidatePort, apiValidateTariffRates,
 } from './rates'
 
 afterEach(() => {
@@ -129,13 +129,54 @@ describe('AI rate uploads', () => {
     expect(JSON.parse(call(fetchMock, 1).init.body as string)).toEqual({ row_ids: [10, 11], decision: 'exclude' })
   })
 
-  it('edits one row with PATCH', async () => {
-    const fetchMock = stubFetch(json({ row_id: 10 }))
-    await apiPatchUploadRow(4, 10, { rate: 1200, destination: 'DEHAM' })
+  it('edits one row with PATCH, with the longer timeout (a port choice can change every rate of a large workbook)', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    const fetchMock = stubFetch(json({ rows: [{ row_id: 10 }, { row_id: 11 }] }))
+    const out = await apiPatchUploadRow(4, 10, { rate: 1200, destination: 'DEHAM' })
+    expect(out.rows.map(r => r.row_id)).toEqual([10, 11])
     const { url, init } = call(fetchMock)
     expect(url).toMatch(/\/4\/rows\/10$/)
     expect(init.method).toBe('PATCH')
     expect(JSON.parse(init.body as string)).toEqual({ rate: 1200, destination: 'DEHAM' })
+    expect(timeout).toHaveBeenCalledWith(120_000)
+  })
+
+  it('rejects or brings back a sheet with the longer timeout', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    stubFetch(json({ sheet_id: 3 }))
+    await apiPatchUploadSheet(4, 3, { skip: true })
+    expect(timeout).toHaveBeenCalledWith(120_000)
+  })
+
+  it('approves, rejects or undoes rates in one call, and gets the changed rates back', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    const fetchMock = stubFetch(json({ rows: [{ row_id: 10 }] }))
+    const out = await apiReviewUploadRows(4, [10, 11], 'approve')
+    const { url, init } = call(fetchMock)
+    expect(url).toMatch(/\/rates\/tariff-uploads\/4\/rows\/review$/)
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(init.body as string)).toEqual({ row_ids: [10, 11], verdict: 'approve' })
+    expect(out.rows).toEqual([{ row_id: 10 }])
+    expect(timeout).toHaveBeenCalledWith(120_000)
+  })
+
+  it('sets other dates on the rates a question covers', async () => {
+    const fetchMock = stubFetch(json({ rows: [] }))
+    await apiEditUploadRows(4, [10, 11], { valid_from: '2026-07-08', valid_to: '2026-07-31' })
+    const { url, init } = call(fetchMock)
+    expect(url).toMatch(/\/4\/rows\/edit$/)
+    expect(JSON.parse(init.body as string)).toEqual({ row_ids: [10, 11], changes: { valid_from: '2026-07-08', valid_to: '2026-07-31' } })
+  })
+
+  it('answers a question on rates by check, and rejects or brings back a sheet', async () => {
+    const fetchMock = stubFetch(json({ message: '2 flag(s) confirmed' }), json({ sheet_id: 3 }), json({ sheet_id: 3 }))
+    await apiConfirmUploadFlags(4, { row_ids: [10, 11], flag_code: 'validity_conflict' })
+    await apiPatchUploadSheet(4, 3, { skip: true })
+    await apiPatchUploadSheet(4, 3, { skip: false })
+    expect(JSON.parse(call(fetchMock, 0).init.body as string)).toEqual({ row_ids: [10, 11], flag_code: 'validity_conflict' })
+    expect(call(fetchMock, 1).url).toMatch(/\/4\/sheets\/3$/)
+    expect(JSON.parse(call(fetchMock, 1).init.body as string)).toEqual({ skip: true })
+    expect(JSON.parse(call(fetchMock, 2).init.body as string)).toEqual({ skip: false })
   })
 })
 
