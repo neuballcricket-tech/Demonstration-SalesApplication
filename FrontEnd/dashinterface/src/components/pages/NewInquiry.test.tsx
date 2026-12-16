@@ -20,6 +20,7 @@ function renderForm(clientList: ClientRecord[] = []) {
         clientList={clientList}
         contactPersonList={[]}
         linerList={LINERS}
+        hsCodes={[]}
         activeEmployee={{ id: 9, name: 'IT-AD' }}
         onCreateInquiry={onCreateInquiry}
         onFlash={vi.fn()}

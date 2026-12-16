@@ -1,9 +1,9 @@
-import type { ComponentProps, CSSProperties, ReactElement } from 'react'
+import type { ComponentProps, CSSProperties, ReactElement, ReactNode } from 'react'
 import { Focusable, Tooltip as AriaTooltip, TooltipTrigger } from 'react-aria-components'
 import { cn } from '../../lib/cn'
 
 export interface TooltipProps {
-  content: string
+  content: ReactNode
   /** One focusable element that forwards its ref and spreads extra props (e.g. our `Button`). */
   children: ReactElement
   placement?: 'top' | 'bottom' | 'left' | 'right'

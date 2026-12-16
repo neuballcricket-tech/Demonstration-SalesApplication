@@ -47,7 +47,7 @@ type Props = ComponentProps<typeof InquiryList>
 
 function renderList(over: Partial<Props> = {}) {
   const props: Props = {
-    inquiries: INQUIRIES, followups: [], customers: [], quotes: [], linerList: LINERS,
+    inquiries: INQUIRIES, followups: [], customers: [], quotes: [], linerList: LINERS, hsCodes: [],
     onCompleteById: vi.fn(), onAdvanceWorkflow: vi.fn(), onUpdateCustomer: vi.fn().mockResolvedValue(undefined), onAddFollowup: vi.fn(),
     onFlash: vi.fn(), onPatchInquiry: vi.fn().mockResolvedValue(undefined), onDeleteInquiry: vi.fn(),
     ...over,
