@@ -74,7 +74,6 @@ export default function RateCheck({
       ? inquiry.containers.map(c => c.destination || inquiry.destination).filter(Boolean)
       : [dest].filter(Boolean),
   )]
-  const contType = container?.containerType || inquiry.container_type
   const destLabel = uniqueDests.join(', ') || inquiry.destination
   const custData = customers.find(c => c.name.toLowerCase() === inquiry.customer_name.toLowerCase())
   const vesselFieldsReady = mrTab !== 'vessel-spot' || !!(mrVesselName.trim() && mrVoyage.trim() && mrVesselEta && mrVesselEtd && mrFclOpenDate && mrFclCutDate)
@@ -107,9 +106,12 @@ export default function RateCheck({
 
   // Enriched pivot for CS/Sales tabular view
   const [incomingRows, setIncomingRows] = useState<IncomingRateRequest[]>([])
-  const rateContainers = isProcurement && incomingRows.some(row => row.cont_id != null)
-    ? incomingRows.map(row => ({ id: row.cont_id, type: row.container_type, destination: row.destination }))
-    : (inquiry.containers ?? []).map(row => ({ id: row.cont_id, type: row.containerType, destination: row.destination || inquiry.destination }))
+  const rateContainers = useMemo(() =>
+    isProcurement && incomingRows.some(row => row.cont_id != null)
+      ? incomingRows.map(row => ({ id: row.cont_id, type: row.container_type, destination: row.destination }))
+      : (inquiry.containers ?? []).map(row => ({ id: row.cont_id, type: row.containerType, destination: row.destination || inquiry.destination })),
+    [isProcurement, incomingRows, inquiry.containers, inquiry.destination],
+  )
 
   const matchingContainers = (type: string | null, destination: string | null) =>
     matchRateContainers(rateContainers, type, destination)
@@ -897,7 +899,6 @@ export default function RateCheck({
       container={container}
       custData={custData}
       dest={dest}
-      allContainers={allContainers}
       containerLabel={containerLabel}
     />
   )
