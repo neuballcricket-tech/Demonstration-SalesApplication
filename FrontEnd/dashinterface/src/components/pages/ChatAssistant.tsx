@@ -23,8 +23,8 @@ import { copyText } from './chatAssistant/copyText'
 import CommandForm from './chatAssistant/CommandForm'
 import FormCard from './chatAssistant/FormCard'
 import { hasValues, isFillable, mergeFill, sentValues, type FillableForm, type FormValues } from './chatAssistant/formSpecs'
-import { QUICK_COMMANDS, TYPED_COMMANDS, commandReply, menuFilter, typedCommand, type QuickCommand } from './chatAssistant/commands'
-import SlashMenu, { optionId } from './chatAssistant/SlashMenu'
+import { QUICK_COMMANDS, TYPED_COMMANDS, commandReply, menuFilter, optionId, typedCommand, type QuickCommand } from './chatAssistant/commands'
+import SlashMenu from './chatAssistant/SlashMenu'
 import ChatHistory from './chatAssistant/ChatHistory'
 import { threadFromConversation } from './chatAssistant/history'
 
@@ -167,7 +167,7 @@ export default function ChatAssistant({
   )
   useEffect(() => {
     if (connection === 'online') void loadChats()
-  }, [connection]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [connection])
 
   const loadOlderChats = async () => {
     const oldest = chats?.at(-1)          // pinned chats come first, so this is the oldest recent one

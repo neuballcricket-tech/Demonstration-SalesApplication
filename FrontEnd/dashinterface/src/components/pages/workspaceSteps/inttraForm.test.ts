@@ -77,6 +77,25 @@ describe('buildInttraPrefill', () => {
     expect(f).toMatchObject({ party_4_role: 'Forwarder', party_4_name: INTTRA_CLS_COMPANY.name, party_4_inttraId: INTTRA_CLS_COMPANY.companyId })
   })
 
+  it('pre-fills multiple equipment rows from inquiry containers', () => {
+    const multiInq = {
+      ...inq,
+      containers: [
+        { containerType: '20GP', quantity: 3, weight: 10000, commodityType: 'General', commodityName: 'Tea', destination: '', isFcl: true, zipCode: '', doorAgents: [], freeTime: '' },
+        { containerType: '40RF', quantity: 1, weight: 5000, commodityType: 'Perishables', commodityName: 'Fish', destination: '', isFcl: true, zipCode: '', doorAgents: [], freeTime: '', temperature: -18 },
+      ],
+    } as unknown as Inquiry
+    const f = buildInttraPrefill(booking(), multiInq, liner, 'Tester')
+    expect(f.eqCount).toBe('2')
+    expect(f.eq_0_count).toBe('3')
+    expect(f.eq_0_sizeCode).toBe('22G1')
+    expect(f.eq_0_reeferTemp).toBe('')
+    expect(f.eq_1_count).toBe('1')
+    expect(f.eq_1_sizeCode).toBe('42R1')
+    expect(f.eq_1_reeferTemp).toBe('-18')
+    expect(f.cargoControlledEnvironment).toBe('true')
+  })
+
   it("takes the carrier by the booking's lin_id before its name, with the SCAC trimmed and upper-case on the alias and the leg", () => {
     const liners = [liner, { lin_id: 2, name: 'MSC', scac: ' mscu ' } as LinerRecord]
     const byId = findBookingLiner(booking({ lin_id: 2, shipping_line: 'Maersk' }), liners)

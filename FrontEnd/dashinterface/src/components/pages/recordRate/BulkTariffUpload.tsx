@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { FileDown, FileSpreadsheet } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, FileDown, FileSpreadsheet } from 'lucide-react'
 import {
-  apiCreateRateUpload, apiGetRateUpload, apiListOpenRateUploads, apiRetryRateUpload, apiUploadBulkTariffRates,
-  type BulkTariffUploadResult, type RateUploadStatus,
+  apiCreateRateUpload, apiGetRateUpload, apiIngestTariffRates, apiListOpenRateUploads, apiRetryRateUpload, apiValidateTariffRates,
+  type BulkTariffRow, type RateUploadStatus,
 } from '../../../api'
 import type { LinerRecord, TradeLaneRecord } from '../../../types'
-import { Button, Field, FileButton, Select, type Option } from '../../ui'
+import { Badge, Button, Field, FileButton, Modal, Select, Tooltip, type Option } from '../../ui'
 import { RateUploadReview } from './RateUploadReview'
+import { RemoveButton } from './RemoveButton'
 
 type SheetFormat = 'standardized' | 'carrier'
 const SHEET_FORMAT_OPTIONS: Option[] = [
@@ -14,6 +15,8 @@ const SHEET_FORMAT_OPTIONS: Option[] = [
   { value: 'carrier', label: 'Carrier file (AI reads it)' },
 ]
 const POLL_MS = 3000
+
+interface RowValidation { valid: boolean; errors: string[] }
 
 interface BulkTariffUploadProps {
   onFlash: (msg: string) => void
@@ -29,7 +32,12 @@ interface BulkTariffUploadProps {
 export function BulkTariffUpload({ onFlash, onBusyChange, linerList, tradeLanes, openUploadId }: BulkTariffUploadProps) {
   const [format, setFormat] = useState<SheetFormat>(openUploadId ? 'carrier' : 'standardized')
   const [uploading, setUploading] = useState(false)
-  const [result, setResult] = useState<BulkTariffUploadResult | null>(null)
+  // Standardized template: validated first, saved after the user confirms
+  const [bulkRows, setBulkRows] = useState<BulkTariffRow[]>([])
+  const [bulkValidating, setBulkValidating] = useState(false)
+  const [bulkNote, setBulkNote] = useState('')
+  const [rowValidation, setRowValidation] = useState<RowValidation[] | null>(null)
+  const [confirmOpen, setConfirmOpen] = useState(false)
   // Carrier files
   const [linerId, setLinerId] = useState('')
   const [job, setJob] = useState<RateUploadStatus | null>(null)
@@ -61,8 +69,31 @@ export function BulkTariffUpload({ onFlash, onBusyChange, linerList, tradeLanes,
     if (openUploadId) apiGetRateUpload(openUploadId).then(watch).catch(e => onFlash(`Could not open the upload: ${(e as Error).message}`))
   }, [openUploadId]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const handleBulkFile = async (file: File) => {
+    setBulkValidating(true)
+    onBusyChange(true)
+    setBulkRows([])
+    setBulkNote('')
+    setRowValidation(null)
+    try {
+      const validation = await apiValidateTariffRates(file)
+      setBulkRows(validation.rows.map(vr => vr.data))
+      setRowValidation(validation.rows.map(vr => ({ valid: vr.valid, errors: vr.errors })))
+      if (validation.invalid_count === 0) {
+        setBulkNote(`All ${validation.total_rows} rate(s) passed validation`)
+      } else {
+        setBulkNote(`${validation.valid_count} valid, ${validation.invalid_count} invalid out of ${validation.total_rows} rate(s)`)
+      }
+    } catch (e) {
+      onFlash(`Validation failed: ${(e as Error).message}`)
+    } finally {
+      setBulkValidating(false)
+      onBusyChange(false)
+    }
+  }
+
   const handleFile = async (file: File) => {
-    if (uploading) return
+    if (uploading || bulkValidating) return
     if (!file.name.toLowerCase().endsWith('.xlsx')) {
       onFlash('Choose an Excel .xlsx file')
       return
@@ -71,21 +102,51 @@ export function BulkTariffUpload({ onFlash, onBusyChange, linerList, tradeLanes,
       onFlash('Choose the carrier this file is from')
       return
     }
+    if (format === 'standardized') return handleBulkFile(file)
     setUploading(true)
     onBusyChange(true)
-    setResult(null)
     try {
-      if (format === 'standardized') {
-        setResult(await apiUploadBulkTariffRates(file))
-        onBusyChange(false)
-      } else {
-        watch(await apiCreateRateUpload(file, Number(linerId)))
-      }
+      watch(await apiCreateRateUpload(file, Number(linerId)))
     } catch (e) {
       onFlash(`Tariff upload failed: ${(e as Error).message}`)
       onBusyChange(false)
     } finally {
       setUploading(false)
+    }
+  }
+
+  const clearAll = () => {
+    setBulkRows([])
+    setBulkNote('')
+    setRowValidation(null)
+  }
+
+  const removeBulkRow = (idx: number) => {
+    setBulkRows(prev => prev.filter((_, i) => i !== idx))
+    setRowValidation(prev => prev ? prev.filter((_, i) => i !== idx) : null)
+  }
+
+  const allValid = rowValidation != null && rowValidation.length > 0 && !rowValidation.some(v => !v.valid)
+
+  const handleUpload = async () => {
+    const validRows = bulkRows.filter((_, i) => rowValidation?.[i]?.valid)
+    if (validRows.length === 0) return
+    setUploading(true)
+    onBusyChange(true)
+    try {
+      // TODO: Replace hardcoded emp_id with authenticated user once RBAC and SSO are integrated
+      const HARDCODED_EMP_ID = 6
+      const rows = validRows.map(r => ({ ...r, updated_by: HARDCODED_EMP_ID, emp_id_sales: HARDCODED_EMP_ID }))
+      const result = await apiIngestTariffRates(rows)
+      setConfirmOpen(false)
+      clearAll()
+      onFlash(`${result.inserted_count} rate(s) uploaded successfully`)
+    } catch (e) {
+      setConfirmOpen(false)
+      onFlash(`Upload failed: ${(e as Error).message}`)
+    } finally {
+      setUploading(false)
+      onBusyChange(false)
     }
   }
 
@@ -105,14 +166,14 @@ export function BulkTariffUpload({ onFlash, onBusyChange, linerList, tradeLanes,
     )
   }
 
-  const busy = uploading || job?.status === 'queued' || job?.status === 'processing'
+  const busy = uploading || bulkValidating || job?.status === 'queued' || job?.status === 'processing'
   return (
     <div className="mb-3">
       <div className="mb-4 grid max-w-[640px] grid-cols-2 gap-x-4">
         <Field label="Sheet format">
           {ids => (
             <Select {...ids} value={format} isDisabled={busy} options={SHEET_FORMAT_OPTIONS}
-              onChange={v => { setFormat(v as SheetFormat); setResult(null); setJob(null) }} />
+              onChange={v => { setFormat(v as SheetFormat); clearAll(); setJob(null) }} />
           )}
         </Field>
         {format === 'carrier' && (
@@ -129,14 +190,16 @@ export function BulkTariffUpload({ onFlash, onBusyChange, linerList, tradeLanes,
           <div className="text-control font-semibold text-fg">Upload tariff rate spreadsheet</div>
           <div className="mt-0.5 text-label text-fg-muted">
             {format === 'standardized'
-              ? 'Valid rows are saved on upload.'
+              ? 'Rows are validated before saving. Review and confirm.'
               : 'Upload the file as the carrier sent it. The AI reads every sheet; you review what is flagged before anything is saved.'}
           </div>
         </div>
         <FileButton className="ml-auto" accept=".xlsx" isDisabled={busy} onSelect={files => { const f = files[0]; if (f) handleFile(f) }}>
           Choose File
         </FileButton>
-        {uploading && <span className="text-control text-fg-muted">Uploading...</span>}
+        {uploading && format === 'carrier' && <span className="text-control text-fg-muted">Uploading...</span>}
+        {bulkValidating && <span className="text-control text-fg-muted">Validating...</span>}
+        {format === 'standardized' && bulkNote && <span className="text-control text-accent">{bulkNote}</span>}
       </div>
       {format === 'standardized' && (
         <div className="-mt-3 mb-3 flex justify-end">
@@ -146,18 +209,81 @@ export function BulkTariffUpload({ onFlash, onBusyChange, linerList, tradeLanes,
         </div>
       )}
 
-      {result && (
-        <div role="status" className="mb-4 text-control text-fg">
-          <strong>{result.inserted_count} saved, {result.failed_count} failed</strong>
-          {result.failed_rows?.length > 0 && (
-            <ul className="mt-1 mb-0 pl-5">
-              {result.failed_rows.map(({ row, errors }) => (
-                <li key={row}>Row {row} - {errors.map(error => [error.loc?.join('.'), error.msg].filter(Boolean).join(': ')).join('; ')}</li>
-              ))}
-            </ul>
-          )}
-        </div>
+      {/* Preview table */}
+      {bulkRows.length > 0 && (
+        <>
+          <div className="mb-3 flex items-center gap-3">
+            <strong className="text-body text-fg">Preview ({bulkRows.length} rates)</strong>
+            {rowValidation && (
+              <>
+                <Badge tone="success">{rowValidation.filter(v => v.valid).length} valid</Badge>
+                {rowValidation.some(v => !v.valid) && (
+                  <Badge tone="danger">{rowValidation.filter(v => !v.valid).length} invalid</Badge>
+                )}
+              </>
+            )}
+            <div className="ml-auto flex gap-2">
+              <Button size="sm" disabled={bulkValidating || uploading} onClick={clearAll}>
+                Clear
+              </Button>
+              {allValid && (
+                <Button size="sm" variant="primary" disabled={bulkValidating || uploading} onClick={() => setConfirmOpen(true)}>
+                  Upload {bulkRows.length} Rate(s)
+                </Button>
+              )}
+            </div>
+          </div>
+          <div className="overflow-x-auto rounded-card border border-line-soft">
+            <table className="w-full border-collapse text-control">
+              <thead>
+                <tr className="border-b border-line-soft bg-canvas">
+                  {['#', 'Origin', 'Destination', 'Liner', 'Trade Lane', 'Container', 'Rate', 'Curr', 'Valid From', 'Valid To', 'Free Time', 'Weight', 'Note', 'Status', ''].map((h, i) => (
+                    <th key={i} className="px-2 py-2 text-left font-semibold whitespace-nowrap text-fg-muted">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {bulkRows.map((r, i) => {
+                  const v = rowValidation?.[i]
+                  const isInvalid = v && !v.valid
+                  return (
+                    <tr key={i} className={`border-b border-line-soft ${isInvalid ? 'bg-danger-bg text-fg' : 'text-fg'}`}>
+                      <td className="px-2 py-1 text-fg-muted">{i + 1}</td>
+                      <td className="px-2 py-1">{r.origin}</td>
+                      <td className="px-2 py-1">{r.destination}</td>
+                      <td className="px-2 py-1">{r.liner}</td>
+                      <td className="px-2 py-1">{r.trade_lane}</td>
+                      <td className="px-2 py-1">{r.container_type}</td>
+                      <td className="px-2 py-1 font-semibold">{r.rate}</td>
+                      <td className="px-2 py-1">{r.currency}</td>
+                      <td className="px-2 py-1">{r.valid_from}</td>
+                      <td className="px-2 py-1">{r.valid_to}</td>
+                      <td className="px-2 py-1">{r.free_time || '-'}</td>
+                      <td className="px-2 py-1">{r.max_weight ?? '-'}</td>
+                      <td className="max-w-[120px] truncate px-2 py-1">{r.note || '-'}</td>
+                      <td className="px-2 py-1">
+                        {v && (v.valid
+                          ? <CheckCircle2 size={16} className="text-success" aria-label="Valid" />
+                          : <Tooltip content={v.errors.join('; ')} placement="left">
+                              <span className="flex items-center gap-1">
+                                <AlertTriangle size={16} className="shrink-0 text-danger" aria-label="Invalid" />
+                                <span className="max-w-[160px] truncate text-label text-danger">{v.errors[0]}</span>
+                              </span>
+                            </Tooltip>
+                        )}
+                      </td>
+                      <td className="px-2 py-1">
+                        <RemoveButton size="sm" label={`Remove row ${i + 1}`} disabled={bulkValidating} onClick={() => removeBulkRow(i)} />
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
+
 
       {job && (job.status === 'queued' || job.status === 'processing') && (
         <div role="status" className="mb-4 text-control text-fg">
@@ -188,6 +314,27 @@ export function BulkTariffUpload({ onFlash, onBusyChange, linerList, tradeLanes,
           </ul>
         </div>
       )}
+
+      {/* Confirm upload modal */}
+      <Modal
+        isOpen={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        isDismissable={!uploading}
+        title="Confirm Upload"
+        size="sm"
+        footer={
+          <>
+            <Button disabled={uploading} onClick={() => setConfirmOpen(false)}>Cancel</Button>
+            <Button variant="primary" disabled={uploading} onClick={handleUpload}>
+              {uploading ? 'Uploading\u2026' : 'Upload'}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-body text-fg">
+          All {bulkRows.length} rate(s) passed validation and will be uploaded.
+        </p>
+      </Modal>
     </div>
   )
 }

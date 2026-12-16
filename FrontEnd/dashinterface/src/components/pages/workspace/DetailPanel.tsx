@@ -16,14 +16,17 @@ export function renderDetailPanel(ctx: WorkspaceRenderContext) {
     kycAirImports, setKycAirImports, kycAirExports, setKycAirExports, kycGeneralCargo, setKycGeneralCargo,
     kycDangerousGoods, setKycDangerousGoods, kycPerishableGoods, setKycPerishableGoods, kycDocBrForm,
     setKycDocBrForm, kycDocVatCert, setKycDocVatCert, kycDocSvatCert, setKycDocSvatCert, kycDocTinCert,
-    setKycDocTinCert, kycDocForm20, setKycDocForm20, quotationContent, setQuotationContent, quoteCopied,
+    setKycDocTinCert, kycDocForm20, setKycDocForm20,
+    kycAddrLine1, setKycAddrLine1, kycAddrLine2, setKycAddrLine2, kycCountryCode, setKycCountryCode,
+    kycPostalCode, setKycPostalCode, kycInttraCompanyId, setKycInttraCompanyId,
+    quotationContent, setQuotationContent, quoteCopied,
     setQuoteCopied, selectedRateOptionIds, setSelectedRateOptionIds, bestRateOptionId, setBestRateOptionId,
     paCopied, setPaCopied, sendMethod, setSendMethod, waConfirmed, setWaConfirmed, emailConfirmed,
     setEmailConfirmed, draftCollapsed, setDraftCollapsed, customerContactEmail, setCustomerContactEmail,
     customerContactPhone, setCustomerContactPhone, optionOverrides, setOptionOverrides, customerDecision,
     setCustomerDecision, linerBooked, setLinerBooked, procBookingTab, setProcBookingTab, inttraField, setInttraField,
-    inttraLoading, inttraError, backendValidation, validationLoading, lastQuotationId, quotationOptions, selectedOptionRateId,
-    setSelectedOptionRateId, quotationOptionsLoading, bkShippingLine, setBkShippingLine, bkContainerType,
+    inttraLoading, inttraError, backendValidation, validationLoading, lastQuotationId, quotationOptions, acceptedOptionIds,
+    setAcceptedOptionIds, quotationOptionsLoading, bkShippingLine, setBkShippingLine, bkContainerType,
     setBkContainerType, bkQuantity, setBkQuantity, bkContainers, setBkContainers, bkCommodity, setBkCommodity,
     bkCargoReadyDate, setBkCargoReadyDate, bkVessel, setBkVessel, bkVesselEtd, setBkVesselEtd, bkVoyage,
     setBkVoyage, bkPod, setBkPod, bkContractNo, setBkContractNo, bkAgreedRate, setBkAgreedRate, bkRateRemark,
@@ -46,6 +49,7 @@ export function renderDetailPanel(ctx: WorkspaceRenderContext) {
     setHblContainers, mblContainers, setMblContainers, hblCollapsed, toggleHblSection, mblSelectedHblIds,
     setMblSelectedHblIds, mblHblSearch, setMblHblSearch, paField, setPaField, setActiveStep,
     mkReleaseOrderDraft, filteredItems, selectedItem, inlineActionModal, handleAction, submitInlineItem,
+    hsCodes, packageTypes,
   } = ctx
   return (
       <div className="min-w-0 flex-1 overflow-y-auto bg-canvas px-9 py-7">
@@ -116,12 +120,22 @@ export function renderDetailPanel(ctx: WorkspaceRenderContext) {
               setKycDocTinCert={setKycDocTinCert}
               kycDocForm20={kycDocForm20}
               setKycDocForm20={setKycDocForm20}
+              kycAddrLine1={kycAddrLine1}
+              setKycAddrLine1={setKycAddrLine1}
+              kycAddrLine2={kycAddrLine2}
+              setKycAddrLine2={setKycAddrLine2}
+              kycCountryCode={kycCountryCode}
+              setKycCountryCode={setKycCountryCode}
+              kycPostalCode={kycPostalCode}
+              setKycPostalCode={setKycPostalCode}
+              kycInttraCompanyId={kycInttraCompanyId}
+              setKycInttraCompanyId={setKycInttraCompanyId}
               customerDecision={customerDecision}
               setCustomerDecision={setCustomerDecision}
               quotationOptions={quotationOptions}
               quotationOptionsLoading={quotationOptionsLoading}
-              selectedOptionRateId={selectedOptionRateId}
-              setSelectedOptionRateId={setSelectedOptionRateId}
+              acceptedOptionIds={acceptedOptionIds}
+              setAcceptedOptionIds={setAcceptedOptionIds}
               selectedRateOptionIds={selectedRateOptionIds}
               setSelectedRateOptionIds={setSelectedRateOptionIds}
               bestRateOptionId={bestRateOptionId}
@@ -301,6 +315,8 @@ export function renderDetailPanel(ctx: WorkspaceRenderContext) {
               setBkRaNumber={setBkRaNumber}
               formNote={formNote}
               setFormNote={setFormNote}
+              hsCodes={hsCodes}
+              packageTypes={packageTypes}
               linerList={linerList}
               bookings={bookings}
               vesselSchedules={vesselSchedules}

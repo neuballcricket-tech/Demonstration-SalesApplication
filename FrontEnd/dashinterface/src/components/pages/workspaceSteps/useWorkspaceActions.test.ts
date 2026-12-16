@@ -17,7 +17,7 @@ vi.mock('../../../api', async importOriginal => ({
 const booking = {
   id: 'BKG-1', inq_id: 42, customer_name: 'TEST-AUDIT-FIX (delete me)', origin: 'LKCMB', destination: 'NLRTM',
   shipping_line: 'Maersk', vessel_name: 'V1', voyage_number: 'RA1', container_type: "20'GP", quantity: 1,
-  commodity: 'Tea', cargo_ready_date: '2026-12-20', contract_no: 'C-1', agreed_rate: 1200, rate_remark: 'All in',
+  commodity: 'Tea', cargo_ready_date: '2026-12-20', contract_no: 'C-1', agreed_rate: '1200', rate_remark: 'All in',
   delivery_term: 'FOB', hs_code: '0902', bl_type: 'OBL', booking_type: 'FAK', reefer_temp: '', delivery_agent: 'Agent X',
   specific_routing: 'Direct', ra_number: 'RA-9', vessel_etd: '2026-12-10', notes: 'Commodity: Old | Vessel: Old',
 } as unknown as Booking
@@ -256,8 +256,8 @@ describe('handleModalSubmit prepare-quotation', () => {
     vi.mocked(apiCreateQuotation).mockResolvedValue({} as never)
     const inquiry = { id: 'INQ-1', inq_id: 7, customer_name: 'TEST-AUDIT-FIX (delete me)', origin: 'LKCMB', destination: 'DEHAM' }
     const rateRequest = { options: [
-      { option_id: 1, rate_id: 11, rate_type: 'fak_rates', rate: { rate: 1000, currency: 'USD' } },
-      { option_id: 2, rate_id: 12, rate_type: 'fak_rates', rate: { rate: 1234, currency: 'JPY' } },
+      { option_id: 1, cont_id: 10, rate_id: 11, rate_type: 'fak_rates', rate: { rate: 1000, currency: 'USD' } },
+      { option_id: 2, cont_id: 11, rate_id: 12, rate_type: 'fak_rates', rate: { rate: 1234, currency: 'JPY' } },
     ] }
     const { handleModalSubmit } = setup({
       actionModal: item('prepare-quotation', { inquiry, rateRequest }),
@@ -274,7 +274,7 @@ describe('handleModalSubmit prepare-quotation', () => {
 describe('handleModalSubmit verify-kyc', () => {
   const request = (cli_id: number, kyc_id: number | null) => ({ kyc_id, cli_id, name: `Client ${cli_id}`, kyc_stage: 'kyc_pending' }) as KycRequestRecord
 
-  it.each([['approve', 'kyc_completed'], ['reject', 'kyc_uninitiated']])(
+  it.each([['approve', 'kyc_approved'], ['reject', 'kyc_rejected']])(
     '%s takes only that client off the review queue when the backend sends no kyc_id', async (decision, stage) => {
       const submitted = request(24, null)
       const { handleModalSubmit, fns } = setup({

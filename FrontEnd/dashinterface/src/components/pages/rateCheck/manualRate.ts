@@ -67,6 +67,7 @@ export function allInLabel(container: Pick<MrContainerRate, 'rate' | 'currency'>
 
 /** A saved manual rate, as sent in the procurement PATCH options. */
 export interface ManualRateOption {
+  cont_id?: number
   rate_type: string
   rate_id: number
   schedule_id?: number

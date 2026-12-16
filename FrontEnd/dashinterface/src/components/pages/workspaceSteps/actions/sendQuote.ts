@@ -97,17 +97,19 @@ CLSynergy (Pvt) Ltd`
 
 export function customerResponseAction(p: UseWorkspaceActionsParams, item: WorkspaceItem) {
   const {
-    setActionModal, setFormNote, setCustomerDecision, setQuotationOptions, setSelectedOptionRateId,
+    setActionModal, setFormNote, setCustomerDecision, setQuotationOptions, setAcceptedOptionIds,
     setQuotationOptionsLoading,
   } = p
   setFormNote('')
   setCustomerDecision('accepted')
   setQuotationOptions([])
-  setSelectedOptionRateId(null)
+  setAcceptedOptionIds({})
   setQuotationOptionsLoading(false)
   // Use pre-loaded options from sentQuotations (passed via sourceData)
   const sentOpts = item.sourceData?.sentOptions as Array<{
     option_id: number | null; rate_id: number | null
+    cont_id?: number | null; liner_name?: string | null; com_type?: string | null; description?: string | null
+    origin: string; destination: string; qty: number | null; container_type: string | null
     vessel: string | null; voyage: string | null
     amt: number | null; remark: string | null
     margin: number | null; is_percentage: boolean | null
@@ -121,6 +123,7 @@ export function customerResponseAction(p: UseWorkspaceActionsParams, item: Works
     const opts = sentOpts
       .filter(o => o.option_id != null)
       .map(o => ({
+        ...o,
         option_id: o.option_id!,
         rate_id: o.rate_id,
         vessel: o.vessel ?? o.vessel_name,
@@ -138,7 +141,7 @@ export function customerResponseAction(p: UseWorkspaceActionsParams, item: Works
       }))
     // Only the option fields are read downstream (Customer Response reads currency, rate_type and vessel_etd too); quote-level fields are not available here
     setQuotationOptions(opts as unknown as QuotationOptionRow[])
-    if (opts.length === 1) setSelectedOptionRateId(opts[0].rate_id)
+    if (opts.length === 1 && opts[0].cont_id) setAcceptedOptionIds({ [opts[0].cont_id]: opts[0].option_id })
   }
   setActionModal(item)
 }

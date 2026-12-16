@@ -1,3 +1,4 @@
+import { canBookAcceptedOptionsTogether } from '../quotationAcceptance'
 // Booking and vessel: booking request, RA review, liner confirmation, vessel schedule and vessel booking.
 
 import type { Booking } from '../../../../types'
@@ -43,7 +44,9 @@ export function bookingRequestAction(p: UseWorkspaceActionsParams, item: Workspa
     setBkShippingLine(resolvedLiner)
     setBkContainerType(fmtContainer)
     setBkQuantity(aq.qty || 1)
-    setBkContainers([{ type: fmtContainer, qty: aq.qty || 1 }])
+    setBkContainers((item.sourceData.acceptedOptions ?? [aq]).map((option: typeof aq) => ({
+      type: ctFmt(option.container_type || '20GP'), qty: option.qty ?? 1,
+    })))
     setBkCommodity(brInq?.containers?.[0]?.commodityName ?? '')
     setBkCargoReadyDate(aq.cargo_ready_date ?? brInq?.cargo_ready_date ?? '')
     setBkDeliveryTerm(aq.delivery_term ?? brInq?.incoterm ?? '')
@@ -52,7 +55,7 @@ export function bookingRequestAction(p: UseWorkspaceActionsParams, item: Workspa
     setBkVesselEtd(aq.vessel_etd ? aq.vessel_etd.split('T')[0] : '')
     setBkVoyage(aq.voyage ?? '')
     setBkPod(aq.destination ?? brInq?.destination ?? '')
-    setBkAgreedRate(aq.agreed_rate != null ? String(aq.agreed_rate) : '')
+    setBkAgreedRate('')
     setBkRateRemark(aq.rate_remark ?? '')
     setBkContractNo('')
     setBkBlType('')
@@ -314,6 +317,9 @@ export function bookingRequestPayload(p: UseWorkspaceActionsParams, modal: Works
     bkRaNumber,
   } = p
   const { inquiry, acceptedQuotation: aqSubmit } = modal.sourceData
+  if (!canBookAcceptedOptionsTogether(modal.sourceData.acceptedOptions ?? [])) {
+    throw new Error('The accepted containers have different booking details and require separate bookings.')
+  }
   const ctnSummary = bkContainers.map(c => `${c.qty}x${c.type}`).join(', ')
   // Resolve liner ID: prefer accepted quotation's lin_id, fallback to name lookup
   const resolvedLinId = aqSubmit?.lin_id ?? linerList.find(l => l.name.toLowerCase() === bkShippingLine.toLowerCase())?.lin_id
@@ -354,7 +360,7 @@ export function bookingRequestPayload(p: UseWorkspaceActionsParams, modal: Works
     lin_id: resolvedLinId,
     commodity_id: resolvedCommodityId,
     vessel_etd: bkVesselEtd || undefined,
-    agreed_rate: bkAgreedRate ? parseFloat(bkAgreedRate) : undefined,
+    agreed_rate: bkAgreedRate || undefined,
     delivery_term: bkDeliveryTerm || undefined,
     hs_code: bkHsCode || undefined,
     bl_type: bkBlType || undefined,

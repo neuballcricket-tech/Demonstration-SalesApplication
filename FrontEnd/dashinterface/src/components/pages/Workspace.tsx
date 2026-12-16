@@ -8,7 +8,7 @@ import {
   type ReleaseOrderFields, type BackendValidationResult,
 } from '../../types'
 import { useRole } from '../../RoleContext'
-import { apiValidateInttraBooking, type KycPendingClient, type KycRequestRecord, type QuotationOptionRow, type UnsentQuotation, type SentQuotationRow, type AcceptedQuotationRow, type PendingConfirmationBooking } from '../../api'
+import { apiValidateInttraBooking, type KycPendingClient, type KycRequestRecord, type QuotationOptionRow, type UnsentQuotation, type SentQuotationRow, type AcceptedQuotationRow, type PendingConfirmationBooking, type HsCodeRecord, type PackageTypeRecord } from '../../api'
 import type { CompletedRateRequest } from '../../types'
 import { useWorkspaceActions, buildInttraPayload } from './workspaceSteps/useWorkspaceActions'
 import { generateReleaseOrderDraft } from './workspaceSteps/utils'
@@ -49,7 +49,7 @@ interface WorkspaceProps {
     container_type: string; quantity: number; origin: string; destination: string;
     is_urgent: boolean; booked_by: number; notes: string; delivery_type?: 'port-to-port' | 'door-to-door';
     inq_id?: number; cli_id?: number; lin_id?: number; commodity_id?: number;
-    vessel_etd?: string; agreed_rate?: number; delivery_term?: string;
+    vessel_etd?: string; agreed_rate?: string; delivery_term?: string;
     hs_code?: string; bl_type?: string; cargo_ready_date?: string;
     contract_no?: string; ra_number?: string; specific_routing?: string;
     booking_type?: string; reefer_temp?: string; delivery_agent?: string;
@@ -90,6 +90,8 @@ interface WorkspaceProps {
   sentQuotations: SentQuotationRow[]
   acceptedQuotations: AcceptedQuotationRow[]
   linerList: LinerRecord[]
+  hsCodes: HsCodeRecord[]
+  packageTypes: PackageTypeRecord[]
   onRefreshWorkspaceData: () => void
   addressStep?: string   // The step key in the address (?step=, e.g. after rate-check → Prepare Quotation): Workspace opens on it and follows it when it changes (Back, a menu link)
   onStepChange?: (step: string | null) => void   // Told the step the user is on, so the address keeps it across a reload
@@ -113,7 +115,7 @@ export default function Workspace({
   kycPendingClients, onSetKycPendingClients,
   kycRequests, onSetKycRequests, onRefreshKycRequests,
   completedRateRequests, unsentQuotations, sentQuotations, acceptedQuotations,
-  linerList,
+  linerList, hsCodes, packageTypes,
   onRefreshWorkspaceData,
   addressStep, onStepChange,
 }: WorkspaceProps) {
@@ -152,6 +154,12 @@ export default function Workspace({
   const [kycDocSvatCert, setKycDocSvatCert] = useState('false')
   const [kycDocTinCert, setKycDocTinCert] = useState('false')
   const [kycDocForm20, setKycDocForm20] = useState('false')
+  // Address & INTTRA fields
+  const [kycAddrLine1, setKycAddrLine1] = useState('')
+  const [kycAddrLine2, setKycAddrLine2] = useState('')
+  const [kycCountryCode, setKycCountryCode] = useState('')
+  const [kycPostalCode, setKycPostalCode] = useState('')
+  const [kycInttraCompanyId, setKycInttraCompanyId] = useState('')
   // Quotation prep state (Sales edits document)
   const [quotationContent, setQuotationContent] = useState('')
   const [quoteCopied, setQuoteCopied] = useState(false)
@@ -187,7 +195,7 @@ export default function Workspace({
   const [lastQuotationId, setLastQuotationId] = useState<number | null>(null)
   // Quotation options loaded from backend for the customer-response modal
   const [quotationOptions, setQuotationOptions] = useState<QuotationOptionRow[]>([])
-  const [selectedOptionRateId, setSelectedOptionRateId] = useState<number | null>(null)
+  const [acceptedOptionIds, setAcceptedOptionIds] = useState<Record<number, number>>({})
   const [quotationOptionsLoading, setQuotationOptionsLoading] = useState(false)
   // Booking request form state
   const [bkShippingLine, setBkShippingLine] = useState('')       // Carrier
@@ -420,7 +428,11 @@ export default function Workspace({
       groups.get(k)!.push(it)
     }
     return [...groups.entries()]
-      .sort((a, b) => (a[0] ?? Infinity) - (b[0] ?? Infinity))
+      .sort((a, b) => {
+        const aDate = a[1][0]?.createdAt ?? ''
+        const bDate = b[1][0]?.createdAt ?? ''
+        return bDate.localeCompare(aDate)
+      })
       .map(([rfqRef, items]) => ({ rfqRef, items }))
   }, [filteredItems])
 
@@ -499,7 +511,7 @@ export default function Workspace({
     lastQuotationId, quotationContent, selectedRateOptionIds, bestRateOptionId,
     optionOverrides,
     sendMethod, customerContactEmail, customerContactPhone,
-    customerDecision, linerBooked, procBookingTab, inttraField, selectedOptionRateId,
+    customerDecision, linerBooked, procBookingTab, inttraField, acceptedOptionIds,
     bkShippingLine, bkContainerType, bkQuantity, bkContainers,
     bkCommodity, bkCargoReadyDate, bkVessel, bkVesselEtd, bkVoyage, bkPod,
     bkContractNo, bkAgreedRate, bkRateRemark, bkDeliveryTerm,
@@ -515,6 +527,7 @@ export default function Workspace({
     kycSeaImports, kycSeaExports, kycTradeLanes, kycForwarding, kycCrossTrade,
     kycAirImports, kycAirExports, kycGeneralCargo, kycDangerousGoods, kycPerishableGoods,
     kycDocBrForm, kycDocVatCert, kycDocSvatCert, kycDocTinCert, kycDocForm20,
+    kycAddrLine1, kycAddrLine2, kycCountryCode, kycPostalCode, kycInttraCompanyId,
     mblSelectedHblIds, siIsNvocc, siEmailDraft, quotationOptions,
     hblField, mblField, siField, paField,
     setActionModal, setActiveStep,
@@ -524,12 +537,13 @@ export default function Workspace({
     setKycSeaImports, setKycSeaExports, setKycTradeLanes, setKycForwarding, setKycCrossTrade,
     setKycAirImports, setKycAirExports, setKycGeneralCargo, setKycDangerousGoods, setKycPerishableGoods,
     setKycDocBrForm, setKycDocVatCert, setKycDocSvatCert, setKycDocTinCert, setKycDocForm20,
+    setKycAddrLine1, setKycAddrLine2, setKycCountryCode, setKycPostalCode, setKycInttraCompanyId,
     setQuotationContent, setQuoteCopied, setSelectedRateOptionIds, setBestRateOptionId,
     setOptionOverrides,
     setSendMethod, setWaConfirmed, setEmailConfirmed, setDraftCollapsed,
     setCustomerContactEmail, setCustomerContactPhone, setQuotationSending,
     setCustomerDecision, setLinerBooked, setInttraForm, setInttraLoading, setInttraError, setBackendValidation,
-    setLastQuotationId, setQuotationOptions, setSelectedOptionRateId, setQuotationOptionsLoading,
+    setLastQuotationId, setQuotationOptions, setAcceptedOptionIds, setQuotationOptionsLoading,
     setBkShippingLine, setBkContainerType, setBkQuantity, setBkContainers,
     setBkCommodity, setBkCargoReadyDate, setBkVessel, setBkVesselEtd, setBkVoyage, setBkPod,
     setBkContractNo, setBkAgreedRate, setBkRateRemark, setBkDeliveryTerm,
@@ -609,7 +623,10 @@ export default function Workspace({
     kycAirImports, setKycAirImports, kycAirExports, setKycAirExports, kycGeneralCargo, setKycGeneralCargo,
     kycDangerousGoods, setKycDangerousGoods, kycPerishableGoods, setKycPerishableGoods, kycDocBrForm,
     setKycDocBrForm, kycDocVatCert, setKycDocVatCert, kycDocSvatCert, setKycDocSvatCert, kycDocTinCert,
-    setKycDocTinCert, kycDocForm20, setKycDocForm20, quotationContent, setQuotationContent, quoteCopied,
+    setKycDocTinCert, kycDocForm20, setKycDocForm20,
+    kycAddrLine1, setKycAddrLine1, kycAddrLine2, setKycAddrLine2, kycCountryCode, setKycCountryCode,
+    kycPostalCode, setKycPostalCode, kycInttraCompanyId, setKycInttraCompanyId,
+    quotationContent, setQuotationContent, quoteCopied,
     setQuoteCopied, selectedRateOptionIds, setSelectedRateOptionIds, bestRateOptionId, setBestRateOptionId,
     paCopied, setPaCopied, sendMethod, setSendMethod, waConfirmed, setWaConfirmed, emailConfirmed,
     setEmailConfirmed, draftCollapsed, setDraftCollapsed, customerContactEmail, setCustomerContactEmail,
@@ -617,7 +634,7 @@ export default function Workspace({
     customerDecision, setCustomerDecision, linerBooked, setLinerBooked, procBookingTab, setProcBookingTab,
     inttraField, setInttraField, inttraLoading, inttraError, backendValidation, validationLoading,
     lastQuotationId, quotationOptions,
-    selectedOptionRateId, setSelectedOptionRateId, quotationOptionsLoading, bkShippingLine, setBkShippingLine,
+    acceptedOptionIds, setAcceptedOptionIds, quotationOptionsLoading, bkShippingLine, setBkShippingLine,
     bkContainerType, setBkContainerType, bkQuantity, setBkQuantity, bkContainers, setBkContainers, bkCommodity,
     setBkCommodity, bkCargoReadyDate, setBkCargoReadyDate, bkVessel, setBkVessel, bkVesselEtd, setBkVesselEtd,
     bkVoyage, setBkVoyage, bkPod, setBkPod, bkContractNo, setBkContractNo, bkAgreedRate, setBkAgreedRate,
@@ -646,6 +663,7 @@ export default function Workspace({
     getItemKey, inlineActionModal, handleAction, modalSubmitting, handleModalSubmit, submitInlineItem, roleColor, leftPanelOpen,
     setLeftPanelOpen, stepRibbonOpen, setStepRibbonOpen,
     isReleaseQueueStep, pendingConfirmationLoading, pendingConfirmationError, onRefreshPendingConfirmation,
+    hsCodes, packageTypes,
   }
 
   return (

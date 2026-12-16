@@ -1,13 +1,14 @@
-import { useEffect, useMemo } from 'react'
+import { matchRateContainers } from './rateContainerMatching'
+import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, ChevronRight, FileText, Send } from 'lucide-react'
 import {
   type Inquiry, type Customer, type ContainerLine, type LinerRecord,
-  type WorkflowStage, type ActivityEntry,
-  type SchedulePayload,
+  type WorkflowStage, type ActivityEntry, type AggregateRate,
+  type SchedulePayload, type IncomingRateRequest, type RouteRatesEntry,
   linerDisplay,
 } from '../../types'
 import { useRole } from '../../RoleContext'
-import { apiFetchAllRates, apiGetTradeLanes, apiGetEmployeesDb, apiGetAuthEmployees, apiCreateVesselRate, apiCreateFakRate, apiCreateSpecialRate, apiCreateRateRequest, apiPatchRateRequestProc, apiAddRateRequestOption, apiGetIncomingRateRequests, apiGetAggregateScheduleRates, apiGetEnrichedScheduleRates, BACKEND_ACTOR_ID } from '../../api'
+import { apiFetchAllRates, apiGetTradeLanes, apiGetEmployeesDb, apiGetAuthEmployees, apiCreateVesselRate, apiCreateFakRate, apiCreateSpecialRate, apiCreateRateRequest, apiPatchRateRequestProc, apiAddRateRequestOption, apiGetIncomingRateRequests, apiGetAggregateScheduleRates, apiGetCombinedRates, combinedToAggregateResponse, BACKEND_ACTOR_ID } from '../../api'
 import { Button, Tooltip, uniqueItems, type Option } from '../ui'
 import { formatMoney, sortWithinCurrency } from '../../lib/money'
 import { MR_TAB_LABELS, allInLabel, findLiner, toRateOption, type ManualRateEntry, type ManualRateOption, type ManualRateSave } from './rateCheck/manualRate'
@@ -99,22 +100,32 @@ export default function RateCheck({
   const visibleRates = canSeeNac ? dbRates : dbRates.filter(r => r.source_type !== 'NAC')
 
   // Enriched pivot for CS/Sales tabular view
+  const [incomingRows, setIncomingRows] = useState<IncomingRateRequest[]>([])
+  const rateContainers = isProcurement && incomingRows.some(row => row.cont_id != null)
+    ? incomingRows.map(row => ({ id: row.cont_id, type: row.container_type, destination: row.destination }))
+    : (inquiry.containers ?? []).map(row => ({ id: row.cont_id, type: row.containerType, destination: row.destination || inquiry.destination }))
+
+  const matchingContainers = (type: string | null, destination: string | null) =>
+    matchRateContainers(rateContainers, type, destination)
+
   const enrichedPivot = useMemo<SelectablePivotResult>(
-    () => !isProcurement && enrichedData ? pivotEnrichedData(enrichedData) : { rows: [], rateTypes: [], containerTypes: [] },
-    [isProcurement, enrichedData],
+    () => !isProcurement && enrichedData ? pivotEnrichedData(enrichedData, linerList) : { rows: [], rateTypes: [], containerTypes: [] },
+    [isProcurement, enrichedData, linerList],
   )
   const enrichedEmpty = !isProcurement && enrichedData !== null && enrichedPivot.rows.length === 0
 
   // Aggregate pivot for Procurement tabular view
   const aggregatePivot = useMemo<SelectablePivotResult>(
-    () => isProcurement && aggregateData ? pivotEnrichedData(aggregateData) : { rows: [], rateTypes: [], containerTypes: [] },
-    [isProcurement, aggregateData],
+    () => isProcurement && aggregateData ? pivotEnrichedData(aggregateData, linerList) : { rows: [], rateTypes: [], containerTypes: [] },
+    [isProcurement, aggregateData, linerList],
   )
 
   const handleToggleGroup = (row: SelectablePivotRow, rateType: string) => {
     setSelectedAggregateRateIds(prev => toggleGroup(row, rateType, prev))
     // Auto-select the schedule when any rate group is toggled
-    setSelectedScheduleIds(prev => { const n = new Set(prev); n.add(row.scheduleId); return n })
+    if (row.scheduleId !== ROUTE_RATES_KEY) {
+      setSelectedScheduleIds(prev => { const n = new Set(prev); n.add(row.scheduleId); return n })
+    }
   }
 
   const handleToggleRow = (row: SelectablePivotRow) => {
@@ -122,7 +133,9 @@ export default function RateCheck({
     const rt = isProcurement ? aggregatePivot.rateTypes : enrichedPivot.rateTypes
     setSelectedAggregateRateIds(prev => toggleRow(row, rt, prev))
     // Also mark the schedule as selected
-    setSelectedScheduleIds(prev => { const n = new Set(prev); n.add(row.scheduleId); return n })
+    if (row.scheduleId !== ROUTE_RATES_KEY) {
+      setSelectedScheduleIds(prev => { const n = new Set(prev); n.add(row.scheduleId); return n })
+    }
   }
 
   const handleToggleSchedule = (scheduleId: number | string) => {
@@ -187,16 +200,18 @@ export default function RateCheck({
       .finally(() => setDbLoading(false))
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Auto-fetch enriched schedule+rates for CS/Sales
+  // Auto-fetch combined schedule+rates for CS/Sales
   useEffect(() => {
     if (isProcurement) return
     setEnrichedLoading(true)
-    apiGetEnrichedScheduleRates({
+    apiGetCombinedRates({
+      origin: inquiry.origin,
+      destination: dest,
       cli_id: inquiry.cli_id ?? undefined,
-      inq_id: inquiry.inq_id ?? undefined,
     })
+      .then(combinedToAggregateResponse)
       .then(data => { console.log('[RateCheck] enrichedData keys:', Object.keys(data), 'sample schedule_id:', Object.values(data)[0]?.schedule?.schedule_id); setEnrichedData(data) })
-      .catch(err => { console.error('[RateCheck] enriched rates fetch failed:', err); setEnrichedData({}) })
+      .catch(err => { console.error('[RateCheck] combined rates fetch failed:', err); setEnrichedData({}) })
       .finally(() => setEnrichedLoading(false))
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -228,8 +243,9 @@ export default function RateCheck({
         .then(incoming => {
           console.log('[RateCheck] incoming rate requests:', incoming.length, 'looking for inq_id:', inquiry.inq_id)
           // Use == for loose comparison in case of string/number mismatch
-          const match = incoming.find(r => r.inq_id == inquiry.inq_id) // eslint-disable-line eqeqeq
+          const match = incoming.find(r => r.inq_id == inquiry.inq_id)
           if (match) {
+            setIncomingRows(incoming.filter(row => row.request_id === match.request_id))
             console.log('[RateCheck] matched incoming request:', match.request_id, 'schedules:', match.schedule_details?.length ?? 0)
             setRateRequestId(match.request_id)
             setIncomingSchedules(match.schedule_details ?? [])
@@ -268,6 +284,12 @@ export default function RateCheck({
     const currentLinkedSchedule = linkedSchedule
     // The Route Rates row is not a schedule: a rate attached to it is sent without a schedule_id
     const linkedScheduleId = typeof currentLinkedSchedule?.scheduleId === 'number' ? currentLinkedSchedule.scheduleId : undefined
+    const filledContainers = mrContainers.filter(c => c.rate.trim())
+    const matchesByType = new Map(filledContainers.map(c => [c.containerType, matchingContainers(c.containerType, mrDestination)]))
+    if ([...matchesByType.values()].some(ids => !ids.length)) {
+      onFlash('Match each manual rate to a saved container type and destination before saving.')
+      return
+    }
     const entryId = `mr-${++manualEntrySequenceRef.current}`
     setManualEntries(prev => [...prev, {
       id: entryId,
@@ -296,12 +318,14 @@ export default function RateCheck({
     const scheduleId = linkedScheduleId
     const saves: ManualRateSave[] = []
     // label names the rate type and container ("FAK 40HC") so a failure says which row to fix
-    const trackSave = (request: Promise<Record<string, unknown>>, rateType: string, idKeys: string[], label: string) => {
-      saves.push({ label, option: toRateOption(request, rateType, idKeys, scheduleId, message => onFlash(`ERROR saving ${label} rate: ${message}`)) })
+    const trackSave = (request: Promise<Record<string, unknown>>, rateType: string, idKeys: string[], label: string, containerType: string) => {
+      const saved = toRateOption(request, rateType, idKeys, scheduleId, message => onFlash(`ERROR saving ${label} rate: ${message}`))
+      for (const cont_id of matchesByType.get(containerType) ?? []) {
+        saves.push({ label, option: saved.then(option => option && { ...option, cont_id }) })
+      }
     }
     manualRateSavesRef.current.set(entryId, saves)
     const inqId  = inquiry.inq_id
-    const filledContainers = mrContainers.filter(c => c.rate.trim())
 
     // Map frontend surcharges to backend SurchargeNew format.
     // rate_id is a placeholder - backend overrides it with the newly created rate's ID.
@@ -339,7 +363,7 @@ export default function RateCheck({
           schedule_id: linkedScheduleId,
         }
         console.log('[RateCheck] vessel-spot payload →', JSON.stringify(vesselPayload, null, 2))
-        trackSave(apiCreateVesselRate(vesselPayload), 'vessel_by_vessel_rate', ['sr_id', 'srid'], `vessel ${c.containerType}`)
+        trackSave(apiCreateVesselRate(vesselPayload), 'vessel_by_vessel_rate', ['sr_id', 'srid'], `vessel ${c.containerType}`, c.containerType)
       })
     } else if (mrTab === 'fak') {
       filledContainers.forEach(c => {
@@ -362,7 +386,7 @@ export default function RateCheck({
           issold: mrIsSold || undefined,
           surcharges: surchargePayload.length > 0 ? surchargePayload : undefined,
           schedule_id: linkedScheduleId,
-        }), 'fak_rates', ['fak_id'], `FAK ${c.containerType}`)
+        }), 'fak_rates', ['fak_id'], `FAK ${c.containerType}`, c.containerType)
       })
     } else {
       // special
@@ -388,7 +412,7 @@ export default function RateCheck({
           issold: mrIsSold || undefined,
           surcharges: surchargePayload.length > 0 ? surchargePayload : undefined,
           schedule_id: linkedScheduleId,
-        }), 'special_rate', ['sprid'], `special ${c.containerType}`)
+        }), 'special_rate', ['sprid'], `special ${c.containerType}`, c.containerType)
       })
     }
 
@@ -605,6 +629,38 @@ export default function RateCheck({
       vessel: 'vessel_by_vessel_rate', fak: 'fak_rates', special: 'special_rate',
     }
 
+    type ScopedOption = ManualRateOption & { cont_id: number }
+    const selectedOptions: ScopedOption[] = []
+    const addOptions = (rateType: string, rateId: number, type: string | null, destination: string | null, scheduleId?: number) => {
+      const containerIds = matchingContainers(type, destination)
+      if (!containerIds.length || !Number.isInteger(rateId) || rateId <= 0) return false
+      for (const cont_id of containerIds) {
+        selectedOptions.push({ cont_id, rate_type: rateType, rate_id: rateId, ...(scheduleId != null ? { schedule_id: scheduleId } : {}) })
+      }
+      return true
+    }
+    const aggregate = isProcurement ? aggregateData : enrichedData
+    for (const key of selectedAggregateRateIds) {
+      const selection = parseAggKey(key)
+      if (!selection) continue
+      const entry = selection.scheduleId == null ? aggregate?.[ROUTE_RATES_KEY]
+        : Object.values(aggregate ?? {}).find(row => Number(row.schedule?.schedule_id) === selection.scheduleId)
+      const rate = entry?.[selection.rateType as keyof RouteRatesEntry]?.find(row => row.rate_id === selection.rateId)
+      if (!addOptions(selection.rateType, selection.rateId, rate?.container_type ?? null,
+        (rate && 'destination' in rate ? (rate as AggregateRate).destination : null) ?? entry?.schedule?.destination_unloc ?? null, selection.scheduleId)) {
+        onFlash('A selected schedule rate does not match a saved inquiry container type and destination.')
+        return
+      }
+    }
+    for (const rate of selected) {
+      const [prefix, id] = rate.id.split(':')
+      if (!addOptions(RATE_TYPE_MAP[prefix] ?? prefix, Number(id), rate.container_type, rate.destination)) {
+        onFlash('A selected rate does not match a saved inquiry container type and destination.')
+        return
+      }
+    }
+    const optionKey = (option: ScopedOption) => JSON.stringify([option.cont_id, option.rate_type, option.rate_id, option.schedule_id])
+
     // Every step below must succeed before the workflow advances or the page navigates away.
     if (isProcurement) {
       // Procurement: one PATCH carries is_given, the remark and every option. The backend replaces the
@@ -617,14 +673,8 @@ export default function RateCheck({
         onFlash(`Not sent. These manual rates could not be saved: ${failedLabels.join(', ')}. Remove the affected entry and add it again before sending.`)
         return
       }
-      const procOptions: ManualRateOption[] = manualOptions.filter((option): option is ManualRateOption => option !== null)
-      // Aggregate schedule rate selections (key = "schedule_id:rate_type:rate_id" or "route_rates:rate_type:rate_id")
-      for (const aggKey of selectedAggregateRateIds) {
-        const sel = parseAggKey(aggKey)
-        if (!sel) continue
-        // Route-level rate - no schedule_id
-        procOptions.push({ rate_type: sel.rateType, rate_id: sel.rateId, ...(sel.scheduleId != null ? { schedule_id: sel.scheduleId } : {}) })
-      }
+      const savedOptions = manualOptions.filter((option): option is ScopedOption => option?.cont_id != null)
+      const procOptions = [...new Map([...savedOptions, ...selectedOptions].map(option => [optionKey(option), option])).values()]
       if (procOptions.length === 0) {
         onFlash('Select or save at least one rate before sending the brief')
         return
@@ -666,27 +716,8 @@ export default function RateCheck({
         return
       }
       if (reqId) {
-        const links: OptionLink[] = []
-        // Enriched schedule rate selections (key = "schedule_id:rate_type:rate_id" or "route_rates:rate_type:rate_id")
-        for (const aggKey of selectedAggregateRateIds) {
-          const sel = parseAggKey(aggKey)
-          if (!sel) continue
-          // Route-level rate - no schedule_id
-          links.push({ key: `agg:${aggKey}`, payload: { request_id: reqId, rate_type: sel.rateType, rate_id: sel.rateId, ...(sel.scheduleId != null ? { schedule_id: sel.scheduleId } : {}) } })
-        }
-        // DB-selected rates, if any
-        if (hasDbSelections) {
-          for (const rate of visibleRates.filter(r => selectedIds.has(r.id))) {
-            const colonIdx = rate.id.indexOf(':')
-            if (colonIdx === -1) continue
-            const prefix = rate.id.slice(0, colonIdx)
-            const rateType = RATE_TYPE_MAP[prefix] ?? prefix
-            const rateId = Number(rate.id.slice(colonIdx + 1))
-            if (!isNaN(rateId)) {
-              links.push({ key: `db:${rate.id}`, payload: { request_id: reqId, rate_type: rateType, rate_id: rateId } })
-            }
-          }
-        }
+        const links: OptionLink[] = [...new Map(selectedOptions.map(option => [optionKey(option), option])).values()]
+          .map(option => ({ key: optionKey(option), payload: { ...option, request_id: reqId } }))
         try {
           await linkOptions(reqId, links)
         } catch (err) {
@@ -828,7 +859,7 @@ export default function RateCheck({
 
   // Everything the views below read from this render (type in rateCheck/context.ts)
   const ctx: RateCheckRenderContext = {
-    inquiry, onGoBack, activeEmployee, activeRole, isProcurement, setMode, sidebarOpen, setSidebarOpen,
+    inquiry, linerList, onGoBack, activeEmployee, activeRole, isProcurement, setMode, sidebarOpen, setSidebarOpen,
     dbSearched, selectedIds, skipProcurement, mrTab, setMrTab, mrLiner, setMrLiner, mrLinerOther, setMrLinerOther,
     mrTradeLaneId, setMrTradeLaneId, mrOrigin, setMrOrigin, mrDestination, setMrDestination, mrServiceLane,
     setMrServiceLane, mrSalesperson, setMrSalesperson, mrContainers, updateMrContainer, addMrContainer,

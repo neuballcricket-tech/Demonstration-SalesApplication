@@ -7,7 +7,8 @@ import RecordRate from './RecordRate'
 const api = vi.hoisted(() => ({
   apiGetTradeLanes: vi.fn(), apiGetEmployeesDb: vi.fn(), apiGetClientsDb: vi.fn(),
   apiCreateTariffRate: vi.fn(), apiCreateContractedRate: vi.fn(), apiValidatePort: vi.fn(),
-  apiUploadBulkTariffRates: vi.fn(), apiCreateRateUpload: vi.fn(), apiGetRateUpload: vi.fn(), apiListOpenRateUploads: vi.fn(),
+  apiUploadBulkTariffRates: vi.fn(), apiIngestTariffRates: vi.fn(), apiValidateTariffRates: vi.fn(),
+  apiCreateRateUpload: vi.fn(), apiGetRateUpload: vi.fn(), apiListOpenRateUploads: vi.fn(),
   apiGetRateUploadReview: vi.fn(), apiConfirmUploadFlags: vi.fn(), apiApproveRateUpload: vi.fn(), apiSetUploadRowsDecision: vi.fn(),
 }))
 vi.mock('../../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../api')>()), ...api }))
@@ -47,6 +48,15 @@ beforeEach(() => {
   api.apiValidatePort.mockImplementation(async (q: string) => ({
     status: 'valid', port: { port_code: q.toUpperCase(), port_name: q.toUpperCase(), country: '', country_code: '' },
   }))
+  api.apiValidateTariffRates.mockResolvedValue({
+    total_rows: 0, valid_count: 0, invalid_count: 0, rows: [],
+  })
+  api.apiUploadBulkTariffRates.mockResolvedValue({
+    inserted_count: 0, tar_ids: [], failed_count: 0, failed_rows: [],
+  })
+  api.apiIngestTariffRates.mockResolvedValue({
+    inserted_count: 0, tar_ids: [], failed_count: 0, failed_rows: [],
+  })
 })
 
 describe('RecordRate trade lanes', () => {
@@ -137,7 +147,7 @@ describe('RecordRate Excel upload', () => {
   const STATUS = { upload_id: 7, lin_id: 1, filename: 'one.xlsx', progress: {}, error: null, stale: false, created_at: '', approved_at: null }
   const flag = (code: string, severity: 'block' | 'confirm' | 'info', confirmed_by: number | null = null) =>
     ({ code, severity, message: code, refs: [], confirmed_by, confirmed_at: null })
-  const ROW = {
+  const REVIEW_ROW = {
     row_id: 1, sheet_id: 3, table_ref: 'T1', extracted: { rate: { ref: 'N11', cell_value: 5308, verified: true } },
     origin_text: 'LKCMB', origin: 'LKCMB', destination_text: 'Valencia', destination: 'ESVLC', dest_place: null, routing: null,
     container_raw: 'OFT 20', container_type: '20GP', cargo_type: 'dry', rate: 5308, rate_raw: '5308', currency: 'USD',
@@ -149,13 +159,20 @@ describe('RecordRate Excel upload', () => {
     upload: { ...STATUS, status: 'review' }, summary: { rows: 1, ai_seconds: 95 }, flags: [],
     sheets: [{ sheet_id: 3, sheet_index: 0, sheet_name: 'MED', status: 'read', tr_ln_id: 9, suggested_tr_ln_id: 9, signals: {}, flags: [], row_count: 1 }],
     groups: [{ change_group: 'MED|20GP|USD|+1,140', sheet_name: 'MED', kind: 'change', container_type: '20GP', delta: 1140, rows: 1, open: 1 }],
-    rows: [ROW], can_approve: false, blockers: 1, approval_preview: { insert: 1, update: 0, unchanged: 0, trim: 0, excluded: 0 },
+    rows: [REVIEW_ROW], can_approve: false, blockers: 1, approval_preview: { insert: 1, update: 0, unchanged: 0, trim: 0, excluded: 0 },
+  }
+  const TARIFF_ROW = {
+    liner: 'ONE', trade_lane: 'Asia - Europe', origin: 'LKCMB', destination: 'DEHAM', container_type: '40HC',
+    rate: 1200, currency: 'USD', valid_from: '2026-12-01', valid_to: '2026-12-31', max_weight: 0, free_time: null, note: null,
   }
 
-  it('offers the standard template and saves a standardized sheet on upload, listing the failed rows', async () => {
-    api.apiUploadBulkTariffRates.mockResolvedValue({
-      inserted_count: 3, tar_ids: [1, 2, 3], failed_count: 1,
-      failed_rows: [{ row: 5, errors: [{ loc: ['body', 'rate'], msg: 'Field required' }] }],
+  it('uploads a file, validates, and shows the preview table', async () => {
+    api.apiValidateTariffRates.mockResolvedValue({
+      total_rows: 2, valid_count: 2, invalid_count: 0,
+      rows: [
+        { row_number: 1, valid: true, errors: [], data: TARIFF_ROW },
+        { row_number: 2, valid: true, errors: [], data: { ...TARIFF_ROW, container_type: '20GP', rate: 800 } },
+      ],
     })
     const { user, container } = await renderRecordRate()
     await openBulk(user)
@@ -164,11 +181,162 @@ describe('RecordRate Excel upload', () => {
 
     const file = new File(['x'], 'rates.xlsx')
     await user.upload(fileInput(container), file)
-    const status = await screen.findByRole('status')
-    expect(status).toHaveTextContent('3 saved, 1 failed')
-    expect(status).toHaveTextContent('Row 5 - body.rate: Field required')
-    expect(api.apiUploadBulkTariffRates).toHaveBeenCalledWith(file)
-    expect(api.apiCreateRateUpload).not.toHaveBeenCalled()
+    expect(await screen.findByText('All 2 rate(s) passed validation')).toBeInTheDocument()
+    expect(api.apiValidateTariffRates).toHaveBeenCalledWith(file)
+
+    const table = screen.getByRole('table')
+    expect(within(table).getByRole('columnheader', { name: 'Trade Lane' })).toBeInTheDocument()
+    expect(within(table).getAllByRole('cell', { name: 'Asia - Europe' })).toHaveLength(2)
+  })
+
+  it('shows the preview table with remove buttons', async () => {
+    api.apiValidateTariffRates.mockResolvedValue({
+      total_rows: 2, valid_count: 2, invalid_count: 0,
+      rows: [
+        { row_number: 1, valid: true, errors: [], data: TARIFF_ROW },
+        { row_number: 2, valid: true, errors: [], data: { ...TARIFF_ROW, container_type: '20GP', rate: 800 } },
+      ],
+    })
+    const { user, container } = await renderRecordRate()
+    await openBulk(user)
+    expect(screen.getByText('Rows are validated before saving. Review and confirm.')).toBeInTheDocument()
+
+    await user.upload(fileInput(container), new File(['x'], 'rates.xlsx'))
+    expect(await screen.findByText('All 2 rate(s) passed validation')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Remove row 2' }))
+    expect(screen.queryByRole('button', { name: 'Remove row 2' })).not.toBeInTheDocument()
+    expect(screen.getByText('Preview (1 rates)')).toBeInTheDocument()
+  })
+
+  it('keeps the Excel mode open while validation runs, so its result is not lost', async () => {
+    let finish!: (r: unknown) => void
+    api.apiValidateTariffRates.mockReturnValue(new Promise(r => { finish = r }))
+    const { user, container } = await renderRecordRate()
+    await openBulk(user)
+    await user.upload(fileInput(container), new File(['x'], 'rates.xlsx'))
+    for (const name of ['Manual Entry', 'Excel Upload', 'Tariff Rate', 'Contracted', 'NAC']) {
+      expect(screen.getByRole('button', { name })).toBeDisabled()
+    }
+    finish({
+      total_rows: 1, valid_count: 1, invalid_count: 0,
+      rows: [{ row_number: 1, valid: true, errors: [], data: TARIFF_ROW }],
+    })
+    expect(await screen.findByText('All 1 rate(s) passed validation')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Manual Entry' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'NAC' })).toBeEnabled()
+  })
+
+  it('shows per-row validation errors with status icons', async () => {
+    const ROW_INVALID = { ...TARIFF_ROW, liner: 'ACME', destination: 'ZZZZZ' }
+    api.apiValidateTariffRates.mockResolvedValue({
+      total_rows: 2, valid_count: 1, invalid_count: 1,
+      rows: [
+        { row_number: 1, valid: true, errors: [], data: TARIFF_ROW },
+        { row_number: 2, valid: false, errors: ["Liner 'ACME' not found", "Destination 'ZZZZZ' not found in port table"], data: ROW_INVALID },
+      ],
+    })
+
+    const { user, container } = await renderRecordRate()
+    await openBulk(user)
+    await user.upload(fileInput(container), new File(['x'], 'rates.xlsx'))
+
+    expect(await screen.findByText('1 valid, 1 invalid out of 2 rate(s)')).toBeInTheDocument()
+    expect(screen.getByLabelText('Valid')).toBeInTheDocument()
+    expect(screen.getByLabelText('Invalid')).toBeInTheDocument()
+  })
+
+  it('flashes an error when validation fails', async () => {
+    api.apiValidateTariffRates.mockRejectedValue(new Error('Validation service unavailable'))
+
+    const { user, container, onFlash } = await renderRecordRate()
+    await openBulk(user)
+    await user.upload(fileInput(container), new File(['x'], 'rates.xlsx'))
+
+    await waitFor(() => expect(onFlash).toHaveBeenCalledWith('Validation failed: Validation service unavailable'))
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  })
+
+  it('refuses a file that is not .xlsx, and flashes a failed validation', async () => {
+    api.apiValidateTariffRates.mockRejectedValue(new Error('Bad sheet'))
+    const { user, container, onFlash } = await renderRecordRate()
+    await openBulk(user)
+    await user.upload(fileInput(container), new File(['x'], 'rates.xls'))
+    expect(onFlash).toHaveBeenCalledWith('Choose an Excel .xlsx file')
+    expect(api.apiValidateTariffRates).not.toHaveBeenCalled()
+
+    await user.upload(fileInput(container), new File(['x'], 'rates.xlsx'))
+    await waitFor(() => expect(onFlash).toHaveBeenCalledWith('Validation failed: Bad sheet'))
+  })
+
+  it('shows the Upload button only when all rows are valid', async () => {
+    const ROW_INVALID = { ...TARIFF_ROW, liner: 'ACME', destination: 'ZZZZZ' }
+    api.apiValidateTariffRates.mockResolvedValue({
+      total_rows: 2, valid_count: 1, invalid_count: 1,
+      rows: [
+        { row_number: 1, valid: true, errors: [], data: TARIFF_ROW },
+        { row_number: 2, valid: false, errors: ["Liner 'ACME' not found"], data: ROW_INVALID },
+      ],
+    })
+    const { user, container } = await renderRecordRate()
+    await openBulk(user)
+    await user.upload(fileInput(container), new File(['x'], 'rates.xlsx'))
+    expect(await screen.findByText('1 valid, 1 invalid out of 2 rate(s)')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Upload \d+ Rate/ })).not.toBeInTheDocument()
+  })
+
+  it('opens confirmation modal and uploads on confirm', async () => {
+    api.apiValidateTariffRates.mockResolvedValue({
+      total_rows: 2, valid_count: 2, invalid_count: 0,
+      rows: [
+        { row_number: 1, valid: true, errors: [], data: TARIFF_ROW },
+        { row_number: 2, valid: true, errors: [], data: { ...TARIFF_ROW, container_type: '20GP', rate: 800 } },
+      ],
+    })
+    api.apiIngestTariffRates.mockResolvedValue({ inserted_count: 2, tar_ids: [1, 2], failed_count: 0, failed_rows: [] })
+
+    const { user, container, onFlash } = await renderRecordRate()
+    await openBulk(user)
+    const file = new File(['x'], 'rates.xlsx')
+    await user.upload(fileInput(container), file)
+    expect(await screen.findByText('All 2 rate(s) passed validation')).toBeInTheDocument()
+
+    // Upload button visible and opens modal
+    await user.click(screen.getByRole('button', { name: 'Upload 2 Rate(s)' }))
+    expect(screen.getByRole('dialog', { name: 'Confirm Upload' })).toBeInTheDocument()
+    expect(screen.getByText('All 2 rate(s) passed validation and will be uploaded.')).toBeInTheDocument()
+
+    // Confirm triggers upload — now sends JSON rows (not the file) via apiIngestTariffRates
+    await user.click(screen.getByRole('button', { name: 'Upload' }))
+    await waitFor(() => expect(api.apiIngestTariffRates).toHaveBeenCalledTimes(1))
+    const sentRows = api.apiIngestTariffRates.mock.calls[0][0]
+    expect(sentRows).toHaveLength(2)
+    expect(sentRows[0]).toMatchObject({ ...TARIFF_ROW, updated_by: 6, emp_id_sales: 6 })
+    expect(sentRows[1]).toMatchObject({ ...TARIFF_ROW, container_type: '20GP', rate: 800, updated_by: 6, emp_id_sales: 6 })
+    expect(onFlash).toHaveBeenCalledWith('2 rate(s) uploaded successfully')
+    // Modal and table cleared after success
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  })
+
+  it('flashes an error when upload fails after confirmation', async () => {
+    api.apiValidateTariffRates.mockResolvedValue({
+      total_rows: 1, valid_count: 1, invalid_count: 0,
+      rows: [{ row_number: 1, valid: true, errors: [], data: TARIFF_ROW }],
+    })
+    api.apiIngestTariffRates.mockRejectedValue(new Error('Server error'))
+
+    const { user, container, onFlash } = await renderRecordRate()
+    await openBulk(user)
+    await user.upload(fileInput(container), new File(['x'], 'rates.xlsx'))
+    expect(await screen.findByText('All 1 rate(s) passed validation')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Upload 1 Rate(s)' }))
+    await user.click(screen.getByRole('button', { name: 'Upload' }))
+    await waitFor(() => expect(onFlash).toHaveBeenCalledWith('Upload failed: Server error'))
+    // Modal closed but preview table remains
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('table')).toBeInTheDocument()
   })
 
   it('asks for the carrier before reading a carrier file', async () => {
@@ -212,18 +380,6 @@ describe('RecordRate Excel upload', () => {
     render(<RecordRate onFlash={vi.fn()} onGoBack={vi.fn()} linerList={LINERS} openUploadId={7} />)
     expect(await screen.findByText('MSC · Tariff rates')).toBeInTheDocument()
     expect(api.apiGetRateUpload).toHaveBeenCalledWith(7)
-  })
-
-  it('refuses a file that is not .xlsx, and flashes a failed upload', async () => {
-    api.apiUploadBulkTariffRates.mockRejectedValue(new Error('Bad sheet'))
-    const { user, container, onFlash } = await renderRecordRate()
-    await openBulk(user)
-    await user.upload(fileInput(container), new File(['x'], 'rates.xls'))
-    expect(onFlash).toHaveBeenCalledWith('Choose an Excel .xlsx file')
-    expect(api.apiUploadBulkTariffRates).not.toHaveBeenCalled()
-
-    await user.upload(fileInput(container), new File(['x'], 'rates.xlsx'))
-    await waitFor(() => expect(onFlash).toHaveBeenCalledWith('Tariff upload failed: Bad sheet'))
   })
 })
 

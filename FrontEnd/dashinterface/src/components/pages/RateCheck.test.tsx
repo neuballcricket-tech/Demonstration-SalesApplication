@@ -8,7 +8,7 @@ import type { AggregateRate, AggregateScheduleRatesResponse, Inquiry, LinerRecor
 import RateCheck, { SelectablePivotRateTable } from './RateCheck'
 
 const api = vi.hoisted(() => ({
-  apiFetchAllRates: vi.fn(), apiGetEnrichedScheduleRates: vi.fn(), apiGetAuthEmployees: vi.fn(),
+  apiFetchAllRates: vi.fn(), apiGetCombinedRates: vi.fn(), apiGetAuthEmployees: vi.fn(),
   apiGetTradeLanes: vi.fn(), apiGetEmployeesDb: vi.fn(), apiValidatePort: vi.fn(),
   apiGetIncomingRateRequests: vi.fn(), apiGetAggregateScheduleRates: vi.fn(),
   apiCreateRateRequest: vi.fn(), apiAddRateRequestOption: vi.fn(), apiPatchRateRequestProc: vi.fn(),
@@ -55,9 +55,19 @@ const AGGREGATE: AggregateScheduleRatesResponse = {
   9101: { schedule: schedule(9101, 'Maersk', 'TEST-AUDIT-FIX Vessel A'), tariff_rates: [rate(501, '20GP', 1450), rate(502, '40GP', 2350)], fak_rates: [rate(601, '40HC', 2200)], special_rate: [], vessel_by_vessel_rate: [], nac: [], contracted_rates: [] },
   9102: { schedule: schedule(9102, 'MSC', 'TEST-AUDIT-FIX Vessel B'), tariff_rates: [rate(511, '20GP', 1500)], fak_rates: [], special_rate: [], vessel_by_vessel_rate: [], nac: [], contracted_rates: [] },
 }
+// Combined-rates response shape (array-based) — converted to AGGREGATE shape by combinedToAggregateResponse
+const COMBINED = {
+  schedules: [
+    { schedule: schedule(9101, 'Maersk', 'TEST-AUDIT-FIX Vessel A'), tariff_rates: [rate(501, '20GP', 1450), rate(502, '40GP', 2350)], fak_rates: [rate(601, '40HC', 2200)], special_rate: [], vessel_by_vessel_rate: [], nac: [], contracted_rates: [], adhoc_rates: [] },
+    { schedule: schedule(9102, 'MSC', 'TEST-AUDIT-FIX Vessel B'), tariff_rates: [rate(511, '20GP', 1500)], fak_rates: [], special_rate: [], vessel_by_vessel_rate: [], nac: [], contracted_rates: [], adhoc_rates: [] },
+  ],
+  route_rates: { tariff_rates: [], fak_rates: [], special_rate: [], vessel_by_vessel_rate: [], nac: [], contracted_rates: [], adhoc_rates: [] },
+}
 
 const inquiry = {
   id: 'INQ-4', inq_id: 4, cli_id: 3, customer_name: 'TEST-AUDIT-FIX Client (delete me)', origin: 'LKCMB', destination: 'DEHAM',
+  containers: [{ cont_id: 10, containerType: '20GP', quantity: 5, destination: 'DEHAM' },
+    { cont_id: 11, containerType: '40HC', quantity: 1, destination: 'DEHAM' }],
   container_type: '20GP', container_qty: 5, request: 'Port-to-Port', channel: 'Email',
 } as unknown as Inquiry
 
@@ -68,9 +78,9 @@ const role = {
   canAccessPage: () => true,
 } as unknown as RoleContextValue
 
-function renderRateCheck(variant: 'procurement' | 'cs-sales', inq: Inquiry = inquiry) {
+function renderRateCheck(variant: 'procurement' | 'cs-sales', inq: Inquiry = inquiry, liners: LinerRecord[] = []) {
   const props = { onAdvanceWorkflow: vi.fn(), onLogActivity: vi.fn(), onFlash: vi.fn(), onGoBack: vi.fn(), onGoToQuotations: vi.fn() }
-  render(<RoleContext.Provider value={role}><RateCheck inquiry={inq} customers={[]} variant={variant} linerList={[]} {...props} /></RoleContext.Provider>)
+  render(<RoleContext.Provider value={role}><RateCheck inquiry={inq} customers={[]} variant={variant} linerList={liners} {...props} /></RoleContext.Provider>)
   return { ...props, user: userEvent.setup() }
 }
 
@@ -79,7 +89,7 @@ beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset()
   api.apiFetchAllRates.mockResolvedValue([])
   api.apiGetAuthEmployees.mockResolvedValue([])
-  api.apiGetEnrichedScheduleRates.mockResolvedValue(AGGREGATE)
+  api.apiGetCombinedRates.mockResolvedValue(COMBINED)
   api.apiValidatePort.mockImplementation(async (q: string) => ({
     status: 'valid', port: { port_code: q.toUpperCase(), port_name: q.toUpperCase(), country: '', country_code: '' },
   }))
@@ -249,12 +259,13 @@ describe('RateCheck rate selection', () => {
     await waitFor(() => expect(api.apiAddRateRequestOption).toHaveBeenCalledTimes(1))
     expect(api.apiCreateRateRequest).toHaveBeenCalledTimes(1)
     expect(api.apiCreateRateRequest.mock.calls[0][0].selected_schedules.map((s: { vessel_name: string }) => s.vessel_name)).toEqual(['TEST-AUDIT-FIX Vessel B'])
-    expect(api.apiAddRateRequestOption).toHaveBeenCalledWith(77, { request_id: 77, rate_type: 'tariff_rates', rate_id: 511, schedule_id: 9102 })
+    expect(api.apiAddRateRequestOption).toHaveBeenCalledWith(77, { request_id: 77, cont_id: 10, rate_type: 'tariff_rates', rate_id: 511, schedule_id: 9102 })
   })
 
   it('the brief finds the selected schedule rates by schedule id when the response is keyed by position', async () => {
-    const BY_POSITION = { 0: AGGREGATE[9101], 1: AGGREGATE[9102] } as AggregateScheduleRatesResponse
-    api.apiGetEnrichedScheduleRates.mockResolvedValue(BY_POSITION)
+    // Combined-rates adapter always keys by position (0, 1, …) — test with reversed order
+    const REVERSED = { schedules: [COMBINED.schedules[1], COMBINED.schedules[0]], route_rates: COMBINED.route_rates }
+    api.apiGetCombinedRates.mockResolvedValue(REVERSED)
     const { user } = renderRateCheck('cs-sales')
     await user.click(await screen.findByRole('checkbox', { name: 'Select Tariff rates for MSC TEST-AUDIT-FIX Vessel B / 610W' }))
     await user.click(screen.getByRole('button', { name: /Review & Send/ }))
@@ -270,8 +281,8 @@ describe('RateCheck rate selection', () => {
     const multi = {
       ...manualInquiry,
       containers: [
-        { quantity: 2, containerType: '40HC', destination: 'DEHAM', commodityType: '', commodityName: '' },
-        { quantity: 1, containerType: '20GP', destination: 'DEHAM', commodityType: '', commodityName: '' },
+        { cont_id: 11, quantity: 2, containerType: '40HC', destination: 'DEHAM', commodityType: '', commodityName: '' },
+        { cont_id: 10, quantity: 1, containerType: '20GP', destination: 'DEHAM', commodityType: '', commodityName: '' },
       ],
     } as unknown as Inquiry
     const props = { onAdvanceWorkflow: vi.fn(), onLogActivity: vi.fn(), onFlash: vi.fn(), onGoBack: vi.fn(), onGoToQuotations: vi.fn() }
@@ -342,7 +353,7 @@ describe('RateCheck submit and escalation', () => {
   })
 
   it('with no rates found, the review escalates to Procurement from its footer button', async () => {
-    api.apiGetEnrichedScheduleRates.mockResolvedValue({})
+    api.apiGetCombinedRates.mockResolvedValue({ schedules: [], route_rates: { tariff_rates: [], fak_rates: [], special_rate: [], vessel_by_vessel_rate: [], nac: [], contracted_rates: [], adhoc_rates: [] } })
     const pending = deferred<{ request_id: number }>()
     api.apiCreateRateRequest.mockReturnValue(pending.promise)
     const { user, onAdvanceWorkflow, onGoBack } = renderRateCheck('cs-sales')
@@ -393,16 +404,16 @@ describe('RateCheck submit and escalation', () => {
     api.apiGetAggregateScheduleRates.mockResolvedValue({
       route_rates: { tariff_rates: [rate(700, '20GP', 1300)], fak_rates: [], special_rate: [], vessel_by_vessel_rate: [], nac: [], contracted_rates: [] },
     } as unknown as AggregateScheduleRatesResponse)
-    const { user } = renderRateCheck('procurement')
-    await clickBox(user, 'Select Tariff rates for Route Rates -')
+    const { user } = renderRateCheck('procurement', inquiry, [{ lin_id: 1, name: 'MSC', is_on_intra: false, has_portal: false }])
+    await clickBox(user, 'Select Tariff rates for MSC -')
     expect(api.apiGetAggregateScheduleRates).toHaveBeenCalledWith({ cli_id: 3, schedule_ids: [], request_id: 951 })
     // Not counted as a schedule
     expect(screen.getByText('1 rate(s) - select rates to include in brief')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /Review & Send/ }))
-    expect(screen.getByText('Route Rates', { selector: 'span, div, td' })).toBeInTheDocument()
+    expect(screen.getByText('MSC', { selector: 'span, div, td' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Push to Sales (1 rate)' }))
     await waitFor(() => expect(api.apiPatchRateRequestProc).toHaveBeenCalledTimes(1))
-    expect(api.apiPatchRateRequestProc.mock.calls[0][1].options).toEqual([{ rate_type: 'tariff_rates', rate_id: 700 }])
+    expect(api.apiPatchRateRequestProc.mock.calls[0][1].options).toEqual([{ cont_id: 10, rate_type: 'tariff_rates', rate_id: 700 }])
   })
 })
 
@@ -681,7 +692,7 @@ describe('RateCheck manual rate entry', () => {
     await waitFor(() => expect(onGoToQuotations).toHaveBeenCalledTimes(1))
     expect(api.apiPatchRateRequestProc).toHaveBeenCalledTimes(1)
     expect(api.apiPatchRateRequestProc.mock.calls[0][0]).toBe(951)
-    expect(api.apiPatchRateRequestProc.mock.calls[0][1].options).toEqual([{ rate_type: 'vessel_by_vessel_rate', rate_id: 7001 }])
+    expect(api.apiPatchRateRequestProc.mock.calls[0][1].options).toEqual([{ cont_id: 10, rate_type: 'vessel_by_vessel_rate', rate_id: 7001 }])
     expect(api.apiAddRateRequestOption).not.toHaveBeenCalled()
   })
 
@@ -741,7 +752,7 @@ describe('RateCheck manual rate entry', () => {
     await waitFor(() => expect(onGoToQuotations).toHaveBeenCalledTimes(1))
     expect(api.apiCreateRateRequest).toHaveBeenCalledTimes(1)
     expect(api.apiPatchRateRequestProc.mock.calls.map(c => c[0])).toEqual([88, 88])
-    expect(api.apiPatchRateRequestProc.mock.calls[1][1].options).toEqual([{ rate_type: 'vessel_by_vessel_rate', rate_id: 7001 }])
+    expect(api.apiPatchRateRequestProc.mock.calls[1][1].options).toEqual([{ cont_id: 10, rate_type: 'vessel_by_vessel_rate', rate_id: 7001 }])
     consoleError.mockRestore()
   })
 

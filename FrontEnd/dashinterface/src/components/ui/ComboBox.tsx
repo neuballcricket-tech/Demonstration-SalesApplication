@@ -87,11 +87,12 @@ export function ComboBox({
   // Trimmed, so surrounding spaces don't change what matches.
   const needle = value.trim().toLowerCase()
   // Like a datalist, the typed text matches the value as well as the label and description.
+  // Capped at 50 to avoid rendering thousands of DOM nodes (e.g. HS codes list).
   const visible = uniqueItems(items).filter((item) =>
     filter
       ? filter(item, value)
       : `${item.value} ${item.label ?? ''} ${item.description ?? ''}`.toLowerCase().includes(needle),
-  )
+  ).slice(0, 50)
   // Only used when allowsCustomValue is false: where to revert to on blur.
   const lastPicked = useRef<string | null>(items.some((i) => i.value === value) ? value : null)
   // The key of an actual pick only (never derived from the text). `shownWith` is the text it was first

@@ -1,3 +1,4 @@
+import { resolveLinerName } from '../../../types'
 import { FileDown, Ship } from 'lucide-react'
 import { RATE_SOURCE_COLORS, type AggregateRate } from '../../../types'
 import { COLOR } from '../../ui/tokens'
@@ -82,7 +83,7 @@ export function renderRateBrief(ctx: RateCheckRenderContext) {
   const {
     inquiry, activeEmployee, activeRole, isProcurement, selectedIds, manualEntries, enrichedData, aggregateData,
     selectedAggregateRateIds, dest, custData, hasManualEntries, hasDbSelections, hasAggregateSelections,
-    displayRates,
+    displayRates, linerList,
   } = ctx
     const selectedDbRates = hasDbSelections ? displayRates.filter(r => selectedIds.has(r.id)) : []
     if (!hasDbSelections && !hasManualEntries && !hasAggregateSelections) return null
@@ -95,7 +96,7 @@ export function renderRateBrief(ctx: RateCheckRenderContext) {
         if (key === ROUTE_RATES_KEY || !('schedule' in entry)) continue
         // The response is keyed by position (0, 1, 2...); selection keys use the schedule id
         const schId = entry.schedule.schedule_id
-        const schLabel = entry.schedule.liner_name || entry.schedule.scac || '-'
+        const schLabel = entry.schedule.liner_name || resolveLinerName(linerList, entry.schedule.lin_id) || entry.schedule.scac || '-'
         const groups = [
           { rateType: 'Tariff', rates: entry.tariff_rates, key: 'tariff_rates' },
           { rateType: 'FAK', rates: entry.fak_rates, key: 'fak_rates' },
@@ -126,7 +127,7 @@ export function renderRateBrief(ctx: RateCheckRenderContext) {
         for (const g of routeGroups) {
           for (const r of g.rates) {
             if (selectedAggregateRateIds.has(`${ROUTE_RATES_KEY}:${g.key}:${r.rate_id}`)) {
-              aggregateBriefItems.push({ scheduleName: 'Route Rates', rateType: g.rateType, rate: r })
+              aggregateBriefItems.push({ scheduleName: resolveLinerName(linerList, r.lin_id) ?? (r.lin_id == null ? 'Unknown liner' : `Liner #${r.lin_id}`), rateType: g.rateType, rate: r })
             }
           }
         }

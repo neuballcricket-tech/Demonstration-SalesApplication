@@ -129,3 +129,6 @@ export function menuFilter(draft: string): string | null {
   if (/^\/find\s+(customer|inquiry)\s/i.test(draft)) return null      // the command is chosen: its text follows
   return draft.slice(1)
 }
+
+/** The DOM id of a command's row in the slash menu. */
+export const optionId = (menuId: string, commandId: string) => `${menuId}-${commandId}`

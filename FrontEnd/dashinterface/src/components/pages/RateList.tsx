@@ -411,7 +411,7 @@ export default function RateList({ onFlash, linerList }: RateListProps) {
   useEffect(() => {
     apiGetTradeLanes().then(setTradeLanes).catch(() => {})
     loadRates()
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [])
 
   // ---- Filtering ----
   const filtered = useMemo(() => {

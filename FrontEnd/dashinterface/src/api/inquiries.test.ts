@@ -1,15 +1,52 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BE_STAGE_TO_FE, apiAdvanceWorkflow } from './inquiries'
+import { BE_STAGE_TO_FE, apiAdvanceWorkflow, apiCreateInquiry, apiCreateInquiryOldNew, apiCreateInquiryOldOld } from './inquiries'
+import { setSessionBearerToken } from './client'
 
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  setSessionBearerToken(undefined)
 })
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 const sent = (fetchMock: ReturnType<typeof vi.fn>) => fetchMock.mock.calls.map(c => {
   const [url, init] = c as [string, RequestInit]
   return [init.method, url.replace(/^.*?\/inquiries\//, '/inquiries/'), JSON.parse(init.body as string)]
+})
+
+describe('inquiry creation validation', () => {
+  it.each([
+    ['new-new', () => apiCreateInquiry({ customer_name: 'Example' })],
+    ['old-new', () => apiCreateInquiryOldNew({ cli_id: 1 })],
+    ['old-old', () => apiCreateInquiryOldOld({ cli_id: 1, cp_id: 2 })],
+  ] as const)('validates %s with the same payload and authorization as create', async (route, create) => {
+    setSessionBearerToken('test-token')
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ can_submit: true, issues: [{ severity: 'warning', message: 'Review this value' }] }))
+      .mockResolvedValueOnce(json({ inq_id: 3 }, 201))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(create()).resolves.toEqual({ inq_id: 3 })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const [[validateUrl, validate], [createUrl, request]] = fetchMock.mock.calls
+    expect(String(createUrl)).toMatch(new RegExp(`/inquiries/inquiries-${route}$`))
+    expect(validateUrl).toBe(`${createUrl}/validate`)
+    expect(validate?.body).toBe(request?.body)
+    expect(new Headers(validate?.headers).get('Authorization')).toBe('Bearer test-token')
+    expect(new Headers(request?.headers).get('Authorization')).toBe('Bearer test-token')
+  })
+
+  it.each([
+    [200, { can_submit: false, issues: [{ field: 'containers[0].commodity_index', message: 'Select a commodity' }] }, 'Container 1.commodity_index: Select a commodity'],
+    [422, { detail: [{ loc: ['inquiry', 'origin'], msg: 'Field required' }] }, 'inquiry.origin: Field required'],
+  ] as const)('blocks creation when validation fails with status %d', async (status, body, message) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(json(body, status))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(apiCreateInquiryOldOld({ cli_id: 1, cp_id: 2 })).rejects.toThrow(message)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('apiAdvanceWorkflow', () => {

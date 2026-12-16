@@ -1,6 +1,6 @@
 import type { Dispatch, JSX, SetStateAction } from 'react'
 import type {
-  Inquiry, Customer, Employee, UserRole, UnifiedRate, IncomingScheduleDetail, AggregateScheduleRatesResponse,
+  Inquiry, LinerRecord, Customer, Employee, UserRole, UnifiedRate, IncomingScheduleDetail, AggregateScheduleRatesResponse,
 } from '../../../types'
 import type { ComboBoxItem, Option } from '../../ui'
 import type { ManualRateTab, MrContainerRate, ManualRateEntry } from './manualRate'
@@ -9,6 +9,7 @@ import type { SelectablePivotRow, SelectablePivotResult } from './pivot'
 // What the Rate Check views read from the page render. Built once per render in RateCheck.tsx.
 export type RateCheckRenderContext = {
   inquiry: Inquiry
+  linerList: LinerRecord[]
   onGoBack: () => void
   activeEmployee: Employee
   activeRole: UserRole

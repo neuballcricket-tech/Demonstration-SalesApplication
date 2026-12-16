@@ -19,7 +19,10 @@ export function renderSendKycStep(stepCtx: StepContext, actionModal: WorkspaceIt
     setKycAirImports, kycAirExports, setKycAirExports, kycGeneralCargo, setKycGeneralCargo, kycDangerousGoods,
     setKycDangerousGoods, kycPerishableGoods, setKycPerishableGoods, kycDocBrForm, setKycDocBrForm, kycDocVatCert,
     setKycDocVatCert, kycDocSvatCert, setKycDocSvatCert, kycDocTinCert, setKycDocTinCert, kycDocForm20,
-    setKycDocForm20, formNote, setFormNote, handleModalSubmit,
+    setKycDocForm20,
+    kycAddrLine1, setKycAddrLine1, kycAddrLine2, setKycAddrLine2, kycCountryCode, setKycCountryCode,
+    kycPostalCode, setKycPostalCode, kycInttraCompanyId, setKycInttraCompanyId,
+    formNote, setFormNote, handleModalSubmit,
   } = stepCtx
   const kycClient = actionModal.sourceData.kycClient as KycPendingClient | undefined
   return (
@@ -72,6 +75,28 @@ export function renderSendKycStep(stepCtx: StepContext, actionModal: WorkspaceIt
           </Field>
           <Field label="Tax Exemptions" className="col-span-full">
             {ids => <Input {...ids} value={kycTaxExemptions} onChange={e => setKycTaxExemptions(e.target.value)} placeholder="e.g. N/A, BOI exemption..." />}
+          </Field>
+        </div>
+      </section>
+
+      {/* Address & INTTRA */}
+      <section className="flex flex-col gap-3">
+        <SectionHead>Address & INTTRA</SectionHead>
+        <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+          <Field label="Address Line 1" className="col-span-full">
+            {ids => <Input {...ids} value={kycAddrLine1} onChange={e => setKycAddrLine1(e.target.value)} placeholder="Street address" />}
+          </Field>
+          <Field label="Address Line 2" className="col-span-full">
+            {ids => <Input {...ids} value={kycAddrLine2} onChange={e => setKycAddrLine2(e.target.value)} placeholder="Building, floor, unit (optional)" />}
+          </Field>
+          <Field label="Country Code">
+            {ids => <Input {...ids} value={kycCountryCode} onChange={e => setKycCountryCode(e.target.value)} placeholder="e.g. LK, US, GB" />}
+          </Field>
+          <Field label="Postal Code">
+            {ids => <Input {...ids} value={kycPostalCode} onChange={e => setKycPostalCode(e.target.value)} placeholder="e.g. 10100" />}
+          </Field>
+          <Field label="INTTRA Company ID" className="col-span-full">
+            {ids => <Input {...ids} value={kycInttraCompanyId} onChange={e => setKycInttraCompanyId(e.target.value)} placeholder="INTTRA company identifier" />}
           </Field>
         </div>
       </section>

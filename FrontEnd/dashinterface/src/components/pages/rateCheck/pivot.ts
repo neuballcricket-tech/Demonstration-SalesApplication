@@ -1,12 +1,12 @@
-import type { AggregateRate, AggregateScheduleRatesResponse, RouteRatesEntry } from '../../../types'
+import { resolveLinerName, type AdhocAggregateRate, type AggregateRate, type AggregateScheduleRatesResponse, type LinerRecord, type RouteRatesEntry } from '../../../types'
 
 // ---- Pivot data model for enriched schedule+rate tables ----
 
-const RATE_TYPE_ORDER_RC = ['Tariff', 'FAK', 'Special', 'VBV', 'NAC', 'Contracted']
+const RATE_TYPE_ORDER_RC = ['Tariff', 'FAK', 'Special', 'VBV', 'NAC', 'Contracted', 'Adhoc']
 const CNTR_SORT_RC: Record<string, number> = { '20GP': 0, '40GP': 1, '40HC': 2, '20RF': 3, '40RF': 4, '45HC': 5 }
 export const RATE_COLORS_RC: Record<string, string> = {
   Tariff: '#2563eb', FAK: '#7c3aed', Special: '#d97706', VBV: '#16a34a',
-  NAC: '#0891b2', Contracted: '#dc2626',
+  NAC: '#0891b2', Contracted: '#dc2626', Adhoc: '#f59e0b',
 }
 
 export interface SelectableRateCell {
@@ -26,6 +26,7 @@ export const ROUTE_RATES_KEY = 'route_rates'
 
 export interface SelectablePivotRow {
   scheduleId: number | string
+  rowKey?: string
   linerName: string | null
   vesselName: string | null
   voyageNumber: string | null
@@ -47,7 +48,26 @@ export interface SelectablePivotResult {
   containerTypes: string[]
 }
 
-export function pivotEnrichedData(data: AggregateScheduleRatesResponse): SelectablePivotResult {
+/** Convert adhoc aggregate rates (string rate, no currency/lin_id) to AggregateRate[] for the pivot add() helper. */
+const adhocToAgg = (arr: AdhocAggregateRate[] | undefined): AggregateRate[] =>
+  (arr ?? []).map(a => ({
+    rate_id: a.rate_id,
+    lin_id: 0,
+    origin: '',
+    destination: '',
+    container_type: a.container_type,
+    rate: parseFloat(a.rate),
+    currency: 'USD',
+    valid_from: a.valid_from,
+    valid_to: a.valid_to,
+    transit: null,
+    free_time: null,
+    max_weight: null,
+    note: a.remark,
+    special_remark: null,
+  }))
+
+export function pivotEnrichedData(data: AggregateScheduleRatesResponse, liners: readonly LinerRecord[] = []): SelectablePivotResult {
   const allCntr = new Set<string>()
   const allRT = new Set<string>()
   const rows: SelectablePivotRow[] = []
@@ -83,10 +103,11 @@ export function pivotEnrichedData(data: AggregateScheduleRatesResponse): Selecta
     add(entry.vessel_by_vessel_rate, 'VBV', 'vessel_by_vessel_rate')
     if (entry.nac) add(entry.nac, 'NAC', 'nac')
     if (entry.contracted_rates) add(entry.contracted_rates, 'Contracted', 'contracted_rates')
+    if (entry.adhoc_rates) add(adhocToAgg(entry.adhoc_rates), 'Adhoc', 'adhoc_rates')
 
     rows.push({
       scheduleId: s.schedule_id,
-      linerName: s.liner_name ?? null,
+      linerName: s.liner_name ?? resolveLinerName(liners, s.lin_id) ?? null,
       vesselName: s.vessel_name ?? null,
       voyageNumber: s.voyage_number ?? null,
       origin: s.origin_unloc ?? '',
@@ -105,23 +126,46 @@ export function pivotEnrichedData(data: AggregateScheduleRatesResponse): Selecta
   // Process route_rates (route-level rates not tied to any schedule)
   const routeEntry = routeRatesOf(data)
   if (routeEntry) {
-    const rates: Record<string, Record<string, SelectableRateCell[]>> = {}
+    const routeRows = new Map<string, SelectablePivotRow>()
 
-    const addRoute = (arr: AggregateRate[], rt: string, rtKey: string) => {
+    const addRoute = (entries: AggregateRate[], rateType: string, rateTypeKey: string) => {
       const seen = new Set<number>()
-      for (const r of arr) {
-        if (seen.has(r.rate_id)) continue
-        seen.add(r.rate_id)
-        allCntr.add(r.container_type)
-        allRT.add(rt)
-        if (!rates[rt]) rates[rt] = {}
-        if (!rates[rt][r.container_type]) rates[rt][r.container_type] = []
-        rates[rt][r.container_type].push({
-          rateId: r.rate_id, rateTypeKey: rtKey,
-          rate: r.rate, currency: r.currency,
-          note: r.note ?? r.special_remark ?? null,
-          validFrom: r.valid_from, validTo: r.valid_to,
-          freeTime: r.free_time, transit: r.transit,
+      for (const rate of entries) {
+        if (seen.has(rate.rate_id)) continue
+        seen.add(rate.rate_id)
+
+        const rowKey = JSON.stringify([ROUTE_RATES_KEY, rate.lin_id, rate.origin, rate.destination])
+        let row = routeRows.get(rowKey)
+        if (!row) {
+          row = {
+            scheduleId: ROUTE_RATES_KEY,
+            rowKey,
+            linerName: resolveLinerName(liners, rate.lin_id) ?? (rate.lin_id == null ? 'Unknown liner' : `Liner #${rate.lin_id}`),
+            vesselName: null,
+            voyageNumber: null,
+            origin: rate.origin,
+            destination: rate.destination,
+            originCity: null,
+            destinationCity: null,
+            etd: null,
+            eta: null,
+            bkCutoff: null,
+            totalDuration: null,
+            scheduleType: null,
+            rates: {},
+          }
+          routeRows.set(rowKey, row)
+        }
+        allCntr.add(rate.container_type)
+        allRT.add(rateType)
+        const byContainer = row.rates[rateType] ??= {}
+        const cells = byContainer[rate.container_type] ??= []
+        cells.push({
+          rateId: rate.rate_id, rateTypeKey,
+          rate: rate.rate, currency: rate.currency,
+          note: rate.note ?? rate.special_remark ?? null,
+          validFrom: rate.valid_from, validTo: rate.valid_to,
+          freeTime: rate.free_time, transit: rate.transit,
         })
       }
     }
@@ -132,26 +176,8 @@ export function pivotEnrichedData(data: AggregateScheduleRatesResponse): Selecta
     addRoute(routeEntry.vessel_by_vessel_rate ?? [], 'VBV', 'vessel_by_vessel_rate')
     addRoute(routeEntry.nac ?? [], 'NAC', 'nac')
     addRoute(routeEntry.contracted_rates ?? [], 'Contracted', 'contracted_rates')
-
-    const hasAnyRates = Object.keys(rates).length > 0
-    if (hasAnyRates) {
-      rows.push({
-        scheduleId: ROUTE_RATES_KEY,
-        linerName: 'Route Rates',
-        vesselName: null,
-        voyageNumber: null,
-        origin: '',
-        destination: '',
-        originCity: null,
-        destinationCity: null,
-        etd: null,
-        eta: null,
-        bkCutoff: null,
-        totalDuration: null,
-        scheduleType: null,
-        rates,
-      })
-    }
+    addRoute(adhocToAgg(routeEntry.adhoc_rates), 'Adhoc', 'adhoc_rates')
+    rows.push(...routeRows.values())
   }
 
   const containerTypes = [...allCntr].sort((a, b) => {

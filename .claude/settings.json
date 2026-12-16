@@ -5,7 +5,8 @@
       "Bash(docker push:*)",
       "Read(//d/Neuball/FreightOS/**)",
       "Bash(echo:*)",
-      "Bash(npm install:*)"
+      "Bash(npm install:*)",
+      "Bash(npx vitest run:*)"
     ],
     "deny": [
       "Edit(//d/Neuball/FreightOS/**)",

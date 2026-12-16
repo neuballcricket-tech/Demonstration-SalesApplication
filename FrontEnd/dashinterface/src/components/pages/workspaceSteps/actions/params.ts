@@ -43,7 +43,7 @@ export interface UseWorkspaceActionsParams {
   linerBooked: 'yes' | 'no' | ''
   procBookingTab: 'manual' | 'inttra'
   inttraField: (key: string) => string
-  selectedOptionRateId: number | null
+  acceptedOptionIds: Record<number, number>
   bkShippingLine: string
   bkContainerType: string
   bkQuantity: number
@@ -105,6 +105,11 @@ export interface UseWorkspaceActionsParams {
   kycDocSvatCert: string
   kycDocTinCert: string
   kycDocForm20: string
+  kycAddrLine1: string
+  kycAddrLine2: string
+  kycCountryCode: string
+  kycPostalCode: string
+  kycInttraCompanyId: string
   mblSelectedHblIds: string[]
   siIsNvocc: boolean
   siEmailDraft: string
@@ -144,6 +149,11 @@ export interface UseWorkspaceActionsParams {
   setKycDocSvatCert: React.Dispatch<React.SetStateAction<string>>
   setKycDocTinCert: React.Dispatch<React.SetStateAction<string>>
   setKycDocForm20: React.Dispatch<React.SetStateAction<string>>
+  setKycAddrLine1: React.Dispatch<React.SetStateAction<string>>
+  setKycAddrLine2: React.Dispatch<React.SetStateAction<string>>
+  setKycCountryCode: React.Dispatch<React.SetStateAction<string>>
+  setKycPostalCode: React.Dispatch<React.SetStateAction<string>>
+  setKycInttraCompanyId: React.Dispatch<React.SetStateAction<string>>
   setQuotationContent: React.Dispatch<React.SetStateAction<string>>
   setQuoteCopied: React.Dispatch<React.SetStateAction<boolean>>
   setSelectedRateOptionIds: React.Dispatch<React.SetStateAction<Set<number>>>
@@ -164,7 +174,7 @@ export interface UseWorkspaceActionsParams {
   setBackendValidation: React.Dispatch<React.SetStateAction<BackendValidationResult | null>>
   setLastQuotationId: React.Dispatch<React.SetStateAction<number | null>>
   setQuotationOptions: React.Dispatch<React.SetStateAction<QuotationOptionRow[]>>
-  setSelectedOptionRateId: React.Dispatch<React.SetStateAction<number | null>>
+  setAcceptedOptionIds: React.Dispatch<React.SetStateAction<Record<number, number>>>
   setQuotationOptionsLoading: React.Dispatch<React.SetStateAction<boolean>>
   setBkShippingLine: React.Dispatch<React.SetStateAction<string>>
   setBkContainerType: React.Dispatch<React.SetStateAction<string>>
@@ -254,7 +264,7 @@ export interface UseWorkspaceActionsParams {
     container_type: string; quantity: number; origin: string; destination: string;
     is_urgent: boolean; booked_by: number; notes: string; delivery_type?: 'port-to-port' | 'door-to-door';
     inq_id?: number; cli_id?: number; lin_id?: number; commodity_id?: number;
-    vessel_etd?: string; agreed_rate?: number; delivery_term?: string;
+    vessel_etd?: string; agreed_rate?: string; delivery_term?: string;
     hs_code?: string; bl_type?: string; cargo_ready_date?: string;
     contract_no?: string; ra_number?: string; specific_routing?: string;
     booking_type?: string; reefer_temp?: string; delivery_agent?: string;

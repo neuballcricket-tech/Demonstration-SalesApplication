@@ -23,6 +23,9 @@ function HistoryProbe() {
 // Opens on /workspace, the page App opened on before it had routes
 const renderApp = (route = '/workspace') => renderWithRouter(<><App /><HistoryProbe /></>, { route })
 const address = () => screen.getByTestId('address')
+const emptyApiBody = (url: string) =>
+  new URL(url, 'http://localhost').pathname.endsWith('/rate-requests/completed-for-quoting') ? { requests: [] } : []
+const emptyApiResponse = (url: string) => Response.json(emptyApiBody(url))
 // Both Sign Out buttons (sidebar, Profile page) ask first; this answers the dialog
 const confirmSignOut = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(await screen.findByRole('button', { name: 'Sign out' }))
@@ -145,7 +148,7 @@ vi.mock('./components/pages/Quotations', () => ({ default: () => <p>Quotations p
 
 describe('App page loading', () => {
   beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => emptyApiResponse(url)))
     sessionStorage.setItem('loggedInEmployeeId', '9')
   })
   afterEach(() => {
@@ -219,7 +222,7 @@ describe('App page loading', () => {
 
 describe('App toast over a dialog', () => {
   beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => emptyApiResponse(url)))
     sessionStorage.setItem('loggedInEmployeeId', '9')
     toastAction.mockReset()
   })
@@ -286,7 +289,7 @@ describe('App inquiry mapping', () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       const path = new URL(url, 'http://localhost').pathname
       if (init?.method && init.method !== 'GET') writes.push({ method: init.method, path, body: JSON.parse(String(init.body ?? '{}')) })
-      const body = path.endsWith('/inquiries/inquiries') ? rows : []
+      const body = path.endsWith('/inquiries/inquiries') ? rows : emptyApiBody(url)
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
     sessionStorage.setItem('loggedInEmployeeId', '9')
@@ -301,7 +304,7 @@ describe('App inquiry mapping', () => {
     renderApp()
     await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(6))
     expect(screen.getAllByRole('listitem').map(li => li.textContent)).toEqual([
-      MISC, MISC, `Own words ${String.fromCharCode(0x2014)} typed by hand`, 'General', MISC, 'Textiles',
+      MISC, MISC, `Own words ${String.fromCharCode(0x2014)} typed by hand`, 'General', '', 'Textiles',
     ])
   })
 
@@ -313,11 +316,7 @@ describe('App inquiry mapping', () => {
     const tableRow = await screen.findByRole('row', { name: /Client 1/ })
     await user.click(within(tableRow).getByRole('button', { name: 'Edit Inquiry' }))
     const dialog = within(screen.getByRole('dialog', { name: 'Edit Inquiry' }))
-    const select = dialog.getByRole('button', { name: / Commodity Type$/ })
-    expect(select).toHaveTextContent(MISC)
-    await user.click(select)
-    expect(screen.getByRole('option', { name: MISC })).toHaveAttribute('aria-selected', 'true')
-    await user.keyboard('{Escape}')
+    expect(dialog.getByRole('combobox', { name: 'Commodity Type' })).toHaveValue(MISC)
 
     writes.length = 0
     await user.click(dialog.getByRole('button', { name: 'Save Changes' }))
@@ -331,7 +330,7 @@ describe('App inquiry mapping', () => {
 // Keep above 'App toast timing': after its fake timers, React Aria no longer restores focus to the opener
 describe('App sign-out confirmation', () => {
   beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => emptyApiResponse(url)))
     sessionStorage.setItem('loggedInEmployeeId', '9')
   })
   afterEach(() => {
@@ -406,7 +405,7 @@ describe('App sign-out confirmation', () => {
 describe('App toast timing', () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => emptyApiResponse(url)))
     sessionStorage.setItem('loggedInEmployeeId', '9')
   })
   afterEach(() => {
@@ -451,7 +450,7 @@ describe('App toast timing', () => {
 describe('App booking mapping', () => {
   const record = (booking_id: number, over: object = {}) => ({
     booking_id, inq_id: 40, cli_id: 3, emp_id_cs: 7, emp_id_proc: 5, lin_id: 2, origin: 'LKCMB', destination: 'DEHAM',
-    vessel: null, vessel_etd: null, voyage: null, cargo_ready_date: '2026-12-20', delivery_type: 'PORT_TO_PORT', agreed_rate: 1500,
+    vessel: null, vessel_etd: null, voyage: null, cargo_ready_date: '2026-12-20', delivery_type: 'PORT_TO_PORT', agreed_rate: '1500',
     rate_remark: 'All in', delivery_term: 'FOB', commodity: 'Frozen fish', hs_code: '0303', contract_no: null, ra_number: null,
     specific_routing: null, bl_type: 'OBL', booking_type: null, reefer_temp: '-18', delivery_agent: null, status: 'request_reviewed',
     notes: null, created_at: '2026-12-01T08:00:00', reviewed_at: '2026-12-02T09:30:00', updated_at: null, updated_by: null,
@@ -468,7 +467,7 @@ describe('App booking mapping', () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       const path = new URL(url, 'http://localhost').pathname
       const hit = Object.keys(body).find(k => path.endsWith(k))
-      return new Response(JSON.stringify(hit ? body[hit] : []), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      return new Response(JSON.stringify(hit ? body[hit] : emptyApiBody(url)), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
     sessionStorage.setItem('loggedInEmployeeId', '9')
   })
@@ -524,7 +523,7 @@ describe('App booking queues and saves', () => {
       const path = new URL(url, 'http://localhost').pathname.replace(/^\/api/, '')
       calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined })
       const key = Object.keys(body).find(k => k === `${method} ${path}`)
-      const raw = key ? body[key] : []
+      const raw = key ? body[key] : emptyApiBody(url)
       const value = typeof raw === 'function' ? raw() : raw
       if (value instanceof Response || value instanceof Promise) return value
       return new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } })
@@ -710,7 +709,7 @@ describe('App refresh Retry', () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET'
       const path = new URL(url, 'http://localhost').pathname.replace(/^\/api/, '')
-      const raw = body[`${method} ${path}`] ?? []
+      const raw = body[`${method} ${path}`] ?? emptyApiBody(url)
       const value = typeof raw === 'function' ? raw() : raw
       if (value instanceof Response) return value
       return new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } })
@@ -756,7 +755,7 @@ describe('App sign-in', () => {
   const stubBackend = () => {
     const fetchMock = vi.fn(async (url: string) => {
       const path = new URL(url, 'http://localhost').pathname
-      const body = path.endsWith('/inquiries/inquiries') ? rows : []
+      const body = path.endsWith('/inquiries/inquiries') ? rows : emptyApiBody(url)
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -800,7 +799,7 @@ describe('App sign-in', () => {
 describe('App liner list', () => {
   const stubLiners = (liners: Response) => vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     if (new URL(url, 'http://localhost').pathname.endsWith('/liners')) return liners.clone()
-    return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } })
+    return emptyApiResponse(url)
   }))
   beforeEach(() => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -872,7 +871,7 @@ describe('App sign-out', () => {
   })
 
   it("does not show the last user's error message to the next user", async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => emptyApiResponse(url)))
     sessionStorage.setItem('loggedInEmployeeId', '9')
     const user = userEvent.setup({ delay: null })
     renderApp()
@@ -900,7 +899,7 @@ describe('App routes', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const rows = [row(1, 'rate_check_in_progress'), row(2, 'quotation_prep')]
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-      const body = new URL(url, 'http://localhost').pathname.endsWith('/inquiries/inquiries') ? rows : []
+      const body = new URL(url, 'http://localhost').pathname.endsWith('/inquiries/inquiries') ? rows : emptyApiBody(url)
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
     sessionStorage.setItem('loggedInEmployeeId', '9')
@@ -1063,7 +1062,7 @@ describe('App routes', () => {
   it("never rebuilds a rate check from the last user's inquiries, while signed out or before the next user's arrive", async () => {
     let stage = 'rate_check_in_progress'
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-      const body = new URL(url, 'http://localhost').pathname.endsWith('/inquiries/inquiries') ? [row(1, stage)] : []
+      const body = new URL(url, 'http://localhost').pathname.endsWith('/inquiries/inquiries') ? [row(1, stage)] : emptyApiBody(url)
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
     const user = userEvent.setup({ delay: null })
@@ -1212,6 +1211,8 @@ describe('App new client inquiries', () => {
     calls = []
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const replies: Record<string, unknown> = {
+      'POST /inquiries/inquiries-new-new/validate': { can_submit: true, issues: [] },
+      'POST /inquiries/inquiries-old-new/validate': { can_submit: true, issues: [] },
       'POST /inquiries/inquiries-new-new': { inq_id: 50, logged_inq_id: 50, cli_id: 60, cpid: 70, com_ids: [500], cont_ids: [5000] },
       'POST /inquiries/inquiries-old-new': { inq_id: 51, cli_id: 60, cpid: 71, com_ids: [501], cont_ids: [5001] },
     }
@@ -1223,7 +1224,7 @@ describe('App new client inquiries', () => {
       const q = parsed.searchParams.get('q') ?? ''
       const body = path === '/liners/ports/validate'
         ? { status: 'valid', port: { port_code: q.toUpperCase(), port_name: q.toUpperCase(), country: '', country_code: '' } }
-        : replies[`${method} ${path}`] ?? []
+        : replies[`${method} ${path}`] ?? emptyApiBody(url)
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
     sessionStorage.setItem('loggedInEmployeeId', '9')
@@ -1249,7 +1250,8 @@ describe('App new client inquiries', () => {
       }
       await user.click(screen.getByRole('button', { name: 'Save Inquiry' }))
     }
-    const creates = () => calls.filter(c => c.method === 'POST' && c.path.startsWith('/inquiries/inquiries-'))
+    const inquiryPosts = () => calls.filter(c => c.method === 'POST' && c.path.startsWith('/inquiries/inquiries-'))
+    const creates = () => inquiryPosts().filter(c => !c.path.endsWith('/validate'))
 
     await fill()
     await waitFor(() => expect(creates()).toHaveLength(1))
@@ -1259,5 +1261,9 @@ describe('App new client inquiries', () => {
     await fill()
     await waitFor(() => expect(creates()).toHaveLength(2))
     expect(creates()[1]).toMatchObject({ path: '/inquiries/inquiries-old-new', body: expect.objectContaining({ cli_id: 60 }) })
+    expect(inquiryPosts()).toEqual(creates().flatMap(create => [
+      { ...create, path: `${create.path}/validate` },
+      create,
+    ]))
   })
 })

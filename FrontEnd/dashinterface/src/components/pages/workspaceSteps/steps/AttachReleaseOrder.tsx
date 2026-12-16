@@ -24,7 +24,7 @@ export function renderAttachReleaseOrderStep(stepCtx: StepContext): ReactNode {
           {[
             { label: 'Customer',   value: roBkg.customer_name },
             { label: 'Carrier',    value: roBkg.shipping_line || '-' },
-            { label: 'Container',  value: `${roBkg.quantity}x ${roBkg.container_type}` },
+            { label: 'Container',  value: roBkg.container_summary ?? `${roBkg.quantity}x ${roBkg.container_type}` },
             { label: 'Vessel',     value: roBkg.vessel_name || '-' },
             { label: 'Voyage',     value: roBkg.voyage_number || '-' },
             { label: 'Route',      value: `${roBkg.origin} → ${roBkg.destination}` },

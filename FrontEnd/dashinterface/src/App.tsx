@@ -30,6 +30,8 @@ import {
   apiFetchCompletedRateRequests, apiGetUnsentQuotations, apiGetSentQuotations, apiGetAcceptedQuotations,
   type UnsentQuotation, type SentQuotationRow, type AcceptedQuotationRow,
   apiSwitchUser, apiSignOut,
+  apiGetHsCodes, type HsCodeRecord,
+  apiGetPackageTypes, type PackageTypeRecord,
 } from './api'
 import { mapInquiryRows } from './app/mappers'
 import { fetchWorkspaceBookings, loadFailed, tryLoad } from './app/loaders'
@@ -92,6 +94,8 @@ export default function App() {
       clientsAndBookings,
       tryLoad('loadAppData', 'the KYC queue', apiGetKycPendingClients().then(setKycPendingClients)),
       tryLoad('loadAppData', 'KYC requests', apiGetKycRequests().then(setKycRequests)),
+      tryLoad('loadAppData', 'HS codes', apiGetHsCodes().then(setHsCodes)),
+      tryLoad('loadAppData', 'package types', apiGetPackageTypes().then(setPackageTypes)),
       inquiriesLoad,
       // Workspace lists (employee-scoped endpoints)
       loadWorkspaceLists('loadAppData', false),
@@ -279,6 +283,8 @@ export default function App() {
   // Reference data - fetched once at startup and cached for the session
   const [clientList, setClientList] = useState<ClientRecord[]>([])
   const contactPersonList: ContactPersonRecord[] = []  // disabled until backend provides bulk endpoint
+  const [hsCodes, setHsCodes] = useState<HsCodeRecord[]>([])
+  const [packageTypes, setPackageTypes] = useState<PackageTypeRecord[]>([])
   const [kycPendingClients, setKycPendingClients] = useState<KycPendingClient[]>([])
   const [kycRequests, setKycRequests] = useState<KycRequestRecord[]>([])
   const [initState, setInitState] = useState<'loading' | 'ready' | 'error'>('loading')
@@ -433,6 +439,7 @@ export default function App() {
     setKycPendingClients, kycRequests, setKycRequests, completedRateRequests, unsentQuotations, sentQuotations,
     acceptedQuotations, loadWorkspaceLists, searchParams, keepWorkspaceStep, contactPersonList, activeEmployee,
     addInquiry, rateCheckContext, leaveRateCheck, quotationStep, setConfirmingSignOut, canAccessPage,
+    hsCodes, packageTypes,
   }
 
   if (initState === 'loading') {

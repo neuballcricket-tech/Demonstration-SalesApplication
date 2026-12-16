@@ -45,6 +45,11 @@ export function linerDisplay(l: LinerRecord): string {
   return l.scac ? `${l.name} – ${l.scac}` : l.name
 }
 
+/** Resolve a backend liner ID using the same records as the liner dropdown. */
+export function resolveLinerName(liners: readonly LinerRecord[], linerId: number | null | undefined): string | undefined {
+  return linerId == null ? undefined : liners.find(liner => liner.lin_id === linerId)?.name
+}
+
 export interface TradeLaneRecord {
   trln_id: number
   trln_name: string

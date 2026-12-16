@@ -2,7 +2,7 @@
 import React from "react"
 import { ChevronRight } from "lucide-react"
 import type { Booking, LinerRecord, ReleaseOrderFields } from "../../../types"
-import type { QuotationOptionRow, UnsentQuotation } from "../../../api"
+import type { QuotationOptionRow, UnsentQuotation, HsCodeRecord, PackageTypeRecord } from "../../../api"
 import type { CompletedRateRequest, BackendValidationResult } from "../../../types"
 import type { WorkspaceItem, BlContainerRow, MblContainerRow, QuotationOptionOverride } from "./types"
 import { buildRateSection } from "./utils"
@@ -56,9 +56,14 @@ export interface InlineStepFormsProps {
   kycDocSvatCert: string; setKycDocSvatCert: (v: string) => void
   kycDocTinCert: string; setKycDocTinCert: (v: string) => void
   kycDocForm20: string; setKycDocForm20: (v: string) => void
+  kycAddrLine1: string; setKycAddrLine1: (v: string) => void
+  kycAddrLine2: string; setKycAddrLine2: (v: string) => void
+  kycCountryCode: string; setKycCountryCode: (v: string) => void
+  kycPostalCode: string; setKycPostalCode: (v: string) => void
+  kycInttraCompanyId: string; setKycInttraCompanyId: (v: string) => void
   customerDecision: "accepted" | "rejected"; setCustomerDecision: (v: "accepted" | "rejected") => void
   quotationOptions: QuotationOptionRow[]; quotationOptionsLoading: boolean
-  selectedOptionRateId: number | null; setSelectedOptionRateId: (v: number | null) => void
+  acceptedOptionIds: Record<number, number>; setAcceptedOptionIds: React.Dispatch<React.SetStateAction<Record<number, number>>>
   selectedRateOptionIds: Set<number>; setSelectedRateOptionIds: React.Dispatch<React.SetStateAction<Set<number>>>
   bestRateOptionId: number | null; setBestRateOptionId: (v: number | null) => void
   optionOverrides: Record<number, QuotationOptionOverride>; setOptionOverrides: React.Dispatch<React.SetStateAction<Record<number, QuotationOptionOverride>>>
@@ -153,6 +158,8 @@ export interface InlineStepFormsProps {
   bkSpecificRouting: string; setBkSpecificRouting: (v: string) => void
   bkRaNumber: string; setBkRaNumber: (v: string) => void
   formNote: string; setFormNote: (v: string) => void
+  hsCodes: HsCodeRecord[]
+  packageTypes: PackageTypeRecord[]
   linerList: LinerRecord[]
   bookings: Booking[]
   vesselSchedules: import("../../../types").VesselSchedule[]

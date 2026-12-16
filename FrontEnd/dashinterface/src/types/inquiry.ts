@@ -85,7 +85,7 @@ export interface ContainerLine {
   containerType: ContainerType
   quantity: number
   weight: number | ''
-  commodityType: CommodityType
+  commodityType: string
   commodityName: string
   destination: string
   isFcl: boolean
@@ -97,6 +97,7 @@ export interface ContainerLine {
   address?: string           // door-delivery address (distinct from zip code)
   hs_code?: string           // commodity HS tariff code (CommodityNew.hs_code)
   description?: string       // commodity description (CommodityNew.description)
+  internal_reference?: string // PO number or internal reference
   com_id?: number            // backend commodity row PK - required for PATCH /commodities/{com_id}
   cont_id?: number           // backend container row PK - required for PATCH /containers/{cont_id}
 }
@@ -105,7 +106,7 @@ export const emptyContainerLine = (): ContainerLine => ({
   containerType: '20GP',
   quantity: 1,
   weight: '',
-  commodityType: 'Miscellaneous manufactured articles - furniture, toys',
+  commodityType: '',
   commodityName: '',
   destination: '',
   isFcl: true,
@@ -131,7 +132,7 @@ export interface Inquiry {
   followup_note?: string
   workflow_stage?: WorkflowStage
   priority?: InquiryPriority        // settable at creation, changeable mid-workflow
-  commodity_type?: CommodityType     // cargo commodity classification
+  commodity_type?: string             // cargo commodity classification (HS description or legacy category)
   container_type?: ContainerType     // structured container size/type
   container_qty?: number             // number of containers requested
   cargo_weight?: number              // cargo weight in kg

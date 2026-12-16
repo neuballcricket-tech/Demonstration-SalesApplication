@@ -88,7 +88,7 @@ describe('Workspace', () => {
     submit.focus()
     await user.keyboard('{Enter}{Enter}')
     expect(api.apiUpdateKycStage).toHaveBeenCalledTimes(1)
-    expect(api.apiUpdateKycStage).toHaveBeenCalledWith(24, 'kyc_completed')
+    expect(api.apiUpdateKycStage).toHaveBeenCalledWith(24, 'kyc_approved')
     // Not dismissable while the request is in flight
     expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()

@@ -1,6 +1,6 @@
 import { AlertTriangle } from 'lucide-react'
 import { cn } from '../../../lib/cn'
-import type { QuickCommand } from './commands'
+import { optionId, type QuickCommand } from './commands'
 
 interface SlashMenuProps {
   /** The listbox's id, which the message box points at. */
@@ -15,8 +15,6 @@ interface SlashMenuProps {
   emptyText: string
   onPick: (command: QuickCommand) => void
 }
-
-export const optionId = (menuId: string, commandId: string) => `${menuId}-${commandId}`
 
 /** The role's commands, opened from the "/" button or by typing "/" in the message box. */
 export default function SlashMenu({ id, commands, activeIndex, unavailable, emptyText, onPick }: SlashMenuProps) {

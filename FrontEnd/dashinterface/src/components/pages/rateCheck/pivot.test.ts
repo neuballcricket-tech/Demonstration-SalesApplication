@@ -33,18 +33,23 @@ describe('route rates', () => {
   const data = {
     9102: { schedule, tariff_rates: [rate(511, '20GP', 1500)], fak_rates: [], special_rate: [], vessel_by_vessel_rate: [], nac: [], contracted_rates: [] },
     route_rates: {
-      tariff_rates: [rate(700, '40HC', 2100), rate(700, '40HC', 2100)], fak_rates: [rate(701, '20GP', 1300)],
+      tariff_rates: [rate(700, '40HC', 2100), rate(700, '40HC', 2100)], fak_rates: [{ ...rate(701, '20GP', 1300), lin_id: 2 }],
       special_rate: [], vessel_by_vessel_rate: [], nac: [], contracted_rates: [],
     },
   } as unknown as AggregateScheduleRatesResponse
 
-  it('adds the route-level rates as one "Route Rates" row after the schedules, once per rate', () => {
-    const { rows, containerTypes, rateTypes } = pivotEnrichedData(data)
-    expect(rows.map(r => r.scheduleId)).toEqual([9102, 'route_rates'])
+  it('groups route-level rates by liner without changing rate selection keys', () => {
+    const { rows, containerTypes, rateTypes } = pivotEnrichedData(data, [
+      { lin_id: 1, name: 'MSC', is_on_intra: false, has_portal: false },
+      { lin_id: 2, name: 'Maersk', is_on_intra: false, has_portal: false },
+    ])
+    expect(rows.map(r => r.scheduleId)).toEqual([9102, 'route_rates', 'route_rates'])
+    expect(rows.map(r => r.linerName)).toEqual(['MSC', 'MSC', 'Maersk'])
+    expect(rows[1].rowKey).not.toBe(rows[2].rowKey)
     const route = rows[1]
-    expect(route).toMatchObject({ linerName: 'Route Rates', vesselName: null, etd: null })
+    expect(route).toMatchObject({ linerName: 'MSC', vesselName: null, etd: null })
     expect(route.rates.Tariff['40HC'].map(c => c.rateId)).toEqual([700])
-    expect(route.rates.FAK['20GP'].map(c => c.rateId)).toEqual([701])
+    expect(rows[2].rates.FAK['20GP'].map(c => c.rateId)).toEqual([701])
     expect(containerTypes).toEqual(['20GP', '40HC'])
     expect(rateTypes).toEqual(['Tariff', 'FAK'])
   })

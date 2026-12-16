@@ -1,5 +1,5 @@
 import type { SBU, DeliveryType, ContainerLine } from '../types'
-import { get, post, patch, del, postFile } from './client'
+import { get, post, patch, del, postFile, getSessionBearerToken } from './client'
 
 // ---------------------------------------------------------------------------
 // Inquiries
@@ -12,6 +12,26 @@ export interface InquiryCreateResult {
   cpid: number
   com_ids: number[]
   cont_ids: number[]
+}
+
+interface InquiryValidationResult {
+  can_submit: boolean
+  issues: { field: string; message: string }[]
+}
+
+async function validateAndCreateInquiry(path: string, payload: object): Promise<InquiryCreateResult> {
+  const token = getSessionBearerToken()
+  const validation = await post<InquiryValidationResult>(`${path}/validate`, payload, undefined, token)
+  if (validation.can_submit !== true) {
+    const messages = (validation.issues ?? []).map(({ field, message }) => {
+      const label = field.replace(/^(containers|commodities)\[(\d+)\]/, (_, group: string, index: string) =>
+        `Container ${Number(index) + 1}${group === 'commodities' ? ' commodity' : ''}`,
+      )
+      return label ? `${label}: ${message}` : message
+    })
+    throw new Error(messages.join('\n') || 'The inquiry did not pass validation.')
+  }
+  return post<InquiryCreateResult>(path, payload, undefined, token)
 }
 
 // Shape returned by GET /inquiries/inquiries and GET /inquiries/inquiries/{inq_id}
@@ -45,6 +65,7 @@ export interface InquiryRow {
   address: string | null
   is_fully_loaded: boolean
   free_time: string | null
+  internal_reference: string | null
 }
 
 /**
@@ -144,6 +165,7 @@ export function apiCreateInquiry(data: {
       temperature:     c.temperature ?? undefined,
       free_time:       c.freeTime !== '' ? String(c.freeTime) : undefined,
       is_fully_loaded: c.isFcl,  // TODO: doorAgents (c.doorAgents) has no backend field
+      internal_reference: c.internal_reference || undefined,
     }))
   } else {
     // Single-container shorthand path
@@ -188,7 +210,7 @@ export function apiCreateInquiry(data: {
     containers: beContainers,
   }
 
-  return post<InquiryCreateResult>('/inquiries/inquiries-new-new', payload)
+  return validateAndCreateInquiry('/inquiries/inquiries-new-new', payload)
 }
 
 // ---------------------------------------------------------------------------
@@ -242,6 +264,7 @@ function buildInquiryAndContainers(data: {
       temperature:     c.temperature ?? undefined,
       free_time:       c.freeTime !== '' ? String(c.freeTime) : undefined,
       is_fully_loaded: c.isFcl,
+      internal_reference: c.internal_reference || undefined,
     })),
   }
 }
@@ -276,7 +299,7 @@ export function apiCreateInquiryOldNew(data: {
 
   const { inquiry, commodities, beContainers } = buildInquiryAndContainers(data)
 
-  return post<InquiryCreateResult>('/inquiries/inquiries-old-new', {
+  return validateAndCreateInquiry('/inquiries/inquiries-old-new', {
     cli_id: data.cli_id,
     contact: {
       name:        data.contact_person      ?? '',
@@ -314,7 +337,7 @@ export function apiCreateInquiryOldOld(data: {
 }): Promise<InquiryCreateResult> {
   const { inquiry, commodities, beContainers } = buildInquiryAndContainers(data)
 
-  return post<InquiryCreateResult>('/inquiries/inquiries-old-old', {
+  return validateAndCreateInquiry('/inquiries/inquiries-old-old', {
     cli_id: data.cli_id,
     cp_id:  data.cp_id,
     inquiry,
@@ -387,6 +410,7 @@ export function apiPatchContainer(inq_id: number, cont_id: number, data: {
   zip_code?: string
   is_fully_loaded?: boolean
   free_time?: string
+  internal_reference?: string
 }): Promise<Record<string, unknown>> {
   return patch<Record<string, unknown>>(`/inquiries/inquiries/${inq_id}/containers/${cont_id}`, data)
 }

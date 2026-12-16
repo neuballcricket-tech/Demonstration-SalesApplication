@@ -75,6 +75,7 @@ export function renderPrepareQuotationStep(stepCtx: StepContext, actionModal: Wo
             {/* Rate option rows */}
             {pqOptions.map((opt, idx) => {
               const r = opt.rate!
+              const cargo = opt.cont_id == null ? undefined : pqInq.containers?.find(line => line.cont_id === opt.cont_id)
               const isSelected = selectedRateOptionIds.has(opt.option_id)
               const isBest = bestRateOptionId === opt.option_id
               const ovr = optionOverrides[opt.option_id] ?? { margin: 0, isPercentage: true, remark: '' }
@@ -141,8 +142,9 @@ export function renderPrepareQuotationStep(stepCtx: StepContext, actionModal: Wo
                   </div>
 
                   {/* Container type */}
-                  <div className="flex items-center justify-center border-r border-line-soft px-2 py-1.5 text-control text-fg">
-                    {r.container_type || '-'}
+                  <div className="flex flex-col items-center justify-center border-r border-line-soft px-2 py-1.5 text-control text-fg">
+                    {cargo?.containerType || r.container_type || '-'}
+                    {cargo?.commodityType && <span className="block text-label text-fg-muted">{cargo.commodityType}</span>}
                   </div>
 
                   {/* Base rate */}

@@ -1,4 +1,4 @@
-import type { CompletedRateRequestsResponse, SchedulePayload, IncomingRateRequest, AggregateScheduleRatesResponse } from '../types'
+import type { CompletedRateOption, CompletedRateRequest, CompletedRateRequestsResponse, SchedulePayload, IncomingRateRequest, AggregateScheduleRatesResponse } from '../types'
 import { get, post, patch, del } from './client'
 
 // ---------------------------------------------------------------------------
@@ -48,7 +48,7 @@ export function apiPatchRateRequestCs(requestId: number, data: {
 export function apiPatchRateRequestProc(requestId: number, data: {
   is_given?: boolean
   remark: string
-  options?: { rate_type: string; rate_id: number; schedule_id?: number }[]
+  options?: { cont_id: number; rate_type: string; rate_id: number; schedule_id?: number }[]
 }): Promise<Record<string, unknown>> {
   return patch<Record<string, unknown>>(`/rate-requests/${requestId}/proc`, data)
 }
@@ -91,6 +91,7 @@ export interface RateRequestOptionRecord {
 
 /** Add a rate option to a request. Backend auto-advances workflow to quotation_prep. */
 export function apiAddRateRequestOption(requestId: number, data: {
+  cont_id: number
   request_id: number
   rate_type: string
   rate_id: number
@@ -118,6 +119,19 @@ export function apiDeleteRateRequestOption(requestId: number, optionId: number):
  * Returns requests with is_given=true at quotation_prep stage for the current user,
  * with full rate details attached to each option.
  */
-export function apiFetchCompletedRateRequests(): Promise<CompletedRateRequestsResponse> {
-  return get<CompletedRateRequestsResponse>('/rate-requests/completed-for-quoting')
+type CompletedRateRequestRow = Omit<CompletedRateRequest, 'options'> & {
+  options?: CompletedRateOption[]
+  containers?: { cont_id: number; options: CompletedRateOption[] }[]
+}
+
+export async function apiFetchCompletedRateRequests(): Promise<CompletedRateRequestsResponse> {
+  const { requests } = await get<{ requests: CompletedRateRequestRow[] }>('/rate-requests/completed-for-quoting')
+  return {
+    requests: requests.map(({ containers, options, ...request }) => ({
+      ...request,
+      options: containers?.flatMap(({ cont_id, options: containerOptions }) =>
+        containerOptions.map(option => ({ ...option, cont_id })),
+      ) ?? options ?? [],
+    })),
+  }
 }
