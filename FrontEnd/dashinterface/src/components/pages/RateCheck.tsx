@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, ChevronRight, FileText, Send } from 'lucide-react'
 import {
   type Inquiry, type Customer, type ContainerLine, type LinerRecord,
-  type WorkflowStage, type ActivityEntry,
+  type WorkflowStage, type ActivityEntry, type AggregateRate,
   type SchedulePayload, type IncomingRateRequest, type RouteRatesEntry,
   linerDisplay,
 } from '../../types'
@@ -647,7 +647,7 @@ export default function RateCheck({
         : Object.values(aggregate ?? {}).find(row => Number(row.schedule?.schedule_id) === selection.scheduleId)
       const rate = entry?.[selection.rateType as keyof RouteRatesEntry]?.find(row => row.rate_id === selection.rateId)
       if (!addOptions(selection.rateType, selection.rateId, rate?.container_type ?? null,
-        rate?.destination ?? entry?.schedule?.destination_unloc ?? null, selection.scheduleId)) {
+        (rate && 'destination' in rate ? (rate as AggregateRate).destination : null) ?? entry?.schedule?.destination_unloc ?? null, selection.scheduleId)) {
         onFlash('A selected schedule rate does not match a saved inquiry container type and destination.')
         return
       }
