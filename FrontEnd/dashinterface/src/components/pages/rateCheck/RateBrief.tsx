@@ -161,7 +161,7 @@ export function renderRateBrief(ctx: RateCheckRenderContext) {
                   <span className="text-fg-muted"> → </span>
                   <span className="font-semibold">{c.destination || dest}</span>
                   {(c.commodityName || c.commodityType) && (
-                    <span className="text-fg-label"> — {c.commodityName || c.commodityType}</span>
+                    <span className="text-fg-label"> - {c.commodityName || c.commodityType}</span>
                   )}
                 </div>
               ))}

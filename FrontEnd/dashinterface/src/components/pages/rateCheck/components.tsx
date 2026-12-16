@@ -60,9 +60,9 @@ export function InquiryDetailsPanel({ inquiry, container, custData, dest, contai
           <table className="w-full border-collapse text-label">
             <thead>
               <tr className="text-fg-muted">
-                <th className="pb-1 pr-1 text-left font-normal">Dest</th>
-                <th className="pb-1 pr-1 text-left font-normal">Type</th>
-                <th className="pb-1 pr-1 text-right font-normal">Qty</th>
+                <th className="pr-1 pb-1 text-left font-normal">Dest</th>
+                <th className="pr-1 pb-1 text-left font-normal">Type</th>
+                <th className="pr-1 pb-1 text-right font-normal">Qty</th>
                 <th className="pb-1 text-left font-normal">Commodity</th>
               </tr>
             </thead>
