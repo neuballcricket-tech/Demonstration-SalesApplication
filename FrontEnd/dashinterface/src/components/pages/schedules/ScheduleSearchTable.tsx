@@ -26,7 +26,7 @@ function AdhocRateSummary({ rates }: { rates: AdhocRateFields[] }) {
     return (
       <div className="flex flex-col items-center gap-0.5">
         {rates.map((r, i) => (
-          <span key={i} className="font-semibold text-success whitespace-nowrap">
+          <span key={i} className="font-semibold whitespace-nowrap text-success">
             {r.container_type ?? '?'}: {formatMoney(r.rate, 'USD')}
           </span>
         ))}
@@ -37,7 +37,7 @@ function AdhocRateSummary({ rates }: { rates: AdhocRateFields[] }) {
   const title = rates.map(r => `${r.container_type ?? '?'}: ${formatMoney(r.rate, 'USD')}`).join('\n')
   return (
     <Tooltip content={<span className="whitespace-pre-line">{title}</span>}>
-      <span className="font-semibold text-success cursor-default">{rates.length} rates</span>
+      <span className="cursor-default font-semibold text-success">{rates.length} rates</span>
     </Tooltip>
   )
 }

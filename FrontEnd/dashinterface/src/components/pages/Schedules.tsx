@@ -175,7 +175,7 @@ function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage }: {
       const d = r.destinationCity || r.destination || '-'; destinations.set(d, (destinations.get(d) ?? 0) + 1)
     }
     return { carriers, cutoffs, origins, destinations }
-  }, [rows]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rows])
 
   const filtered = useMemo(() => {
     if (!fCarrier.size && !fCutoff.size && !fOrigin.size && !fDest.size) return rows
@@ -186,7 +186,7 @@ function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage }: {
       if (fDest.size && !fDest.has(r.destinationCity || r.destination || '-')) return false
       return true
     })
-  }, [rows, fCarrier, fCutoff, fOrigin, fDest]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rows, fCarrier, fCutoff, fOrigin, fDest])
 
   const activeCount = [fCarrier, fCutoff, fOrigin, fDest].filter(s => s.size > 0).length
   const clearAll = () => { setFCarrier(new Set()); setFCutoff(new Set()); setFOrigin(new Set()); setFDest(new Set()); setOpenFilter(null) }

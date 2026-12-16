@@ -3,7 +3,7 @@ import { Loader2, Plus, Save, X } from 'lucide-react'
 import type { AdhocRateFields } from '../../../api'
 import type { OceanSchedule } from '../../../types'
 import { CONTAINER_TYPES, CONTAINER_TYPE_LABELS } from '../../../types'
-import { Button, DatePicker, Field, Modal, NumberInput, Textarea } from '../../ui'
+import { Button, DatePicker, Field, Modal, NumberInput, Select, Textarea, type Option } from '../../ui'
 
 const fmtDate = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })
 
@@ -110,12 +110,12 @@ export default function AdhocRateModal({ schedule, initial, saving, onClose, onS
         {schedule.originDepartureDate ? ` · ETD ${fmtDate(schedule.originDepartureDate)}` : ''}
       </p>
 
-      <div className="flex flex-col gap-3 mt-1">
+      <div className="mt-1 flex flex-col gap-3">
         {lines.map((line, idx) => {
           const isDuplicate = line.container_type
             && usedTypes.indexOf(line.container_type) !== idx
           return (
-            <div key={idx} className="rounded-card border border-line p-3 flex flex-col gap-2">
+            <div key={idx} className="flex flex-col gap-2 rounded-card border border-line p-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-label font-semibold text-fg-muted">
                   Rate {idx + 1}
@@ -134,17 +134,13 @@ export default function AdhocRateModal({ schedule, initial, saving, onClose, onS
               <div className="grid grid-cols-3 gap-x-3 gap-y-2">
                 <Field label="Container Type" required>
                   {ids => (
-                    <select
+                    <Select
                       {...ids}
                       value={line.container_type}
-                      onChange={e => updateLine(idx, { container_type: e.target.value })}
-                      className="ui-control w-full rounded-control border border-line bg-surface px-2 text-control text-fg h-8"
-                    >
-                      <option value="">Select...</option>
-                      {CONTAINER_TYPES.map(c => (
-                        <option key={c} value={c}>{CONTAINER_TYPE_LABELS[c]}</option>
-                      ))}
-                    </select>
+                      onChange={v => updateLine(idx, { container_type: v })}
+                      placeholder="Select..."
+                      options={CONTAINER_TYPES.map(c => ({ value: c, label: CONTAINER_TYPE_LABELS[c] }) as Option)}
+                    />
                   )}
                 </Field>
                 <Field label="Rate (USD)" required>
@@ -166,7 +162,7 @@ export default function AdhocRateModal({ schedule, initial, saving, onClose, onS
                 {ids => <Textarea {...ids} rows={1} value={line.remark} onChange={e => updateLine(idx, { remark: e.target.value })} placeholder="Any notes..." />}
               </Field>
               {isDuplicate && (
-                <p className="m-0 text-label text-danger">Duplicate container type — each type can only appear once.</p>
+                <p className="m-0 text-label text-danger">Duplicate container type - each type can only appear once.</p>
               )}
             </div>
           )

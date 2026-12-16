@@ -59,7 +59,7 @@ export function SelectablePivotRateTable({ pivot, selectedIds, selectedScheduleI
       const d = r.destinationCity || r.destination || '-'; destinations.set(d, (destinations.get(d) ?? 0) + 1)
     }
     return { carriers, origins, destinations }
-  }, [rows]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rows])
 
   const filtered = useMemo(() => {
     if (!fCarrier.size && !fOrigin.size && !fDest.size) return rows

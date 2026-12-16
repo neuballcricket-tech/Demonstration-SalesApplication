@@ -243,7 +243,7 @@ export default function RateCheck({
         .then(incoming => {
           console.log('[RateCheck] incoming rate requests:', incoming.length, 'looking for inq_id:', inquiry.inq_id)
           // Use == for loose comparison in case of string/number mismatch
-          const match = incoming.find(r => r.inq_id == inquiry.inq_id) // eslint-disable-line eqeqeq
+          const match = incoming.find(r => r.inq_id == inquiry.inq_id)
           if (match) {
             setIncomingRows(incoming.filter(row => row.request_id === match.request_id))
             console.log('[RateCheck] matched incoming request:', match.request_id, 'schedules:', match.schedule_details?.length ?? 0)
