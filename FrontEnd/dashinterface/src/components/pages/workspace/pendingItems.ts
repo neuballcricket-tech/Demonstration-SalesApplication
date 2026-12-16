@@ -62,7 +62,8 @@ export function buildPendingItems({
         }]
       const [container] = containers
       const containerLabel = containers.map(c => `${c.quantity}x ${c.containerType}`).join(', ')
-      const routeLabel = `${inq.origin} → ${container.destination || inq.destination}`
+      const dests = [...new Set(containers.map(c => c.destination).filter(Boolean))]
+      const routeLabel = `${inq.origin} → ${dests.join(', ') || inq.destination}`
 
       let title: string
       let actionKind: string

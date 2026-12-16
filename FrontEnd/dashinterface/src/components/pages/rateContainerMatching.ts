@@ -4,7 +4,7 @@ type RateContainer = {
   destination?: string | null
 }
 
-function normalizeCode(value: string | null | undefined): string {
+export function normalizeCode(value: string | null | undefined): string {
   return value?.replace(/[\s']/g, '').toUpperCase() ?? ''
 }
 

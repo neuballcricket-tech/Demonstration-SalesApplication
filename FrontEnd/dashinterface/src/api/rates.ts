@@ -527,3 +527,33 @@ export function combinedToAggregateResponse(
 
   return result as AggregateScheduleRatesResponse
 }
+
+/**
+ * Merge multiple CombinedRatesResponse objects (one per destination) into
+ * a single response.  Schedules are concatenated; route_rates arrays are
+ * concatenated per rate-type key.
+ */
+export function mergeCombinedResponses(
+  responses: CombinedRatesResponse[],
+): CombinedRatesResponse {
+  if (responses.length <= 1) {
+    return responses[0] ?? {
+      schedules: [],
+      route_rates: { tariff_rates: [], fak_rates: [], special_rate: [], vessel_by_vessel_rate: [], nac: [], contracted_rates: [], adhoc_rates: [] },
+    }
+  }
+  const schedules = responses.flatMap(r => r.schedules)
+  const rr = responses.map(r => r.route_rates)
+  return {
+    schedules,
+    route_rates: {
+      tariff_rates: rr.flatMap(r => r.tariff_rates),
+      fak_rates: rr.flatMap(r => r.fak_rates),
+      special_rate: rr.flatMap(r => r.special_rate),
+      vessel_by_vessel_rate: rr.flatMap(r => r.vessel_by_vessel_rate),
+      nac: rr.flatMap(r => r.nac),
+      contracted_rates: rr.flatMap(r => r.contracted_rates),
+      adhoc_rates: rr.flatMap(r => r.adhoc_rates),
+    },
+  }
+}

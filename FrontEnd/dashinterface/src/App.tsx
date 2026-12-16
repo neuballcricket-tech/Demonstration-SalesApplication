@@ -32,7 +32,7 @@ import {
   apiGetHsCodes, type HsCodeRecord,
   apiGetPackageTypes, type PackageTypeRecord,
 } from './api'
-import { mapInquiryRows } from './app/mappers'
+import { mapInquiryResponses } from './app/mappers'
 import { fetchWorkspaceBookings, loadFailed, tryLoad } from './app/loaders'
 import { createSalesRecordActions } from './app/actions/salesRecords'
 import { createBookingActions } from './app/actions/bookings'
@@ -86,7 +86,7 @@ export default function App() {
         )
       }, loadFailed('loadAppData', 'clients and carriers'))
 
-    const inquiriesLoad = tryLoad('loadAppData', 'inquiries', apiFetchAllInquiries().then(rows => setInquiries(mapInquiryRows(rows))))
+    const inquiriesLoad = tryLoad('loadAppData', 'inquiries', apiFetchAllInquiries().then(rows => setInquiries(mapInquiryResponses(rows))))
     void inquiriesLoad.then(() => setInitState('ready'))
 
     reportLoadFailures([
@@ -311,7 +311,7 @@ export default function App() {
 
   const refreshData = () => {
     reportLoadFailures([
-      tryLoad('refreshData', 'inquiries', apiFetchAllInquiries().then(rows => setInquiries(mapInquiryRows(rows)))),
+      tryLoad('refreshData', 'inquiries', apiFetchAllInquiries().then(rows => setInquiries(mapInquiryResponses(rows)))),
       refreshBookings(),
       loadWorkspaceLists('refreshData', false),
     ], refreshData)

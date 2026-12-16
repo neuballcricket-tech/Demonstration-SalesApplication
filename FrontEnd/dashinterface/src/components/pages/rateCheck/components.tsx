@@ -31,6 +31,10 @@ export function InquiryDetailsPanel({ inquiry, container, custData, dest, allCon
   allContainers: { qty: number; type: string }[]
   containerLabel: string
 }) {
+  const containers = inquiry.containers && inquiry.containers.length > 0
+    ? inquiry.containers
+    : null
+
   return (
     <div className="mr-6 flex w-[248px] shrink-0 flex-col gap-3.5 border-r border-line-soft pr-5">
       <div className="text-label font-bold tracking-label text-fg-muted uppercase">
@@ -44,34 +48,45 @@ export function InquiryDetailsPanel({ inquiry, container, custData, dest, allCon
       </div>
 
       <div>
-        <div className={DETAIL_LABEL}>Route</div>
+        <div className={DETAIL_LABEL}>Origin</div>
         <div className={DETAIL_VALUE}>{inquiry.origin}</div>
-        <div className="my-0.5 ml-0.5 text-label text-fg-muted">↓</div>
-        <div className={DETAIL_VALUE}>{dest}</div>
       </div>
 
+      {/* Container breakdown: tabular when multi-container, simple when single */}
       <div>
         <div className={DETAIL_LABEL}>
-          {allContainers.length > 1 ? 'Containers' : 'Container'}
+          {(containers ? containers.length : 1) > 1 ? 'Containers' : 'Container'}
         </div>
-        {inquiry.containers && inquiry.containers.length > 0 ? (
-          <div className="flex flex-col gap-1">
-            {inquiry.containers.map((c, ci) => (
-              <div key={ci}>
-                <div className={DETAIL_VALUE}>{c.quantity}x {c.containerType}</div>
-                {c.commodityType && <div className={DETAIL_META}>{c.commodityType}</div>}
-                {c.weight && <div className="mt-px text-label text-fg-muted">{c.weight} kg</div>}
-              </div>
-            ))}
-          </div>
+        {containers ? (
+          <table className="w-full border-collapse text-label">
+            <thead>
+              <tr className="text-fg-muted">
+                <th className="pb-1 pr-1 text-left font-normal">Dest</th>
+                <th className="pb-1 pr-1 text-left font-normal">Type</th>
+                <th className="pb-1 pr-1 text-right font-normal">Qty</th>
+                <th className="pb-1 text-left font-normal">Commodity</th>
+              </tr>
+            </thead>
+            <tbody>
+              {containers.map((c, ci) => (
+                <tr key={ci} className="border-t border-line-soft text-fg">
+                  <td className="py-1 pr-1 font-semibold">{c.destination || dest || '-'}</td>
+                  <td className="py-1 pr-1">{c.containerType}</td>
+                  <td className="py-1 pr-1 text-right">{c.quantity}</td>
+                  <td className="truncate py-1 text-fg-muted">{c.commodityType || '-'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         ) : (
           <>
             <div className={DETAIL_VALUE}>{containerLabel || '-'}</div>
+            {dest && <div className={DETAIL_META}>→ {dest}</div>}
             {(container?.commodityType || inquiry.commodity_type) && (
               <div className={DETAIL_META}>{container?.commodityType || inquiry.commodity_type}</div>
             )}
             {(container?.weight || inquiry.cargo_weight) && (
-              <div className="mt-px text-label text-fg-muted">{container?.weight || inquiry.cargo_weight}</div>
+              <div className="mt-px text-label text-fg-muted">{container?.weight || inquiry.cargo_weight} kg</div>
             )}
           </>
         )}

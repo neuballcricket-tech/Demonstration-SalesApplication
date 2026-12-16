@@ -274,10 +274,13 @@ describe('App toast over a dialog', () => {
 describe('App inquiry mapping', () => {
   const MISC = 'Miscellaneous manufactured articles - furniture, toys'
   const OLD_MISC = MISC.replace(' - ', ` ${String.fromCharCode(0x2014)} `)
-  const row = (inq_id: number, commodity_type: string | null, over: object = {}) => ({
+  const row = (inq_id: number, commodity_type: string | null, commodity_name: string | null = null) => ({
     inq_id, cli_id: 1, rfq_ref: null, workflow_stage: 'quotation_prep', kyc_completed: true, name: `Client ${inq_id}`, sbu: 'Ocean Exports',
-    origin: 'LKCMB', destination: 'DEHAM', service_mode: 'PORT_TO_PORT', com_id: inq_id * 10, cont_id: inq_id * 100, commodity_type,
-    container_type: '20GP', qty: 1, is_fully_loaded: true, ...over,
+    origin: 'LKCMB', service_mode: 'PORT_TO_PORT',
+    commodities: [{
+      com_id: inq_id * 10, commodity_type, commodity_name, hs_code: null, commodity_weight: null,
+      containers: [{ cont_id: inq_id * 100, container_type: '20GP', qty: 1, destination: 'DEHAM', is_fully_loaded: true, temperature: null, zip_code: null, address: null, free_time: null, internal_reference: null }],
+    }],
   })
   const writes: Array<{ method?: string; path: string; body: Record<string, unknown> }> = []
 
@@ -285,7 +288,7 @@ describe('App inquiry mapping', () => {
     writes.length = 0
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const free = `Own words ${String.fromCharCode(0x2014)} typed by hand`
-    const rows = [row(1, OLD_MISC, { commodity_name: free }), row(2, MISC), row(3, free), row(4, 'General'), row(5, null), row(6, 'Textile')]
+    const rows = [row(1, OLD_MISC, free), row(2, MISC), row(3, free), row(4, 'General'), row(5, null), row(6, 'Textile')]
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       const path = new URL(url, 'http://localhost').pathname
       if (init?.method && init.method !== 'GET') writes.push({ method: init.method, path, body: JSON.parse(String(init.body ?? '{}')) })
@@ -562,7 +565,7 @@ describe('App booking queues and saves', () => {
   })
 
   it('maps the new backend workflow stages; an unknown stage is left unset instead of becoming rate-check', async () => {
-    const inq = (inq_id: number, workflow_stage: string) => ({ inq_id, cli_id: 3, name: 'Acme', origin: 'LKCMB', destination: 'DEHAM', workflow_stage })
+    const inq = (inq_id: number, workflow_stage: string) => ({ inq_id, cli_id: 3, name: 'Acme', origin: 'LKCMB', workflow_stage, commodities: [] as never[] })
     body['GET /inquiries/inquiries'] = [inq(1, 'booking_confirmed'), inq(2, 'release_order_received'), inq(3, 'pre_alert_sent'), inq(4, 'stage_from_the_future')]
     renderApp()
     await waitFor(() => expect(screen.getByTestId('stages')).toHaveTextContent('booking-confirmed,release-order-received,pre-alert-sent,none'))
@@ -604,8 +607,8 @@ describe('App booking queues and saves', () => {
 
   it('attaches a release order after the backend saved it, and refuses the customer handoff before one exists', async () => {
     const user = userEvent.setup()
-    body['GET /inquiries/inquiries'] = [{ inq_id: 40, cli_id: 3, name: 'Acme', origin: 'LKCMB', destination: 'DEHAM', workflow_stage: 'booking_request' }]
-    body['GET /inquiries/inquiries/40'] = [{ inq_id: 40, workflow_stage: 'release_order_received' }]
+    body['GET /inquiries/inquiries'] = [{ inq_id: 40, cli_id: 3, name: 'Acme', origin: 'LKCMB', workflow_stage: 'booking_request', commodities: [] as never[] }]
+    body['GET /inquiries/inquiries/40'] = [{ inq_id: 40, origin: 'LKCMB', workflow_stage: 'release_order_received', commodities: [] as never[] }]
     renderApp()
     await shownBookings(3)
 
@@ -751,7 +754,7 @@ describe('App sign-in', () => {
     sessionStorage.clear()
   })
 
-  const rows = [{ inq_id: 1, cli_id: 1, name: 'Client 1', origin: 'LKCMB', destination: 'DEHAM', service_mode: 'PORT_TO_PORT', com_id: 10, cont_id: 100, commodity_type: 'General', container_type: '20GP', qty: 1, is_fully_loaded: true }]
+  const rows = [{ inq_id: 1, cli_id: 1, name: 'Client 1', origin: 'LKCMB', service_mode: 'PORT_TO_PORT', commodities: [{ com_id: 10, commodity_type: 'General', commodity_name: null, hs_code: null, commodity_weight: null, containers: [{ cont_id: 100, container_type: '20GP', qty: 1, destination: 'DEHAM', is_fully_loaded: true, temperature: null, zip_code: null, address: null, free_time: null, internal_reference: null }] }] }]
   const stubBackend = () => {
     const fetchMock = vi.fn(async (url: string) => {
       const path = new URL(url, 'http://localhost').pathname
@@ -883,8 +886,11 @@ describe('App sign-out', () => {
 
 describe('App routes', () => {
   const row = (inq_id: number, workflow_stage: string) => ({
-    inq_id, cli_id: 1, name: `Client ${inq_id}`, origin: 'LKCMB', destination: 'DEHAM', service_mode: 'PORT_TO_PORT', workflow_stage,
-    com_id: inq_id * 10, cont_id: inq_id * 100, commodity_type: 'General', container_type: '20GP', qty: 1, is_fully_loaded: true,
+    inq_id, cli_id: 1, name: `Client ${inq_id}`, origin: 'LKCMB', service_mode: 'PORT_TO_PORT', workflow_stage,
+    commodities: [{
+      com_id: inq_id * 10, commodity_type: 'General', commodity_name: null, hs_code: null, commodity_weight: null,
+      containers: [{ cont_id: inq_id * 100, container_type: '20GP', qty: 1, destination: 'DEHAM', is_fully_loaded: true, temperature: null, zip_code: null, address: null, free_time: null, internal_reference: null }],
+    }],
   })
   beforeEach(() => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -1158,7 +1164,7 @@ describe('App load failures', () => {
       const path = new URL(url, 'http://localhost').pathname.replace(/^\/api/, '')
       if (failing.has(path)) return new Response('{"detail":"warming up"}', { status: 503, headers: { 'Content-Type': 'application/json' } })
       const body = path === '/inquiries/inquiries'
-        ? [{ inq_id: 1, cli_id: 1, name: 'Client 1', origin: 'LKCMB', destination: 'DEHAM', workflow_stage: 'rate_check_in_progress' }]
+        ? [{ inq_id: 1, cli_id: 1, name: 'Client 1', origin: 'LKCMB', workflow_stage: 'rate_check_in_progress', commodities: [] as never[] }]
         : path.endsWith('/completed-for-quoting') ? { requests: [] } : []
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
