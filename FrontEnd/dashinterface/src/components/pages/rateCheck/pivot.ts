@@ -67,7 +67,16 @@ const adhocToAgg = (arr: AdhocAggregateRate[] | undefined): AggregateRate[] =>
     special_remark: null,
   }))
 
-export function pivotEnrichedData(data: AggregateScheduleRatesResponse, liners: readonly LinerRecord[] = []): SelectablePivotResult {
+export function pivotEnrichedData(
+  data: AggregateScheduleRatesResponse,
+  liners: readonly LinerRecord[] = [],
+  /**
+   * When set, a rate is only included when this predicate returns true.
+   * Called with the rate's container_type and destination so the pivot
+   * only shows rates that match an inquiry container's type+destination.
+   */
+  rateAllowed?: (containerType: string, destination: string) => boolean,
+): SelectablePivotResult {
   const allCntr = new Set<string>()
   const allRT = new Set<string>()
   const rows: SelectablePivotRow[] = []
@@ -80,9 +89,9 @@ export function pivotEnrichedData(data: AggregateScheduleRatesResponse, liners: 
     const add = (arr: AggregateRate[], rt: string, rtKey: string) => {
       const seen = new Set<number>()
       for (const r of arr) {
-        // Deduplicate by rate_id - backend JOINs can produce repeated rows
         if (seen.has(r.rate_id)) continue
         seen.add(r.rate_id)
+        if (rateAllowed && !rateAllowed(r.container_type, r.destination || s.destination_unloc || '')) continue
         allCntr.add(r.container_type)
         allRT.add(rt)
         if (!rates[rt]) rates[rt] = {}
@@ -133,6 +142,7 @@ export function pivotEnrichedData(data: AggregateScheduleRatesResponse, liners: 
       for (const rate of entries) {
         if (seen.has(rate.rate_id)) continue
         seen.add(rate.rate_id)
+        if (rateAllowed && !rateAllowed(rate.container_type, rate.destination)) continue
 
         const rowKey = JSON.stringify([ROUTE_RATES_KEY, rate.lin_id, rate.origin, rate.destination])
         let row = routeRows.get(rowKey)

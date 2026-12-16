@@ -151,8 +151,27 @@ export function renderRateBrief(ctx: RateCheckRenderContext) {
           <div className={BRIEF_DIVIDER} />
           <div className={BRIEF_SECTION}>Inquiry</div>
           <BriefRow label="Ref:">{inquiry.id}</BriefRow>
-          <BriefRow label="Route:">{inquiry.origin} → {dest}</BriefRow>
-          <BriefRow label="Request:">{inquiry.request}</BriefRow>
+          <BriefRow label="Origin:">{inquiry.origin}</BriefRow>
+          {inquiry.containers && inquiry.containers.length > 1 ? (
+            <div className="mt-1">
+              <div className="mb-0.5 text-label font-semibold text-fg-muted">Shipments</div>
+              {inquiry.containers.map((c, i) => (
+                <div key={i} className="py-0.5 text-control text-fg">
+                  <span className="font-semibold">{c.quantity}x {c.containerType}</span>
+                  <span className="text-fg-muted"> → </span>
+                  <span className="font-semibold">{c.destination || dest}</span>
+                  {(c.commodityName || c.commodityType) && (
+                    <span className="text-fg-label"> — {c.commodityName || c.commodityType}</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <>
+              <BriefRow label="Route:">{inquiry.origin} → {dest}</BriefRow>
+              {inquiry.request && <BriefRow label="Request:">{inquiry.request}</BriefRow>}
+            </>
+          )}
           <BriefRow label="Channel:">{inquiry.channel}</BriefRow>
 
           {/* DB Rates section */}

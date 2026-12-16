@@ -34,8 +34,7 @@ async function validateAndCreateInquiry(path: string, payload: object): Promise<
   return post<InquiryCreateResult>(path, payload, undefined, token)
 }
 
-// Shape returned by GET /inquiries/inquiries and GET /inquiries/inquiries/{inq_id}
-// One row per commodity-container join. cl.name is the client company name.
+// Legacy flat shape (one row per commodity-container join). Kept for reference.
 export interface InquiryRow {
   inq_id: number
   cli_id: number        // backend client PK - used for KYC status lookup
@@ -66,6 +65,50 @@ export interface InquiryRow {
   is_fully_loaded: boolean
   free_time: string | null
   internal_reference: string | null
+}
+
+// Nested shape returned by GET /inquiries/inquiries (since 2026-12-16).
+// One object per inquiry; commodity and container data grouped under commodities[].
+
+export interface InquiryContainerDetail {
+  cont_id: number
+  container_type: string | null
+  temperature: number | null
+  qty: number | null
+  destination: string | null
+  zip_code: string | null
+  address: string | null
+  is_fully_loaded: boolean | null
+  free_time: string | null
+  internal_reference: string | null
+}
+
+export interface InquiryCommodityDetail {
+  com_id: number
+  commodity_name: string | null
+  commodity_type: string | null
+  hs_code: string | null
+  commodity_weight: number | null
+  containers: InquiryContainerDetail[]
+}
+
+export interface InquiryDetailResponse {
+  cli_id: number | null
+  inq_id: number
+  rfq_ref: number | null
+  workflow_stage: string | null
+  name: string | null
+  kyc_completed: boolean | null
+  kyc_stage: string | null
+  sbu: string | null
+  origin: string
+  incoterm: string | null
+  priority: string | null
+  service_mode: string | null
+  cargo_ready_date: string | null
+  preferred_liners: string | null
+  preferred_rate: number | null
+  commodities: InquiryCommodityDetail[]
 }
 
 /**
@@ -348,18 +391,18 @@ export function apiCreateInquiryOldOld(data: {
 
 /**
  * Fetch all inquiries belonging to the current employee.
- * Returns one row per commodity-container join; use mapInquiryRows() to group.
+ * Returns nested InquiryDetailResponse[] (one object per inquiry).
  */
-export function apiFetchAllInquiries(): Promise<InquiryRow[]> {
-  return get<InquiryRow[]>('/inquiries/inquiries')
+export function apiFetchAllInquiries(): Promise<InquiryDetailResponse[]> {
+  return get<InquiryDetailResponse[]>('/inquiries/inquiries')
 }
 
 /**
  * Fetch full detail for a single inquiry by its backend integer ID.
- * Returns one row per commodity-container join; caller must group if needed.
+ * Returns nested InquiryDetailResponse[].
  */
-export function apiFetchInquiry(inq_id: number): Promise<InquiryRow[]> {
-  return get<InquiryRow[]>(`/inquiries/inquiries/${inq_id}`)
+export function apiFetchInquiry(inq_id: number): Promise<InquiryDetailResponse[]> {
+  return get<InquiryDetailResponse[]>(`/inquiries/inquiries/${inq_id}`)
 }
 
 /** Delete an inquiry and all its associated commodities and containers. */
@@ -478,10 +521,10 @@ export function apiCreateWorkflowEntry(inqId: number, initialStage: BackendWorkf
   })
 }
 
-// Fetch a single inquiry from the backend. Returns the same row structure as GET /inquiries/inquiries.
+// Fetch a single inquiry from the backend. Returns nested InquiryDetailResponse[].
 // Used to re-read workflow_stage after backend auto-transitions (rate requests, quotation send, etc.)
-export function apiGetInquiry(inqId: number): Promise<InquiryRow[]> {
-  return get<InquiryRow[]>(`/inquiries/inquiries/${inqId}`)
+export function apiGetInquiry(inqId: number): Promise<InquiryDetailResponse[]> {
+  return get<InquiryDetailResponse[]>(`/inquiries/inquiries/${inqId}`)
 }
 
 // Manual override - PATCHes the workflow row directly.

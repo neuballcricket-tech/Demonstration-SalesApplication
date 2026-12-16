@@ -67,7 +67,8 @@ const COMBINED = {
 const inquiry = {
   id: 'INQ-4', inq_id: 4, cli_id: 3, customer_name: 'TEST-AUDIT-FIX Client (delete me)', origin: 'LKCMB', destination: 'DEHAM',
   containers: [{ cont_id: 10, containerType: '20GP', quantity: 5, destination: 'DEHAM' },
-    { cont_id: 11, containerType: '40HC', quantity: 1, destination: 'DEHAM' }],
+    { cont_id: 11, containerType: '40HC', quantity: 1, destination: 'DEHAM' },
+    { cont_id: 12, containerType: '40GP', quantity: 1, destination: 'DEHAM' }],
   container_type: '20GP', container_qty: 5, request: 'Port-to-Port', channel: 'Email',
 } as unknown as Inquiry
 

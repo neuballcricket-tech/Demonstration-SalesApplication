@@ -1,4 +1,4 @@
-import { matchRateContainers } from './rateContainerMatching'
+import { matchRateContainers, normalizeCode } from './rateContainerMatching'
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, ChevronRight, FileText, Send } from 'lucide-react'
 import {
@@ -8,7 +8,7 @@ import {
   linerDisplay,
 } from '../../types'
 import { useRole } from '../../RoleContext'
-import { apiFetchAllRates, apiGetTradeLanes, apiGetEmployeesDb, apiGetAuthEmployees, apiCreateVesselRate, apiCreateFakRate, apiCreateSpecialRate, apiCreateRateRequest, apiPatchRateRequestProc, apiAddRateRequestOption, apiGetIncomingRateRequests, apiGetAggregateScheduleRates, apiGetCombinedRates, combinedToAggregateResponse, BACKEND_ACTOR_ID } from '../../api'
+import { apiFetchAllRates, apiGetTradeLanes, apiGetEmployeesDb, apiGetAuthEmployees, apiCreateVesselRate, apiCreateFakRate, apiCreateSpecialRate, apiCreateRateRequest, apiPatchRateRequestProc, apiAddRateRequestOption, apiGetIncomingRateRequests, apiGetAggregateScheduleRates, apiGetCombinedRates, combinedToAggregateResponse, mergeCombinedResponses, BACKEND_ACTOR_ID } from '../../api'
 import { Button, Tooltip, uniqueItems, type Option } from '../ui'
 import { formatMoney, sortWithinCurrency } from '../../lib/money'
 import { MR_TAB_LABELS, allInLabel, findLiner, toRateOption, type ManualRateEntry, type ManualRateOption, type ManualRateSave } from './rateCheck/manualRate'
@@ -69,7 +69,13 @@ export default function RateCheck({
 
   // Derived values
   const dest = container?.destination || inquiry.destination
+  const uniqueDests = [...new Set(
+    inquiry.containers && inquiry.containers.length > 0
+      ? inquiry.containers.map(c => c.destination || inquiry.destination).filter(Boolean)
+      : [dest].filter(Boolean),
+  )]
   const contType = container?.containerType || inquiry.container_type
+  const destLabel = uniqueDests.join(', ') || inquiry.destination
   const custData = customers.find(c => c.name.toLowerCase() === inquiry.customer_name.toLowerCase())
   const vesselFieldsReady = mrTab !== 'vessel-spot' || !!(mrVesselName.trim() && mrVoyage.trim() && mrVesselEta && mrVesselEtd && mrFclOpenDate && mrFclCutDate)
   // Case-insensitive liner match (name or SCAC)
@@ -108,16 +114,26 @@ export default function RateCheck({
   const matchingContainers = (type: string | null, destination: string | null) =>
     matchRateContainers(rateContainers, type, destination)
 
+  // Only show rates whose container_type + destination match an inquiry
+  // container so the user cannot select a rate that will fail at submit.
+  const pivotRateAllowed = useMemo(() => {
+    const pairs = new Set(
+      rateContainers.map(c => `${normalizeCode(c.type)}|${normalizeCode(c.destination)}`),
+    )
+    return (containerType: string, destination: string) =>
+      pairs.has(`${normalizeCode(containerType)}|${normalizeCode(destination)}`)
+  }, [rateContainers])
+
   const enrichedPivot = useMemo<SelectablePivotResult>(
-    () => !isProcurement && enrichedData ? pivotEnrichedData(enrichedData, linerList) : { rows: [], rateTypes: [], containerTypes: [] },
-    [isProcurement, enrichedData, linerList],
+    () => !isProcurement && enrichedData ? pivotEnrichedData(enrichedData, linerList, pivotRateAllowed) : { rows: [], rateTypes: [], containerTypes: [] },
+    [isProcurement, enrichedData, linerList, pivotRateAllowed],
   )
   const enrichedEmpty = !isProcurement && enrichedData !== null && enrichedPivot.rows.length === 0
 
   // Aggregate pivot for Procurement tabular view
   const aggregatePivot = useMemo<SelectablePivotResult>(
-    () => isProcurement && aggregateData ? pivotEnrichedData(aggregateData, linerList) : { rows: [], rateTypes: [], containerTypes: [] },
-    [isProcurement, aggregateData, linerList],
+    () => isProcurement && aggregateData ? pivotEnrichedData(aggregateData, linerList, pivotRateAllowed) : { rows: [], rateTypes: [], containerTypes: [] },
+    [isProcurement, aggregateData, linerList, pivotRateAllowed],
   )
 
   const handleToggleGroup = (row: SelectablePivotRow, rateType: string) => {
@@ -174,20 +190,26 @@ export default function RateCheck({
     setDbLoading(true)
     apiFetchAllRates()
       .then(rates => {
-        const o   = (inquiry.origin || '').toLowerCase()
-        const d   = (dest           || '').toLowerCase()
-        const ct  = (contType       || '').replace(/\s/g, '').toLowerCase()
+        const o = (inquiry.origin || '').toLowerCase()
+        // Match ANY destination / container type from the inquiry
+        const allDests = uniqueDests.map(d => d.toLowerCase())
+        const allContTypes = [...new Set(
+          (inquiry.containers?.length
+            ? inquiry.containers.map(c => c.containerType)
+            : [inquiry.container_type ?? '']
+          ).filter(Boolean).map(ct => ct.replace(/\s/g, '').toLowerCase()),
+        )]
 
         const filtered = rates.filter(r => {
           const ro  = (r.origin         ?? '').toLowerCase()
           const rd  = (r.destination    ?? '').toLowerCase()
           const rct = (r.container_type ?? '').replace(/\s/g, '').toLowerCase()
           // 1. Origin match (bidirectional substring)
-          if (o  && ro  && !ro.includes(o)  && !o.includes(ro))   return false
-          // 2. Destination match (bidirectional substring)
-          if (d  && rd  && !rd.includes(d)  && !d.includes(rd))   return false
-          // 3. Container type match
-          if (ct && rct && !rct.includes(ct) && !ct.includes(rct)) return false
+          if (o && ro && !ro.includes(o) && !o.includes(ro)) return false
+          // 2. Destination match - match ANY destination from the inquiry
+          if (allDests.length && rd && !allDests.some(d => rd.includes(d) || d.includes(rd))) return false
+          // 3. Container type match - match ANY container type from the inquiry
+          if (allContTypes.length && rct && !allContTypes.some(ct => rct.includes(ct) || ct.includes(rct))) return false
           // Rates that expire before cargo ready date are still shown - marked with a warning
           return true
         })
@@ -200,15 +222,16 @@ export default function RateCheck({
       .finally(() => setDbLoading(false))
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Auto-fetch combined schedule+rates for CS/Sales
+  // Auto-fetch combined schedule+rates for CS/Sales — one call per unique destination, then merge
   useEffect(() => {
     if (isProcurement) return
     setEnrichedLoading(true)
-    apiGetCombinedRates({
-      origin: inquiry.origin,
-      destination: dest,
-      cli_id: inquiry.cli_id ?? undefined,
-    })
+    Promise.all(
+      uniqueDests.map(destination =>
+        apiGetCombinedRates({ origin: inquiry.origin, destination, cli_id: inquiry.cli_id ?? undefined }),
+      ),
+    )
+      .then(responses => mergeCombinedResponses(responses))
       .then(combinedToAggregateResponse)
       .then(data => { console.log('[RateCheck] enrichedData keys:', Object.keys(data), 'sample schedule_id:', Object.values(data)[0]?.schedule?.schedule_id); setEnrichedData(data) })
       .catch(err => { console.error('[RateCheck] combined rates fetch failed:', err); setEnrichedData({}) })
@@ -547,7 +570,7 @@ export default function RateCheck({
     if (!isProcurement && skipProcurement) {
       try {
         await createCsRateRequest(
-          `Procurement escalation skipped. CS/Sales proceeding directly to quotation for ${inquiry.inq_id}. ${inquiry.origin} → ${dest ?? ''}. ${formNote || ''}`.trim(),
+          `Procurement escalation skipped. CS/Sales proceeding directly to quotation for ${inquiry.inq_id}. ${inquiry.origin} → ${destLabel}. ${formNote || ''}`.trim(),
           true,
         )
       } catch (err) {
@@ -564,7 +587,7 @@ export default function RateCheck({
         ref_id: inquiry.id,
         customer_name: inquiry.customer_name,
         pushed_to: 'Sales',
-        notes: formNote || `${inquiry.origin} → ${dest} - procurement escalation skipped`,
+        notes: formNote || `${inquiry.origin} → ${destLabel} - procurement escalation skipped`,
       })
       onFlash(`${inquiry.id} → Skipped Procurement, sent to Sales`)
       ;(onGoToQuotations ?? onGoBack)()
@@ -573,7 +596,7 @@ export default function RateCheck({
     if (!isProcurement && !hasDbSelections && !hasAggregateSelections) {
       try {
         await createCsRateRequest(
-          `No suitable rates found. Escalating to Procurement for rate sourcing. ${inquiry.inq_id}: ${inquiry.origin} → ${dest ?? ''}. ${formNote || ''}`.trim(),
+          `No suitable rates found. Escalating to Procurement for rate sourcing. ${inquiry.inq_id}: ${inquiry.origin} → ${destLabel}. ${formNote || ''}`.trim(),
           false,
         )
       } catch (err) {
@@ -590,7 +613,7 @@ export default function RateCheck({
         ref_id: inquiry.id,
         customer_name: inquiry.customer_name,
         pushed_to: 'Procurement',
-        notes: formNote || `${inquiry.origin} → ${dest} - escalated to procurement`,
+        notes: formNote || `${inquiry.origin} → ${destLabel} - escalated to procurement`,
       })
       onFlash(`${inquiry.id} → Escalated to Procurement`)
       onGoBack()
@@ -633,7 +656,9 @@ export default function RateCheck({
     const selectedOptions: ScopedOption[] = []
     const addOptions = (rateType: string, rateId: number, type: string | null, destination: string | null, scheduleId?: number) => {
       const containerIds = matchingContainers(type, destination)
-      if (!containerIds.length || !Number.isInteger(rateId) || rateId <= 0) return false
+      if (!containerIds.length || !Number.isInteger(rateId) || rateId <= 0) {
+        return false
+      }
       for (const cont_id of containerIds) {
         selectedOptions.push({ cont_id, rate_type: rateType, rate_id: rateId, ...(scheduleId != null ? { schedule_id: scheduleId } : {}) })
       }
@@ -643,19 +668,39 @@ export default function RateCheck({
     for (const key of selectedAggregateRateIds) {
       const selection = parseAggKey(key)
       if (!selection) continue
-      const entry = selection.scheduleId == null ? aggregate?.[ROUTE_RATES_KEY]
-        : Object.values(aggregate ?? {}).find(row => Number(row.schedule?.schedule_id) === selection.scheduleId)
-      const rate = entry?.[selection.rateType as keyof RouteRatesEntry]?.find(row => row.rate_id === selection.rateId)
-      if (!addOptions(selection.rateType, selection.rateId, rate?.container_type ?? null,
-        (rate && 'destination' in rate ? (rate as AggregateRate).destination : null) ?? entry?.schedule?.destination_unloc ?? null, selection.scheduleId)) {
-        onFlash('A selected schedule rate does not match a saved inquiry container type and destination.')
+
+      // Look up the rate in the aggregate data.  When multiple destinations
+      // share a vessel the same schedule_id can appear in several entries,
+      // so iterate until the rate_id is actually found.
+      let rate: { rate_id: number; container_type: string; destination?: string } | undefined
+      let schedDest: string | null = null
+
+      if (selection.scheduleId == null) {
+        const rr = aggregate?.[ROUTE_RATES_KEY]
+        rate = rr?.[selection.rateType as keyof RouteRatesEntry]?.find(r => r.rate_id === selection.rateId)
+      } else {
+        for (const row of Object.values(aggregate ?? {})) {
+          if (Number(row.schedule?.schedule_id) !== selection.scheduleId) continue
+          const found = row[selection.rateType as keyof RouteRatesEntry]?.find(r => r.rate_id === selection.rateId)
+          if (found) { rate = found; schedDest = row.schedule?.destination_unloc ?? null; break }
+        }
+      }
+
+      // Use || (not ??) so empty-string destinations/types fall back properly
+      const type = rate?.container_type || null
+      const dest = (rate && 'destination' in rate ? (rate as AggregateRate).destination : null) || schedDest || null
+
+      if (!addOptions(selection.rateType, selection.rateId, type, dest, selection.scheduleId)) {
+        const ctrs = rateContainers.map(c => `${c.type}→${c.destination}`).join(', ')
+        onFlash(`Selected rate (${type ?? '?'} / ${dest ?? '?'}) does not match any inquiry container. Your containers: ${ctrs}`)
         return
       }
     }
     for (const rate of selected) {
       const [prefix, id] = rate.id.split(':')
       if (!addOptions(RATE_TYPE_MAP[prefix] ?? prefix, Number(id), rate.container_type, rate.destination)) {
-        onFlash('A selected rate does not match a saved inquiry container type and destination.')
+        const ctrs = rateContainers.map(c => `${c.type}→${c.destination}`).join(', ')
+        onFlash(`Selected rate (${rate.container_type ?? '?'} / ${rate.destination ?? '?'}) does not match any inquiry container. Your containers: ${ctrs}`)
         return
       }
     }
@@ -730,7 +775,7 @@ export default function RateCheck({
     // Advance local state (backend may already have auto-advanced via options above - idempotent)
     onAdvanceWorkflow(inquiry.id, 'quotation-prep')
 
-    const notesParts = [`Customer: ${inquiry.customer_name} (${custData?.tier ?? 'N/A'})`, `Route: ${inquiry.origin} → ${dest}`]
+    const notesParts = [`Customer: ${inquiry.customer_name} (${custData?.tier ?? 'N/A'})`, `Route: ${inquiry.origin} → ${destLabel}`]
     if (selectedAggregateRateIds.size) notesParts.push(`Schedules: ${selectedAggregateRateIds.size} selected`)
     if (manualSummary) notesParts.push(`Manual Rates: ${manualSummary}`)
 
@@ -762,7 +807,7 @@ export default function RateCheck({
       : `Escalated to Procurement for rate sourcing.`
     try {
       const res = await createCsRateRequest(
-        `${schedNote} ${inquiry.inq_id}: ${inquiry.origin} → ${dest ?? ''}. Customer: ${inquiry.customer_name}. ${formNote || ''}`.trim(),
+        `${schedNote} ${inquiry.inq_id}: ${inquiry.origin} → ${destLabel}. Customer: ${inquiry.customer_name}. ${formNote || ''}`.trim(),
         false,
       )
       console.log('[RateCheck] escalation rate request created:', res)
@@ -780,7 +825,7 @@ export default function RateCheck({
       ref_id: inquiry.id,
       customer_name: inquiry.customer_name,
       pushed_to: 'Procurement',
-      notes: formNote || `${inquiry.origin} → ${dest} - escalated to procurement${schedCount > 0 ? ` (${schedCount} schedules)` : ''}`,
+      notes: formNote || `${inquiry.origin} → ${destLabel} - escalated to procurement${schedCount > 0 ? ` (${schedCount} schedules)` : ''}`,
     })
     onFlash(`${inquiry.id} → Escalated to Procurement${schedCount > 0 ? ` (${schedCount} schedules)` : ''}`)
     onGoBack()
@@ -871,7 +916,7 @@ export default function RateCheck({
     mrCancelChargeCurrency, setMrCancelChargeCurrency, mrCommodityType, setMrCommodityType, mrCommodityName,
     setMrCommodityName, mrSurcharges, setMrSurcharges, manualEntries, submitting, linkedSchedule,
     setLinkedSchedule, enrichedData, enrichedLoading, incomingSchedules, incomingRemark, aggregateData,
-    aggregateLoading, selectedAggregateRateIds, selectedScheduleIds, formNote, setFormNote, dest, custData,
+    aggregateLoading, selectedAggregateRateIds, selectedScheduleIds, formNote, setFormNote, dest: destLabel, custData,
     canAddEntry, hasManualEntries, hasDbSelections, hasAggregateSelections, hasScheduleSelections, containerLabel,
     enrichedPivot, aggregatePivot, handleToggleGroup, handleToggleRow, handleToggleSchedule,
     handleAttachManualRate, canReview, addEntryToBrief, removeEntry, handleSubmit, handleEscalate, displayRates,
@@ -902,7 +947,7 @@ export default function RateCheck({
             {mode === 'manual-entry' ? (linkedSchedule ? 'Attach Rate to Schedule' : 'Manual Rate Entry') : mode === 'review' ? 'Review Rate Brief' : 'Rate Check'}
           </div>
           <div className="mt-0.5 text-control text-fg-muted">
-            {inquiry.customer_name} · {inquiry.origin} → {dest}
+            {inquiry.customer_name} · {inquiry.origin} → {uniqueDests.join(', ')}
             {containerLabel && ` · ${containerLabel}`}
           </div>
         </div>

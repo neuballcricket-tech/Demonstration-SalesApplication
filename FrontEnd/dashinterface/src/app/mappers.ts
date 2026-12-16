@@ -5,7 +5,7 @@ import {
 } from '../types'
 import {
   BE_STAGE_TO_FE,
-  type InquiryRow, type BackendBookingRecord, type BackendReleaseOrderRecord,
+  type InquiryRow, type InquiryDetailResponse, type BackendBookingRecord, type BackendReleaseOrderRecord,
 } from '../api'
 // crypto.randomUUID() requires HTTPS (secure context). Fall back for plain HTTP deployments.
 export const uuid = (): string =>
@@ -108,6 +108,64 @@ export function mapInquiryRows(rows: InquiryRow[]): Inquiry[] {
     })
   }
   return result
+}
+
+/**
+ * Converts the nested InquiryDetailResponse[] from GET /inquiries/inquiries into Inquiry[].
+ * Flattens commodities[].containers[] into a flat ContainerLine[], carrying each
+ * commodity's fields (name, type, weight, hs_code) into every container underneath it.
+ */
+export function mapInquiryResponses(responses: InquiryDetailResponse[]): Inquiry[] {
+  return responses.map(r => {
+    const containers: ContainerLine[] = r.commodities.flatMap(com =>
+      com.containers.map(ct => ({
+        containerType: (BE_CONTAINER_TYPE[ct.container_type ?? ''] ?? ct.container_type ?? '20GP') as ContainerLine['containerType'],
+        quantity: ct.qty ?? 1,
+        weight: com.commodity_weight ?? '',
+        commodityType: BE_COM_TYPE[com.commodity_type ?? ''] ?? currentCommodityType(com.commodity_type ?? ''),
+        commodityName: com.commodity_name ?? '',
+        destination: ct.destination ?? '',
+        isFcl: ct.is_fully_loaded ?? false,
+        zipCode: ct.zip_code ?? '',
+        doorAgents: [] as string[],
+        freeTime: ct.free_time ? (parseInt(ct.free_time, 10) || '') : '' as number | '',
+        temperature: ct.temperature ?? undefined,
+        address: ct.address ?? undefined,
+        hs_code: com.hs_code ?? undefined,
+        internal_reference: ct.internal_reference ?? undefined,
+        com_id: com.com_id,
+        cont_id: ct.cont_id,
+      })),
+    )
+
+    return {
+      id: String(r.inq_id),
+      inq_id: r.inq_id,
+      cli_id: r.cli_id ?? undefined,
+      rfq_ref: r.rfq_ref ?? undefined,
+      customer_name: r.name ?? '',
+      employee_id: 0,
+      origin: r.origin,
+      destination: containers[0]?.destination ?? '',
+      status: 'pending' as const,
+      created_at: r.cargo_ready_date ?? '',
+      sbu: (r.sbu as Inquiry['sbu']) ?? 'Ocean Exports',
+      priority: r.priority ? (BE_PRIORITY[r.priority] ?? undefined) : undefined,
+      delivery_type: r.service_mode === 'DOOR_TO_DOOR' ? 'door-to-door'
+        : r.service_mode === 'PORT_TO_DOOR' ? 'port-to-door'
+        : r.service_mode === 'DOOR_TO_PORT' ? 'door-to-port'
+        : 'port-to-port' as Inquiry['delivery_type'],
+      preferred_liners: r.preferred_liners
+        ? r.preferred_liners.split(',').map(s => s.trim()).filter(Boolean)
+        : undefined,
+      incoterm: r.incoterm ?? undefined,
+      cargo_ready_date: r.cargo_ready_date ?? undefined,
+      preferred_rate: r.preferred_rate ?? undefined,
+      containers,
+      workflow_stage: (r.workflow_stage ? BE_STAGE_TO_FE[r.workflow_stage] : 'rate-check') as WorkflowStage | undefined,
+      kyc_completed: r.kyc_completed ?? undefined,
+    }
+  })
 }
 
 // Delivery type: backend uppercase → frontend hyphenated
