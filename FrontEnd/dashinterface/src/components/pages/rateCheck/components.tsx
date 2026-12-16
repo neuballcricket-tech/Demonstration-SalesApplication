@@ -23,12 +23,11 @@ export function BriefRow({ label, children }: { label: string; children: ReactNo
 }
 
 // The inquiry details panel (left column of the rate options and manual entry views).
-export function InquiryDetailsPanel({ inquiry, container, custData, dest, allContainers, containerLabel }: {
+export function InquiryDetailsPanel({ inquiry, container, custData, dest, containerLabel }: {
   inquiry: Inquiry
   container?: ContainerLine
   custData?: Customer
   dest?: string
-  allContainers: { qty: number; type: string }[]
   containerLabel: string
 }) {
   const containers = inquiry.containers && inquiry.containers.length > 0

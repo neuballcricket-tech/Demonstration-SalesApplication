@@ -74,7 +74,6 @@ export default function RateCheck({
       ? inquiry.containers.map(c => c.destination || inquiry.destination).filter(Boolean)
       : [dest].filter(Boolean),
   )]
-  const contType = container?.containerType || inquiry.container_type
   const destLabel = uniqueDests.join(', ') || inquiry.destination
   const custData = customers.find(c => c.name.toLowerCase() === inquiry.customer_name.toLowerCase())
   const vesselFieldsReady = mrTab !== 'vessel-spot' || !!(mrVesselName.trim() && mrVoyage.trim() && mrVesselEta && mrVesselEtd && mrFclOpenDate && mrFclCutDate)
@@ -897,7 +896,6 @@ export default function RateCheck({
       container={container}
       custData={custData}
       dest={dest}
-      allContainers={allContainers}
       containerLabel={containerLabel}
     />
   )
