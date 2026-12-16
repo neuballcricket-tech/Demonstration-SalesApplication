@@ -159,9 +159,23 @@ export interface ConversationSummary {
   pinned?: boolean
 }
 
+/** What a saved bubble showed besides its text: a reply's own events (steps, picker, form, error), replayed as
+ * they came; or a quick lookup's result (`too_large` when it was not kept). */
+export type SavedExtra =
+  | { events: AssistantEvent[] }
+  | { command: string; result?: Record<string, unknown>; too_large?: boolean }
+
+export interface SavedMessage {
+  msg_id: number
+  role: 'user' | 'assistant'
+  content: string | null
+  created_at: string
+  extra?: SavedExtra | null
+}
+
 /** A saved chat: its typed messages and replies, and the cards it proposed. */
 export interface ConversationDetail extends ConversationSummary {
-  messages: { msg_id: number; role: 'user' | 'assistant'; content: string | null; created_at: string }[]
+  messages: SavedMessage[]
   actions: (AssistantAction & { proposed_at: string })[]
 }
 
@@ -199,8 +213,14 @@ export async function rejectAction(actionId: number): Promise<AssistantAction> {
 }
 
 /** A quick-command form: read commands answer at once, write commands come back as an action to confirm. */
-export async function runCommand(command: string, args: Record<string, unknown>, convId: number | null): Promise<CommandResult> {
-  return (await request('POST', '/assistant/commands', { command, args, conv_id: convId }, 60_000)).json()
+/** The most of a quick command's line the chat keeps (the backend refuses more). */
+const MAX_LABEL = 300
+
+/** `label` is the line the thread shows for the command; the chat keeps it (cut to 300 characters, as a long paste
+ * would be), so it comes back when reopened. */
+export async function runCommand(command: string, args: Record<string, unknown>, convId: number | null, label?: string): Promise<CommandResult> {
+  const kept = label && label.length > MAX_LABEL ? `${label.slice(0, MAX_LABEL - 1)}…` : label
+  return (await request('POST', '/assistant/commands', { command, args, conv_id: convId, ...(kept ? { label: kept } : {}) }, 60_000)).json()
 }
 
 /** One `event:` / `data:` block of the stream, or null when it carries no data. */

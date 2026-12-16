@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getCapabilities, sendMessage, type AssistantEvent } from './assistant'
+import { getCapabilities, runCommand, sendMessage, type AssistantEvent } from './assistant'
 import { apiSignOut, apiSwitchUser } from './auth'
 
 afterEach(() => {
@@ -39,5 +39,21 @@ describe('assistant API', () => {
     const events: AssistantEvent[] = []
     await sendMessage(7, 'hi', e => events.push(e))
     expect(events).toEqual([{ event: 'delta', data: { text: 'a' } }, { event: 'done', data: { message_id: 1 } }])
+  })
+
+  it('keeps the line of a quick command short enough for the chat history (a pasted text can be long)', async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => url.includes('/auth/switch-user/')
+      ? json({ emp_id: 1, access_token: 'tok' })
+      : json({ kind: 'result', conv_id: 7, action: null, result: {}, sent: JSON.parse(String(init?.body)) }, 201))
+    vi.stubGlobal('fetch', fetchMock)
+    await apiSwitchUser(1)
+    await runCommand('rates_from_text', {}, 7, `/rates from text - MSC, Tariff\n${'CMB-HAM 40HC 1850\n'.repeat(40)}`)
+    await runCommand('find_customer', {}, 7, '/find customer - acme')
+    const labels = fetchMock.mock.calls.filter(([url]) => String(url).includes('/assistant/commands'))
+      .map(([, init]) => JSON.parse(String(init?.body)).label as string)
+    expect(labels[0]).toHaveLength(300)
+    expect(labels[0].startsWith('/rates from text - MSC, Tariff\nCMB-HAM')).toBe(true)
+    expect(labels[0].endsWith('…')).toBe(true)
+    expect(labels[1]).toBe('/find customer - acme')
   })
 })

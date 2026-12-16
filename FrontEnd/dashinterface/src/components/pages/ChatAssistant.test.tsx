@@ -154,6 +154,21 @@ describe('Command Center thread and composer', () => {
     expect(onRefreshData).not.toHaveBeenCalled()
   })
 
+  it('shows the reply as it is written, piece by piece, as one text', async () => {
+    let stream!: ReadableStreamDefaultController<Uint8Array>
+    const encode = (text: string) => new TextEncoder().encode(text)
+    online({
+      'POST /assistant/conversations/7/messages': () => new Response(new ReadableStream({ start: c => { stream = c } }), { headers: { 'Content-Type': 'text/event-stream' } }),
+    })
+    const { user } = await renderPage()
+    await user.type(composer(), 'Show me Acme')
+    await user.keyboard('{Enter}')
+    await act(async () => { stream.enqueue(encode(sse(['delta', { text: 'Acme Exports ' }]))) })
+    expect(await screen.findByText('Acme Exports')).toBeInTheDocument()
+    await act(async () => { stream.enqueue(encode(sse(['delta', { text: 'Ltd is #1.' }], ['done', { message_id: 3 }]))); stream.close() })
+    expect(await screen.findByText('Acme Exports Ltd is #1.')).toBeInTheDocument()
+  })
+
   it('sends the token with every assistant call', async () => {
     const { fetchMock } = online({ 'POST /assistant/conversations/7/messages': () => new Response(sse(['delta', { text: 'Hi.' }])) })
     setSessionBearerToken('tok-1')
@@ -470,7 +485,7 @@ describe('Command Center quick commands', () => {
 
     expect(await screen.findByText('/find inquiry - acme')).toBeInTheDocument()
     expect(within(await screen.findByRole('table')).getByRole('row', { name: '7 Acme Exports Ltd CNSHA to SGSIN rate check in progress' })).toBeInTheDocument()
-    expect(calls('POST /assistant/commands')).toEqual([{ command: 'find_inquiry', args: { query: 'acme' }, conv_id: null }])
+    expect(calls('POST /assistant/commands')).toEqual([{ command: 'find_inquiry', args: { query: 'acme' }, conv_id: null, label: '/find inquiry - acme' }])
     expect(calls('POST /assistant/conversations')).toEqual([])
     expect(composer()).toHaveValue('')
   })
@@ -482,7 +497,7 @@ describe('Command Center quick commands', () => {
     const { user } = await renderPage()
     await user.type(composer(), '/find inquiry{Enter}')
     expect(await screen.findByText('/find inquiry - latest')).toBeInTheDocument()
-    expect(calls('POST /assistant/commands')).toEqual([{ command: 'find_inquiry', args: {}, conv_id: null }])
+    expect(calls('POST /assistant/commands')).toEqual([{ command: 'find_inquiry', args: {}, conv_id: null, label: '/find inquiry - latest' }])
   })
 
   it('/find customer without a name sends nothing and says what to type', async () => {
@@ -525,7 +540,7 @@ describe('Command Center quick commands', () => {
     expect(await screen.findByText('Found 1 customer:')).toBeInTheDocument()
     expect(within(screen.getByRole('table')).getByRole('row', { name: '1 Acme Exports Ltd' })).toBeInTheDocument()
     expect(screen.getByText('/find customer - acme')).toBeInTheDocument()
-    expect(calls('POST /assistant/commands')).toEqual([{ command: 'find_customer', args: { query: 'acme' }, conv_id: null }])
+    expect(calls('POST /assistant/commands')).toEqual([{ command: 'find_customer', args: { query: 'acme' }, conv_id: null, label: '/find customer - acme' }])
     expect(composer()).toHaveFocus()
   })
 
@@ -622,7 +637,7 @@ describe('Command Center quick commands', () => {
 
     expect(await screen.findByRole('region', { name: 'New customer' })).toBeInTheDocument()
     expect(calls('POST /assistant/commands')).toEqual([{
-      command: 'new_customer', conv_id: 7,
+      command: 'new_customer', conv_id: 7, label: '/new customer - Acme Trading, Colombo, Sri Lanka; contact Ravi Perera',
       args: {
         name: 'Acme Trading', addr_street_ln: '12 Galle Road', addr_city: 'Colombo', addr_country: 'Sri Lanka',
         contact: { name: 'Ravi Perera', email: 'ravi@acme.lk' },
@@ -660,7 +675,7 @@ describe('Command Center quick commands', () => {
 
     expect(await screen.findByRole('region', { name: 'New inquiry' })).toBeInTheDocument()
     expect(calls('POST /assistant/commands')).toEqual([{
-      command: 'new_inquiry', conv_id: 7,
+      command: 'new_inquiry', conv_id: 7, label: '/new inquiry - Acme Exports Ltd, from LKCMB: 2x 40HC to DEHAM, 1x 40RF to DEHAM',
       args: {
         cli_id: 1, cp_id: 31, origin: 'LKCMB', commodity: 'Garments',
         containers: [{ container_type: '40HC', qty: 2, destination: 'DEHAM' }, { container_type: '40RF', qty: 1, destination: 'DEHAM', temperature: -18 }],
@@ -722,7 +737,7 @@ describe('Command Center quick commands', () => {
 
     expect(await screen.findByText('1 rate from LKCMB to DEHAM:')).toBeInTheDocument()
     expect(within(screen.getByRole('table')).getByRole('row', { name: '40HC MSC USD 1850 tariff 2026-12-31' })).toBeInTheDocument()
-    expect(calls('POST /assistant/commands')).toEqual([{ command: 'find_rates', args: { pol: 'LKCMB', pod: 'DEHAM', container_type: '40HC' }, conv_id: 7 }])
+    expect(calls('POST /assistant/commands')).toEqual([{ command: 'find_rates', args: { pol: 'LKCMB', pod: 'DEHAM', container_type: '40HC' }, conv_id: 7, label: '/find rates - LKCMB to DEHAM, 40HC' }])
   })
 
   it('/rates from text: the pasted rates fill the form, stay in the browser, and only Tariff can be sent', async () => {
@@ -755,7 +770,7 @@ describe('Command Center quick commands', () => {
     await screen.findByText('Back to Tariff.')
     await user.click(within(form()).getByRole('button', { name: 'Prepare' }))
     expect(await screen.findByRole('region', { name: 'Send rates to review' })).toBeInTheDocument()
-    expect(calls('POST /assistant/commands')).toEqual([{ command: 'rates_from_text', args: { lin_id: 4, rate_type: 'tariff', text: paste }, conv_id: 7 }])
+    expect(calls('POST /assistant/commands')).toEqual([{ command: 'rates_from_text', args: { lin_id: 4, rate_type: 'tariff', text: paste }, conv_id: 7, label: `/rates from text - MSC, Tariff\n${paste}` }])
     expect(screen.getByText(/\/rates from text - MSC, Tariff/)).toBeInTheDocument()
   })
 
@@ -993,7 +1008,8 @@ describe('Command Center booking commands', () => {
     expect(await screen.findByText('Close inquiry')).toBeInTheDocument()
     expect(calls('POST /assistant/commands')).toEqual([
       { command: 'find_inquiry', args: {}, conv_id: null },
-      { command: 'close_inquiry', args: { inq_id: 9, reason: 'Customer went with another forwarder' }, conv_id: null },
+      { command: 'close_inquiry', args: { inq_id: 9, reason: 'Customer went with another forwarder' }, conv_id: null,
+        label: '/close inquiry - #9 Acme Exports Ltd - LKCMB to DEHAM (quotation rejected): Customer went with another forwarder' },
     ])
   })
 

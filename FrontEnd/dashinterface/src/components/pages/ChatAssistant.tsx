@@ -23,7 +23,7 @@ import { copyText } from './chatAssistant/copyText'
 import CommandForm from './chatAssistant/CommandForm'
 import FormCard from './chatAssistant/FormCard'
 import { hasValues, isFillable, mergeFill, sentValues, type FillableForm, type FormValues } from './chatAssistant/formSpecs'
-import { QUICK_COMMANDS, TYPED_COMMANDS, formatResult, menuFilter, typedCommand, type QuickCommand } from './chatAssistant/commands'
+import { QUICK_COMMANDS, TYPED_COMMANDS, commandReply, menuFilter, typedCommand, type QuickCommand } from './chatAssistant/commands'
 import SlashMenu, { optionId } from './chatAssistant/SlashMenu'
 import ChatHistory from './chatAssistant/ChatHistory'
 import { threadFromConversation } from './chatAssistant/history'
@@ -299,7 +299,8 @@ export default function ChatAssistant({
         update(replyId, m => ({ ...m, form: e.data }))
         break
       case 'delta':
-        update(replyId, m => ({ ...m, content: m.content ? `${m.content}\n\n${e.data.text}` : e.data.text }))
+        // pieces of the reply as it is written; a later reply in the turn starts with its own paragraph break
+        update(replyId, m => ({ ...m, content: m.content + e.data.text }))
         break
       case 'error':
         update(replyId, m => ({ ...m, content: m.content ? `${m.content}\n\n${e.data.message}` : e.data.message, variant: 'danger' }))
@@ -429,14 +430,12 @@ export default function ChatAssistant({
     setBusy(true)
     push({ role: 'user', content: summary })
     try {
-      const res = await runCommand(command, args, convId)
+      const res = await runCommand(command, args, convId, summary)
       if (res.conv_id != null) { setConvId(res.conv_id); void loadChats() }
       if (res.kind === 'action' && res.action) {
         push({ role: 'assistant', content: '', actions: [res.action] })
       } else {
-        const result = res.result ?? {}
-        if (typeof result.form === 'string') push({ role: 'assistant', content: '', form: result as unknown as AssistantForm })
-        else push({ role: 'assistant', content: formatResult(command, result), markdown: true, variant: typeof result.error === 'string' ? 'warning' : undefined })
+        push({ role: 'assistant', ...commandReply(command, res.result ?? {}) })
       }
       if (fromOpenForm) closeCommand()
       else composerRef.current?.focus()

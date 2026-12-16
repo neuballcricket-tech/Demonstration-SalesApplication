@@ -1,4 +1,6 @@
-import type { AssistantAction, ConversationDetail, ConversationSummary } from '../../../api/assistant'
+import type { AssistantAction, AssistantChoice, AssistantEvent, AssistantForm, ConversationDetail, ConversationSummary, SavedMessage } from '../../../api/assistant'
+import { commandReply } from './commands'
+import { applyStepEvent, type AgentStep } from './steps'
 
 /** A thread message rebuilt from a saved chat (a subset of the chat page's message). */
 export interface HistoryMessage {
@@ -7,7 +9,12 @@ export interface HistoryMessage {
   content: string
   ts: string
   markdown?: boolean
+  variant?: 'danger' | 'warning'
   actions?: AssistantAction[]
+  steps?: AgentStep[]
+  choice?: AssistantChoice & { picked?: string }
+  form?: AssistantForm
+  formSent?: boolean
 }
 
 /** "2026-12-15 16:02" in local time, as the thread shows times. */
@@ -24,20 +31,58 @@ export function chatTitle(chat: Pick<ConversationSummary, 'conv_id' | 'title'>):
   return title.startsWith('/') ? title.replace(/_/g, ' ') : title
 }
 
+const TOO_LARGE = 'This result was too large to keep. Run the command again to see it.'
+
+/** A saved reply: its text, then its own events replayed as they came (steps ticked off, picker, form, error). */
+function savedReply(m: SavedMessage, events: AssistantEvent[]): Partial<HistoryMessage> {
+  let steps: AgentStep[] = []
+  const out: Partial<HistoryMessage> = { content: m.content ?? '', markdown: true }
+  for (const e of events) {
+    steps = applyStepEvent(steps, e)
+    if (e.event === 'choice') out.choice = e.data
+    else if (e.event === 'form') out.form = e.data
+    else if (e.event === 'error') {
+      out.content = out.content ? `${out.content}\n\n${e.data.message}` : e.data.message
+      out.variant = 'danger'
+    }
+  }
+  steps = applyStepEvent(steps, { event: 'done', data: { message_id: m.msg_id, input_tokens: 0, output_tokens: 0 } })
+  return steps.length ? { ...out, steps } : out
+}
+
+function fromSaved(m: SavedMessage): Partial<HistoryMessage> {
+  const extra = m.extra
+  if (extra && 'events' in extra) return savedReply(m, extra.events)
+  if (extra && 'command' in extra) return extra.result ? commandReply(extra.command, extra.result) : { content: TOO_LARGE }
+  return { content: m.content ?? '', ...(m.role === 'assistant' ? { markdown: true } : {}) }
+}
+
 /**
- * A saved chat as a thread: messages as written (replies formatted), each card where it was proposed.
- * Look-up results and forms are not saved on the server, so they do not come back.
+ * A saved chat as a thread: messages as written (replies formatted), each card where it was proposed, and what
+ * each bubble showed besides its text: steps, the question asked (answered by the next message), a form the AI
+ * opened (sent once a booking card followed), a quick command's line and result.
  */
 export function threadFromConversation(chat: Pick<ConversationDetail, 'conv_id' | 'title' | 'messages' | 'actions'>): HistoryMessage[] {
   const items: { at: number; order: number; message: HistoryMessage }[] = [
-    ...chat.messages.filter(m => m.content).map(m => ({
+    ...chat.messages.filter(m => m.content || m.extra).map(m => ({
       at: Date.parse(m.created_at), order: 0,
-      message: { id: `m-${m.msg_id}`, role: m.role, content: m.content ?? '', ts: stamp(m.created_at), ...(m.role === 'assistant' ? { markdown: true } : {}) },
+      message: { id: `m-${m.msg_id}`, role: m.role, ts: stamp(m.created_at), content: '', ...fromSaved(m) },
     })),
     ...chat.actions.map(a => ({
       at: Date.parse(a.proposed_at), order: 1,
       message: { id: `a-${a.action_id}`, role: 'assistant' as const, content: '', ts: stamp(a.proposed_at), actions: [a] },
     })),
   ]
-  return items.sort((x, y) => x.at - y.at || x.order - y.order).map(i => i.message)
+  const thread = items.sort((x, y) => x.at - y.at || x.order - y.order).map(i => i.message)
+  return thread.map((m, i) => {
+    const later = thread.slice(i + 1)
+    if (m.choice) {
+      const answer = later.find(n => n.role === 'user')
+      return answer ? { ...m, choice: { ...m.choice, picked: answer.content } } : m
+    }
+    if (m.form?.form === 'new_booking') {
+      return { ...m, formSent: later.some(n => n.actions?.some(a => a.tool_name === 'create_booking')) }
+    }
+    return m
+  })
 }

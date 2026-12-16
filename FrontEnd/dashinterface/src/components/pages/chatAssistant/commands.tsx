@@ -1,4 +1,5 @@
 import { Anchor, Archive, CircleCheck, CircleX, FileSpreadsheet, MessageSquareText, PackagePlus, Search, Ship, UserPlus, Users } from 'lucide-react'
+import type { AssistantForm } from '../../../api/assistant'
 import { COLOR } from '../../ui/tokens'
 
 /* ------------------------------------------------------------------ */
@@ -62,6 +63,12 @@ const cell = (value: unknown) => text(value).replace(/\s+/g, ' ').replace(/([\\`
 /** A markdown table: a header row, then one row per record. */
 function table(headers: string[], body: unknown[][]): string {
   return [`| ${headers.join(' | ')} |`, `|${headers.map(() => '---').join('|')}|`, ...body.map(r => `| ${r.map(cell).join(' | ')} |`)].join('\n')
+}
+
+/** A read command's answer as the thread shows it, live or reopened: a form it opened, else its text. */
+export function commandReply(command: string, result: Row): { content: string; form?: AssistantForm; markdown?: boolean; variant?: 'warning' } {
+  if (typeof result.form === 'string') return { content: '', form: result as unknown as AssistantForm }
+  return { content: formatResult(command, result), markdown: true, ...(typeof result.error === 'string' ? { variant: 'warning' as const } : {}) }
 }
 
 /** A read command's answer as markdown (a line, then a table). A result with an error comes back as its message. */
