@@ -33,7 +33,7 @@ import {
   apiGetHsCodes, type HsCodeRecord,
   apiGetPackageTypes, type PackageTypeRecord,
 } from './api'
-import { mapInquiryResponses } from './app/mappers'
+import { mapInquiryResponses, mapInquiryRows } from './app/mappers'
 import { fetchWorkspaceBookings, loadFailed, tryLoad } from './app/loaders'
 import { createSalesRecordActions } from './app/actions/salesRecords'
 import { createBookingActions } from './app/actions/bookings'
@@ -87,7 +87,12 @@ export default function App() {
         )
       }, loadFailed('loadAppData', 'clients and carriers'))
 
-    const inquiriesLoad = tryLoad('loadAppData', 'inquiries', apiFetchAllInquiries().then(rows => setInquiries(mapInquiryResponses(rows))))
+    const inquiriesLoad = tryLoad('loadAppData', 'inquiries', apiFetchAllInquiries().then(rows => {
+      // The backend may return the nested format (InquiryDetailResponse[]) or the legacy flat format (InquiryRow[]).
+      // Detect by checking whether the first item has a commodities array.
+      const mapped = (rows.length > 0 && 'commodities' in rows[0]) ? mapInquiryResponses(rows) : mapInquiryRows(rows as unknown as Parameters<typeof mapInquiryRows>[0])
+      setInquiries(mapped)
+    }))
     void inquiriesLoad.then(() => setInitState('ready'))
 
     reportLoadFailures([
@@ -326,7 +331,10 @@ export default function App() {
 
   const refreshData = () => {
     reportLoadFailures([
-      tryLoad('refreshData', 'inquiries', apiFetchAllInquiries().then(rows => setInquiries(mapInquiryResponses(rows)))),
+      tryLoad('refreshData', 'inquiries', apiFetchAllInquiries().then(rows => {
+        const mapped = (rows.length > 0 && 'commodities' in rows[0]) ? mapInquiryResponses(rows) : mapInquiryRows(rows as unknown as Parameters<typeof mapInquiryRows>[0])
+        setInquiries(mapped)
+      })),
       refreshBookings(),
       loadWorkspaceLists('refreshData', false),
     ], refreshData)
