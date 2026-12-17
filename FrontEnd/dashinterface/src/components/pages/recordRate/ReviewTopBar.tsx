@@ -37,7 +37,7 @@ export function ReviewTopBar({ carrierName, review, busy, onReject, onSave }: Re
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-control text-fg">
           {review.sheets.length > 1 ? `${p.sheetsDone} of ${p.sheetsTotal} sheets done · ` : ''}
-          <span className="text-success">✓ {p.approved} approved</span> · <span className="text-danger">✗ {p.rejected} rejected</span>
+          <span className="text-success">✓ {p.approved} approved{p.saved ? ` (${p.saved} in the Rate List)` : ''}</span> · <span className="text-danger">✗ {p.rejected} rejected</span>
           {p.leftOut ? <span className="text-fg-muted"> · {p.leftOut} left out by the AI</span> : null} · {p.toCheck} to check
         </span>
         <div role="progressbar" aria-label="Rates checked" aria-valuemin={0} aria-valuemax={total} aria-valuenow={decided}

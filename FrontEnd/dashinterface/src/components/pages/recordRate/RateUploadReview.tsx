@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, AlertTriangle, Check, Info } from 'lucide-react'
+import { useSearchParams } from 'react-router'
 import {
   apiApproveRateUpload, apiConfirmUploadFlags, apiDiscardRateUpload, apiEditUploadRows, apiGetRateUploadReview, apiPatchUploadRow,
   apiPatchUploadSheet, apiReviewUploadRows,
@@ -11,7 +12,8 @@ import { Button, DatePicker, ErrorState, Field, Input, LoadingState, Modal, Numb
 import { ReviewLegend } from './ReviewLegend'
 import { ReviewTopBar } from './ReviewTopBar'
 import {
-  askedQuestions, cleanToCheckIds, containerColumns, containerKey, filterLines, isCurrencyChange, isTextUpload, lineCounts, mergeRows, money, placeName,
+  askedQuestions, cleanToCheckIds, containerColumns, containerKey, filterLines, finishSummary, isCurrencyChange, isSaved, isTextUpload, lineCounts, mergeRows,
+  money, placeName,
   plural, routeLines, saveState, SHEET_PANEL_ID, sharedValues, sheetState, sheetTabId, shortRange, visibleLines,
   type CheckItem, type LineFilter, type Question,
 } from './reviewModel'
@@ -68,7 +70,10 @@ export function RateUploadReview({ uploadId, carrierName, tradeLanes, onFlash, o
   const [loadError, setLoadError] = useState('')
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
-  const [selected, setSelected] = useState<number | null>(null)
+  // The sheet open is kept in the address (?sheet=), so a reload opens the same sheet
+  const [searchParams, setSearchParams] = useSearchParams()
+  const selected = Number(searchParams.get('sheet')) || null
+  const setSelected = (id: number) => setSearchParams(p => { const next = new URLSearchParams(p); next.set('sheet', String(id)); return next }, { replace: true })
   const [filter, setFilter] = useState<LineFilter>('all')
   const [search, setSearch] = useState('')
   const [only, setOnly] = useState<number[] | null>(null)
@@ -178,9 +183,11 @@ export function RateUploadReview({ uploadId, carrierName, tradeLanes, onFlash, o
   }
 
   const rejectUpload = async () => {
+    const kept = review.rows.filter(isSaved).length
     if (await run(() => apiDiscardRateUpload(uploadId))) {
       setRejectingUpload(false)
-      onFlash('Upload rejected: nothing from it was saved')
+      onFlash(kept ? `Upload rejected: the ${plural(kept, 'rate')} already in the Rate List ${kept === 1 ? 'stays' : 'stay'} there`
+        : 'Upload rejected: nothing from it was saved')
       onDone()
     }
   }
@@ -281,8 +288,12 @@ export function RateUploadReview({ uploadId, carrierName, tradeLanes, onFlash, o
       {hidden > 0 && <p className={cn(MUTED, 'm-0')}>{hidden} more {hidden === 1 ? 'route' : 'routes'}: use the search or the filters. Routes with an issue are always shown.</p>}
     </>
 
-  // ---- The save dialog: what will happen, and the biggest price changes ----------------------------
-  const preview = review.approval_preview
+  // ---- The finish dialog: what is in the Rate List, what finishing still saves, the biggest price changes ----
+  const finish = finishSummary(review)
+  const did = [finish.added && `${finish.added} new`, finish.updated && `${finish.updated} updated`, finish.same && `${finish.same} already the same`]
+    .filter(Boolean).join(', ')
+  const inList = review.rows.filter(isSaved).length
+  const sheetInList = review.rows.filter(r => r.sheet_id === rejectingSheet?.sheet_id && isSaved(r)).length
   const changes = approved.filter(r => r.change_kind === 'changed' && r.prev_rate != null)
     .sort((a, b) => Math.abs(b.delta ?? 0) - Math.abs(a.delta ?? 0))
   const changeLine = (r: UploadReviewRow) => `${placeName(r.destination_text, r.destination)} ${containerKey(r)}: ` + (isCurrencyChange(r)
@@ -304,18 +315,17 @@ export function RateUploadReview({ uploadId, carrierName, tradeLanes, onFlash, o
       )}
 
       <Modal isOpen={saving} onClose={() => setSaving(false)} isDismissable={!busy}
-        title={`Save ${plural(approved.length, `${carrierName} tariff rate`)}?`}
+        title={`Finish the review of this ${carrierName} file?`}
         footer={<>
           <Button onClick={() => setSaving(false)} disabled={busy}>Back to review</Button>
-          <Button variant="primary" isPending={busy} disabled={!saveState(review).ok} onClick={() => void save()}>Save {plural(approved.length, 'rate')}</Button>
+          <Button variant="primary" isPending={busy} disabled={!saveState(review).ok} onClick={() => void save()}>Finish review</Button>
         </>}>
         <ul className="ml-4 list-disc text-control leading-relaxed text-fg">
-          {preview.insert > 0 && <li>Adds {plural(preview.insert, 'rate')}</li>}
-          {preview.update > 0 && <li>Updates {plural(preview.update, 'price')}</li>}
-          {preview.unchanged > 0 && <li>Keeps {preview.unchanged} unchanged</li>}
-          {preview.trim > 0 && <li>Shortens {plural(preview.trim, 'older rate')} to end the day before the new one starts</li>}
-          {preview.excluded > 0 && <li>{plural(preview.excluded, 'rate')} not saved</li>}
+          {finish.saved > 0 && <li>{plural(finish.saved, 'rate')} {finish.saved === 1 ? 'is' : 'are'} in the Rate List already{did ? ` (${did})` : ''}</li>}
+          {finish.pending > 0 && <li>Saves {plural(finish.pending, 'approved rate')} not in the Rate List yet</li>}
+          {finish.notSaved > 0 && <li>{plural(finish.notSaved, 'rate')} not saved (rejected or left out)</li>}
         </ul>
+        <p className={cn(MUTED, 'm-0')}>After this, Undo is no longer offered here: change these rates in the Rate List.</p>
         {changes.length > 0 && (
           <div>
             <div className={cn(MUTED, 'mb-1')}>Biggest price changes</div>
@@ -334,8 +344,9 @@ export function RateUploadReview({ uploadId, carrierName, tradeLanes, onFlash, o
           <Button variant="danger" isPending={busy} onClick={() => rejectingSheet && void rejectSheet(rejectingSheet)}>Reject sheet</Button>
         </>}>
         <p className="m-0 text-body text-fg">
-          Its {plural(review.rows.filter(r => r.sheet_id === rejectingSheet?.sheet_id && r.decision === 'include').length, 'rate')} will not be saved.
-          You can bring the sheet back later.
+          Its {plural(review.rows.filter(r => r.sheet_id === rejectingSheet?.sheet_id && r.decision === 'include' && !isSaved(r)).length, 'rate')} will not be saved.
+          {sheetInList > 0 && ` ${plural(sheetInList, 'rate')} of it ${sheetInList === 1 ? 'is' : 'are'} in the Rate List already and ${sheetInList === 1 ? 'stays' : 'stay'} there: Undo ${sheetInList === 1 ? 'it' : 'them'} first to take ${sheetInList === 1 ? 'it' : 'them'} out.`}
+          {' '}You can bring the sheet back later.
         </p>
       </Modal>
 
@@ -344,7 +355,11 @@ export function RateUploadReview({ uploadId, carrierName, tradeLanes, onFlash, o
           <Button onClick={() => setRejectingUpload(false)} disabled={busy}>Keep reviewing</Button>
           <Button variant="danger" isPending={busy} onClick={() => void rejectUpload()}>Reject upload</Button>
         </>}>
-        <p className="m-0 text-body text-fg">Nothing from this file will be saved.</p>
+        <p className="m-0 text-body text-fg">
+          {inList
+            ? `The ${plural(inList, 'rate')} you approved ${inList === 1 ? 'is' : 'are'} in the Rate List already and ${inList === 1 ? 'stays' : 'stay'} there. Undo ${inList === 1 ? 'it' : 'them'} first to take ${inList === 1 ? 'it' : 'them'} out. Nothing else from this file is saved.`
+            : 'Nothing from this file will be saved.'}
+        </p>
       </Modal>
     </div>
   )
@@ -381,8 +396,9 @@ function EditRowModal({ row, busy, text, onClose, onSave }: {
       title={`${placeName(row.origin_text, row.origin)} → ${placeName(row.destination_text, row.destination)} · ${containerKey(row)}`}
       footer={<>
         <Button onClick={onClose} disabled={busy}>Cancel</Button>
-        <Button variant="primary" isPending={busy} onClick={save}>Save</Button>
+        <Button variant="primary" isPending={busy} disabled={isSaved(row)} onClick={save}>Save</Button>
       </>}>
+      {isSaved(row) && <p className="m-0 text-body font-semibold text-fg">This rate is in the Rate List. Undo it first to change it.</p>}
       {source?.ref && (
         <p className={MUTED}>
           {text && line ? `Read from line ${line} of the message.` : `Read from cell ${source.ref} (cell shows ${String(source.cell_value ?? '-')}).`}

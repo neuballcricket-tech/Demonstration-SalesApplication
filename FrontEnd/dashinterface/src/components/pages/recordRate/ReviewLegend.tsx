@@ -20,7 +20,7 @@ export function ReviewLegend() {
           ))}
         </span>
       ))}
-      <span><span className="font-semibold text-fg-label">Keys:</span> ↑ ↓ move between lines · A approve · X reject · Enter open</span>
+      <span><span className="font-semibold text-fg-label">Keys:</span> ↑ ↓ move between lines · A approve · X reject · U undo · Enter open</span>
     </div>
   )
 }

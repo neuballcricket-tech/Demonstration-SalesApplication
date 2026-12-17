@@ -1,4 +1,5 @@
 import type { BackendReleaseOrderPayload, BackendValidationResult } from '../types'
+import { backendSignIn } from './auth'
 import { BASE, get, post, patch, getSessionBearerToken } from './client'
 
 // ---------------------------------------------------------------------------
@@ -128,8 +129,10 @@ export interface PendingConfirmationBooking {
   }[]
 }
 
-/** Procurement's release-order queue. Sends the session bearer token when there is one. */
-export function apiGetPendingConfirmationBookings(): Promise<PendingConfirmationBooking[]> {
+/** Procurement's release-order queue: the signed-in employee's, so it waits for a sign-in in flight (the Workspace
+ *  asks for it as soon as it opens, right after signing in) and sends the session bearer token when there is one. */
+export async function apiGetPendingConfirmationBookings(): Promise<PendingConfirmationBooking[]> {
+  await backendSignIn()
   const token = getSessionBearerToken()
   const headers = token ? { Authorization: `Bearer ${token}` } : undefined
   return get<PendingConfirmationBooking[]>('/booking-requests/pending-confirmation', undefined, headers)

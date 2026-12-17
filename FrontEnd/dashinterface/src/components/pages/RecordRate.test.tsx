@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LinerRecord } from '../../types'
 import RecordRate from './RecordRate'
@@ -378,8 +378,8 @@ describe('RecordRate Excel upload', () => {
     await user.click(screen.getByRole('button', { name: 'Approve LKCMB to Valencia, 20GP: 5,308' }))
     expect(api.apiReviewUploadRows).toHaveBeenCalledWith(7, [1], 'approve')
     api.apiGetRateUploadReview.mockResolvedValue(APPROVED)
-    await user.click(await screen.findByRole('button', { name: 'Save 1 rate to Rate List' }))
-    await user.click(await screen.findByRole('button', { name: 'Save 1 rate' }))
+    await user.click(await screen.findByRole('button', { name: 'Finish review' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Finish review' }))
     await waitFor(() => expect(api.apiApproveRateUpload).toHaveBeenCalledWith(7))
     expect(await screen.findByText('✓ 1 MSC rate added to the Rate List (0 new, 1 updated, 1 older rate shortened)')).toBeInTheDocument()
   })
@@ -391,7 +391,7 @@ describe('RecordRate Excel upload', () => {
       .mockResolvedValue({ ...STATUS, status: 'review' })
     api.apiGetRateUploadReview.mockResolvedValue(REVIEW)
     const onFlash = vi.fn()
-    render(<RecordRate onFlash={onFlash} onGoBack={vi.fn()} linerList={LINERS} openUploadId={7} />)
+    render(<MemoryRouter><RecordRate onFlash={onFlash} onGoBack={vi.fn()} linerList={LINERS} openUploadId={7} /></MemoryRouter>)
     expect(await screen.findByText('MSC · Tariff', {}, { timeout: 12000 })).toBeInTheDocument()
     expect(api.apiGetRateUpload).toHaveBeenCalledTimes(3)
     expect(onFlash).toHaveBeenCalledWith('Could not check the upload (Network Error). Still trying…')
@@ -400,9 +400,27 @@ describe('RecordRate Excel upload', () => {
   it('opens an upload straight on its review when linked from the chat', async () => {
     api.apiGetRateUpload.mockResolvedValue({ ...STATUS, status: 'review' })
     api.apiGetRateUploadReview.mockResolvedValue(REVIEW)
-    render(<RecordRate onFlash={vi.fn()} onGoBack={vi.fn()} linerList={LINERS} openUploadId={7} />)
+    render(<MemoryRouter><RecordRate onFlash={vi.fn()} onGoBack={vi.fn()} linerList={LINERS} openUploadId={7} /></MemoryRouter>)
     expect(await screen.findByText('MSC · Tariff')).toBeInTheDocument()
     expect(api.apiGetRateUpload).toHaveBeenCalledWith(7)
+  })
+
+  it('keeps the review that is open in the address, so a reload opens it again', async () => {
+    api.apiListOpenRateUploads.mockResolvedValue([{ ...STATUS, status: 'review' }])
+    api.apiGetRateUploadReview.mockResolvedValue(REVIEW)
+    const Where = () => <output aria-label="Address">{useLocation().search}</output>
+    const address = () => screen.getByRole('status', { name: 'Address' })
+    render(<MemoryRouter initialEntries={['/record-rate']}><RecordRate onFlash={vi.fn()} onGoBack={vi.fn()} linerList={LINERS} /><Where /></MemoryRouter>)
+    await act(async () => {})
+    const user = userEvent.setup({ delay: null })
+    await openBulk(user)
+    await pickCarrierFormat(user)
+    await user.click(await screen.findByRole('button', { name: 'Review' }))
+    expect(await screen.findByText('MSC · Tariff')).toBeInTheDocument()
+    expect(address()).toHaveTextContent('?upload=7')
+
+    await user.click(screen.getByRole('button', { name: 'Back to uploads' }))
+    expect(address()).toBeEmptyDOMElement()
   })
 })
 

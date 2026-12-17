@@ -49,11 +49,16 @@ export function formatDate(iso: string | null): string {
 }
 
 /** What this rate has that the shared values do not cover, as short labels. */
+/** What a rate has that the other rates of the sheet do not (its dates are always shown: rateDates). */
 export function differences(r: UploadReviewRow, shared: Shared): string[] {
-  const out: string[] = []
-  if (r.valid_from !== shared.validFrom || r.valid_to !== shared.validTo) out.push(`${formatDate(r.valid_from)} → ${formatDate(r.valid_to)}`)
-  if (r.currency && r.currency !== shared.currency) out.push(r.currency)
-  return out
+  return r.currency && r.currency !== shared.currency ? [r.currency] : []
+}
+
+/** A rate's dates with the year, shown under every price: "1–31 Jul 2026", "14 Dec 2026 – 15 Jan 2027". */
+export function rateDates(r: UploadReviewRow): string {
+  if (!r.valid_from || !r.valid_to) return 'dates missing'
+  const range = shortRange(r.valid_from, r.valid_to)
+  return r.valid_from.slice(0, 4) === r.valid_to.slice(0, 4) ? `${range} ${r.valid_to.slice(0, 4)}` : range
 }
 
 // ---- One line per route ------------------------------------------------------------------------
@@ -75,7 +80,7 @@ export interface RouteLine {
   hasLeftOut: boolean
 }
 
-export const containerKey = (r: UploadReviewRow) => r.container_type ?? r.container_raw ?? '?'
+export const containerKey = (r: UploadReviewRow) => r.container_type ?? (r.container_raw || '?')
 
 export function routeLines(rows: UploadReviewRow[]): RouteLine[] {
   const lines = new Map<string, RouteLine>()
@@ -296,7 +301,12 @@ export function sheetPill(review: RateUploadReview, sheet: UploadSheet): { kind:
 }
 
 /** rejected: by the reviewer; leftOut: by the AI, never looked at. */
-export function progress(review: RateUploadReview): { sheetsDone: number; sheetsTotal: number; approved: number; rejected: number; leftOut: number; toCheck: number } {
+/** The rate is in the Rate List: a ✓ saves it at once, and Undo takes it back out. */
+export const isSaved = (r: UploadReviewRow) => r.review_state === 'approved' && !!r.approval_action
+
+export function progress(review: RateUploadReview): {
+  sheetsDone: number; sheetsTotal: number; approved: number; rejected: number; leftOut: number; toCheck: number; saved: number
+} {
   const live = liveIds(review)
   return {
     sheetsDone: review.sheets.filter(s => ['done', 'rejected', 'no_rates'].includes(sheetState(review, s))).length,
@@ -305,6 +315,20 @@ export function progress(review: RateUploadReview): { sheetsDone: number; sheets
     rejected: review.rows.filter(r => r.review_state === 'rejected').length,
     leftOut: review.rows.filter(r => r.review_state === 'left_out').length,
     toCheck: review.rows.filter(r => live.has(r.sheet_id) && r.review_state === 'to_check').length,
+    saved: review.rows.filter(isSaved).length,
+  }
+}
+
+/** What finishing the review leaves: the rates in the Rate List already (by what each did there), the approved ones
+ *  still to save (approved before a ✓ saved at once), and the rates not saved. */
+export function finishSummary(review: RateUploadReview) {
+  const approved = review.rows.filter(r => r.review_state === 'approved')
+  const did = (action: UploadReviewRow['approval_action']) => approved.filter(r => isSaved(r) && r.approval_action === action).length
+  const saved = approved.filter(isSaved).length
+  return {
+    saved, added: did('inserted'), updated: did('replaced_same_window'), same: did('unchanged_existing'),
+    pending: approved.length - saved,
+    notSaved: review.rows.filter(r => r.review_state === 'rejected' || r.review_state === 'left_out').length,
   }
 }
 
@@ -322,7 +346,7 @@ export function saveState(review: RateUploadReview): { ok: boolean; label: strin
   if (failed) return { ok: false, label: `Reject "${trimName(failed.sheet_name)}" (couldn't read)` }
   const approved = mine.filter(r => r.review_state === 'approved').length
   if (!approved) return { ok: false, label: 'No rates approved' }
-  return { ok: true, label: `Save ${plural(approved, 'rate')} to Rate List` }
+  return { ok: true, label: 'Finish review' }
 }
 
 /** What stops the chat from saving pasted rates without the review screen (the server's chat_save_blocker). */
@@ -403,15 +427,15 @@ export type ChangeMark = 'new' | 'up' | 'down' | 'same' | 'currency'
 /** How the price compares with the carrier's previous rate on the route, and which dates that rate had. */
 export function changeText(r: UploadReviewRow): { text: string; mark: ChangeMark | null } {
   if (r.change_kind === 'new' || r.change_kind === 'no_baseline') return { text: 'new route', mark: 'new' }
-  const range = r.prev_valid_from && r.prev_valid_to
-    ? shortRange(r.prev_valid_from, r.prev_valid_to) + (r.prev_valid_from === r.valid_from ? ', earlier version' : '')
-    : null
-  const from = (d: number) => `${money(d)} from ${money(r.prev_rate)}${range ? ` (${range})` : ''}`
+  // The previous rate has the same start date: it is the one in the Rate List for these dates, which this rate replaces
+  const saved = !!r.prev_valid_from && r.prev_valid_from === r.valid_from
+  const range = r.prev_valid_from && r.prev_valid_to && !saved ? shortRange(r.prev_valid_from, r.prev_valid_to) : null
+  const from = (d: number) => saved ? `${money(d)} from saved ${money(r.prev_rate)}` : `${money(d)} from ${money(r.prev_rate)}${range ? ` (${range})` : ''}`
   if (r.change_kind === 'changed' && isCurrencyChange(r)) {
-    return { text: `currency changed (was ${money(r.prev_rate)}${range ? `, ${range}` : ''})`, mark: 'currency' }
+    return { text: `currency changed (was ${money(r.prev_rate)}${saved ? ', saved' : range ? `, ${range}` : ''})`, mark: 'currency' }
   }
   if (r.change_kind === 'changed' && r.delta) return r.delta > 0 ? { text: `▲ ${from(r.delta)}`, mark: 'up' } : { text: `▼ ${from(-r.delta)}`, mark: 'down' }
-  if (r.change_kind === 'unchanged' || r.change_kind === 'changed') return { text: range ? `same as ${range}` : 'same as before', mark: 'same' }
+  if (r.change_kind === 'unchanged' || r.change_kind === 'changed') return { text: saved ? 'already saved' : range ? `same as ${range}` : 'same as before', mark: 'same' }
   return { text: '', mark: null }
 }
 
@@ -428,16 +452,49 @@ export function issueText(f: UploadFlag): string {
     return place ? `Port not found: '${place}'` : f.message
   }
   if (QUESTION_TOPIC[f.code]) return `Answer the ${QUESTION_TOPIC[f.code]} question at the top of the sheet`
+  if (f.code === 'price_breaks_pattern') {
+    // '+145 while 63 of 67 20GP rates on this sheet moved +0': the price's own move is shown on it already
+    const m = /of \d+ (.+) rates on this sheet moved ([+-][\d,.]+)$/.exec(f.message)
+    if (m) {
+      const rest = Number(m[2].replace(/[+,]/g, '')) === 0 ? "most prices didn't change" : `most ${m[1]} prices moved ${m[2]}`
+      return `Moved unlike the rest of this sheet, where ${rest}. Check the original.`
+    }
+  }
+  if (f.code === 'overlap_cannot_supersede') {
+    // 'Existing rate #346 starts 2026-07-16, inside 2026-07-08..2026-07-31': no id, so the line says it once for all its containers
+    const m = /starts (\d{4}-\d{2}-\d{2}), inside (\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})/.exec(f.message)
+    if (m) {
+      const before = new Date(`${m[1]}T00:00:00Z`)
+      before.setUTCDate(before.getUTCDate() - 1)
+      return `The Rate List already has a price from ${formatDate(m[1])}, inside these dates (${shortRange(m[2], m[3])}). `
+        + `Set this rate to end on ${formatDate(before.toISOString().slice(0, 10))}, or ✗ it.`
+    }
+  }
+  if (f.code === 'overlap_within_upload') {
+    const m = /(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})/.exec(f.message)
+    if (m) return `Another rate in this file for the same route covers ${shortRange(m[1], m[2])}. Keep one, or change the dates.`
+  }
+  if (f.code === 'same_window_exists') {
+    const m = /(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})/.exec(f.message)
+    if (m) return `Replaces the saved ${shortRange(m[1], m[2])} price.`
+  }
   return f.message
 }
 
-/** Why a rate will not be saved: the reviewer rejected it, or the AI left it out (with its reason). */
-export function leftOutReason(r: UploadReviewRow): string {
+const SHORT_WHY: Record<string, (r: UploadReviewRow) => string | undefined> = {
+  vessel_specific: r => r.vessel ? 'named vessels only' : undefined,
+  equipment_unsupported: r => r.container_raw ? `${r.container_raw} not supported` : 'container type not supported',
+  addon_unresolved: () => 'add-on only, enter the total by hand',
+}
+
+/** Why a rate will not be saved: the reviewer kept its twin (keptCell), rejected it, or the AI left it out (with its reason). */
+export function leftOutReason(r: UploadReviewRow, keptCell?: string | null): string {
+  if (keptCell) return `left out: you kept cell ${keptCell}`
   if (r.review_state === 'rejected') return 'rejected'
   const why = r.flags.find(f => f.severity === 'block') ?? r.flags.find(f => !ROUTINE.has(f.code) && f.severity !== 'info')
   if (!why) return 'left out by the AI'
-  // The vessels are on the route line already; the price only says why
-  return `left out by the AI: ${why.code === 'vessel_specific' && r.vessel ? 'named vessels only' : why.message}`
+  // A few words: the long message is the same on every price of the line, and the vessels are on the route line already
+  return `left out by the AI: ${SHORT_WHY[why.code]?.(r) ?? why.message}`
 }
 
 const SOURCE_WORDS: Record<ValidityChoice['sources'][number], string> = { row: "rate's own date", table: 'note on the sheet', sheet_name: 'sheet name' }
@@ -484,7 +541,7 @@ export interface Style { className: string; icon: string; label: string; swatch?
 export const LINE_STYLE: Record<LineState, Style> = {
   issue: { className: 'border-l-warning bg-warning-bg', icon: '⚠', label: 'has an issue' },
   // the row's band is transparent (it keeps the text in line); the legend shows a plain white box instead
-  todo: { className: 'border-l-transparent', icon: '', label: 'still to check', swatch: 'border-line bg-surface' },
+  todo: { className: 'border-l-transparent bg-surface', icon: '', label: 'still to check', swatch: 'border-line bg-surface' },
   done: { className: 'border-l-success bg-success-bg', icon: '✓', label: 'approved' },
   rejected: { className: 'border-l-line bg-surface-hover text-fg-muted', icon: '✗', label: 'rejected or left out' },
 }
@@ -524,3 +581,92 @@ export const placeName = (text: string | null, code: string | null) => text ?? c
 /** Rates pasted into the chat rather than a carrier workbook. */
 export const isTextUpload = (review: RateUploadReview) =>
   review.upload.source_kind === 'text' || review.upload.filename === 'pasted-text.txt'
+
+// ---- The same route on several lines -----------------------------------------------------------
+
+/** The Rate List keeps one rate per route, container and dates: two lines that share one are a choice to make. */
+const rateKey = (r: UploadReviewRow) =>
+  r.origin && r.destination && r.container_type && r.valid_from && r.valid_to
+    ? [r.origin, r.destination, r.container_type, r.valid_from, r.valid_to].join('|') : null
+/** Rates the AI left out are no choice to make; ones the reviewer decided on stay in their group. */
+const inChoice = (r: UploadReviewRow) => r.review_state !== 'left_out'
+
+/** The cell of a line: where its first price is on the sheet. */
+export const lineCell = (line: RouteLine) => prices(line).find(r => r.extracted.rate?.ref)?.extracted.rate?.ref ?? null
+
+/** line.key -> the lines (in sheet order) that give the same route, container and dates; only lines that have such a twin. */
+export function sameRouteGroups(lines: RouteLine[]): Map<string, RouteLine[]> {
+  const byKey = new Map<string, Set<RouteLine>>()
+  for (const line of lines) {
+    for (const r of prices(line)) {
+      const k = inChoice(r) ? rateKey(r) : null
+      if (k) (byKey.get(k) ?? byKey.set(k, new Set()).get(k)!).add(line)
+    }
+  }
+  const groups = new Map<string, RouteLine[]>()
+  for (const set of byKey.values()) {
+    if (set.size < 2) continue
+    // two lines may share several containers: one group, in sheet order, holding every line that shares any of them
+    const members = new Set([...set].flatMap(l => groups.get(l.key) ?? [l]))
+    const group = lines.filter(l => members.has(l))
+    for (const l of group) groups.set(l.key, group)
+  }
+  return groups
+}
+
+/** The lines in sheet order, each group's lines moved up to sit right after its first line. */
+export function bySameRoute(lines: RouteLine[]): RouteLine[] {
+  const groups = sameRouteGroups(lines)
+  const placed = new Set<string>()
+  const out: RouteLine[] = []
+  for (const line of lines) {
+    if (placed.has(line.key)) continue
+    for (const l of groups.get(line.key) ?? [line]) { out.push(l); placed.add(l.key) }
+  }
+  return out
+}
+
+/** Where the line's twins are, by cell: the rows sit together, so 'above' and 'below' are right next to it. */
+export function sameRouteIssue(line: RouteLine, group: RouteLine[]): string {
+  const others = group.filter(l => l !== line)
+  if (others.length === 1) {
+    const where = group.indexOf(others[0]) > group.indexOf(line) ? 'below' : 'above'
+    const cell = lineCell(others[0])
+    return `Same route as the row ${where}${cell ? ` (cell ${cell})` : ''}. Keep one.`
+  }
+  const cells = others.map(lineCell).filter(Boolean)
+  return `Same route as ${others.length} other rows${cells.length ? ` (cells ${cells.join(', ')})` : ''}. Keep one.`
+}
+
+/** The cell of the twin the reviewer kept, for a rate of the group that is now out; null when there is none. */
+/** The rates a line's Undo takes back: the reviewer's ✓ and ✗ on it, not a twin left out because the other row was kept
+ *  (the kept row's Undo brings it back). */
+export function lineUndoIds(line: RouteLine, group?: RouteLine[]): number[] {
+  return prices(line).filter(r => (r.review_state === 'approved' || r.review_state === 'rejected') && !(group && keptInstead(r, group)))
+    .map(r => r.row_id)
+}
+
+export function keptInstead(r: UploadReviewRow, group: RouteLine[]): string | null {
+  const k = rateKey(r)
+  if (!k || r.decision !== 'exclude' || !inChoice(r)) return null
+  const kept = group.flatMap(prices).find(o => o.row_id !== r.row_id && o.review_state === 'approved' && rateKey(o) === k)
+  return kept ? kept.extracted.rate?.ref ?? lineCell(group.find(l => prices(l).includes(kept))!) ?? '?' : null
+}
+
+/** The words above a group: what to do while a choice is open, what was kept once it is made. */
+export function sameRouteBand(group: RouteLine[]): { open: boolean; text: string } {
+  const first = group[0]
+  const route = `${placeName(first.originText, first.origin)} → ${placeName(first.destinationText, first.destination)}`
+  const rows = group.flatMap(prices)
+  if (rows.some(r => r.flags.some(f => f.code === 'db_key_collision'))) {
+    const rest = group.length === 2 ? 'the other is' : 'the others are'
+    return { open: true, text: `${route} is on ${group.length} rows. The Rate List keeps one price per route and container: ✓ the one to keep, ${rest} left out.` }
+  }
+  const keptLines = group.filter(l => prices(l).some(r => r.review_state === 'approved'))
+  if (keptLines.length === 1) {
+    const rest = group.length === 2 ? 'the other is' : 'the others are'
+    return { open: false, text: `${route}: you kept the row at cell ${lineCell(keptLines[0]) ?? '?'}; ${rest} left out.` }
+  }
+  if (!keptLines.length) return { open: false, text: `${route} is on ${group.length} rows.` }
+  return { open: false, text: `${route}: one price kept per container.` }
+}

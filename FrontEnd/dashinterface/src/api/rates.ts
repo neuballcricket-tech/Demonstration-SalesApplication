@@ -324,6 +324,8 @@ export interface UploadReviewRow {
   has_issue: boolean
   reviewed_by: number | null
   reviewed_at: string | null
+  /** Set while the rate is in the Rate List (saved at its ✓): a new rate, a price replaced for the same dates, or one it already held. */
+  approval_action?: 'inserted' | 'replaced_same_window' | 'unchanged_existing' | null
   /** Dates of the rate the price is compared with. */
   prev_valid_from: string | null
   prev_valid_to: string | null
@@ -364,7 +366,7 @@ export interface RateUploadReview {
   /** On the approved rates only. */
   approval_preview: { insert: number; update: number; unchanged: number; trim: number; excluded: number }
   questions: UploadQuestion[]
-  progress: { to_check: number; questions: number; failed_sheets: string[]; approved: number; checked: number; total: number }
+  progress: { to_check: number; questions: number; failed_sheets: string[]; approved: number; checked: number; total: number; saved?: number }
 }
 
 export interface RateUploadApproval {

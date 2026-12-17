@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RateUploadReview as Review, UploadFlag, UploadReviewRow } from '../../../api'
 import { flag, MSC_ROWS, review, reviewRow, sheet } from '../../../test/rateUploadReview'
@@ -56,13 +56,17 @@ const workbook = (over: Partial<Review> = {}) => review({
 /** Only Singapore left, both prices approved: ready to save. */
 const ready = () => workbook({ sheets: [sheet({ sheet_id: 1, sheet_name: 'FAR EAST', tr_ln_id: 4 })], rows: [done(ROWS[0]), done(ROWS[1])] })
 
-async function renderReview(data: Review) {
+/** Shows the address, as a reload would read it. */
+const Where = () => <output aria-label="Address">{useLocation().search}</output>
+
+async function renderReview(data: Review, address = '/record-rate?upload=7') {
   api.apiGetRateUploadReview.mockResolvedValue(data)
   const onFlash = vi.fn()
   const onDone = vi.fn()
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[address]}>
       <RateUploadReview uploadId={7} carrierName="ONE" tradeLanes={LANES as never} onFlash={onFlash} onDone={onDone} />
+      <Where />
     </MemoryRouter>,
   )
   await screen.findByText(/^ONE · Tariff/)
@@ -70,7 +74,8 @@ async function renderReview(data: Review) {
 }
 
 const table = (name: string) => screen.getByRole('table', { name: `Rates on ${name}` })
-const lines = (name: string) => within(table(name)).getAllByRole('row').slice(1)
+// the lines of a sheet, without the header and the bands over the lines of one route
+const lines = (name: string) => within(table(name)).getAllByRole('row').slice(1).filter(r => !r.hasAttribute('data-band'))
 const btn = (name: string | RegExp) => screen.getByRole('button', { name })
 
 beforeEach(() => {
@@ -99,6 +104,15 @@ describe('RateUploadReview: sheets and questions', () => {
     expect(screen.getAllByRole('tab')[1]).toHaveAttribute('aria-selected', 'true')
     expect(screen.getAllByRole('tab')[1]).toHaveFocus()
     expect(table('MED')).toBeInTheDocument()
+  })
+
+  it('keeps the sheet open in the address, so a reload opens the same sheet', async () => {
+    const { user } = await renderReview(workbook(), '/record-rate?upload=7&sheet=2')
+    expect(screen.getAllByRole('tab')[1]).toHaveAttribute('aria-selected', 'true')
+    expect(table('MED')).toBeInTheDocument()
+
+    await user.click(screen.getAllByRole('tab')[0])
+    expect(screen.getByRole('status', { name: 'Address' })).toHaveTextContent('?upload=7&sheet=1')
   })
 
   it('asks the dates question once for the sheet; keeping the dates in use confirms that check on its rates', async () => {
@@ -170,7 +184,9 @@ describe('RateUploadReview: approving and rejecting rates', () => {
     await renderReview(workbook())
     expect(lines('FAR EAST')[0]).toHaveTextContent('▲ 30 from 150 (1–15 Jul)')
     expect(within(lines('FAR EAST')[0]).getByText('new route')).toBeInTheDocument()
-    expect(screen.getAllByText('Same route twice: (CIP), (NCI)-SGSIN. ✓ on one leaves out the other.')).toHaveLength(2)
+    expect(within(lines('FAR EAST')[1]).getByText('Same route as the row below. Keep one.')).toBeInTheDocument()
+    expect(within(lines('FAR EAST')[2]).getByText('Same route as the row above. Keep one.')).toBeInTheDocument()
+    expect(screen.getByText(/Colombo → Shanghai is on 2 rows\./)).toBeInTheDocument()
     expect(within(lines('FAR EAST')[3]).getByText("Port not found: 'Oakland, CA'")).toBeInTheDocument()
     expect(within(lines('FAR EAST')[3]).getByText((_, el) => el?.tagName === 'DIV' && el.textContent === 'LKCMB → ?')).toBeInTheDocument()   // the ? in amber
   })
@@ -332,6 +348,7 @@ describe('RateUploadReview: approving and rejecting rates', () => {
     await renderReview(workbook())
     const legend = screen.getByRole('note', { name: 'Legend' })
     for (const item of LEGEND) expect(legend).toHaveTextContent(item.label)
+    expect(legend).toHaveTextContent('A approve · X reject · U undo · Enter open')
   })
 
   it('draws the "still to check" row swatch as a whole box, not one missing its left side', async () => {
@@ -349,17 +366,16 @@ describe('RateUploadReview: saving', () => {
     expect(screen.getByText(/0 of 2 sheets done/)).toBeInTheDocument()
   })
 
-  it('says what saving will do, then shows what was saved', async () => {
+  it('says what finishing will do, then shows what was saved', async () => {
     api.apiApproveRateUpload.mockResolvedValue({ upload_id: 7, inserted: 1, updated: 1, unchanged: 0, trimmed: 0, excluded: 0, tar_ids: [] })
     const { user, onDone } = await renderReview(ready())
-    await user.click(btn('Save 2 rates to Rate List'))
-    const dialog = await screen.findByRole('dialog', { name: 'Save 2 ONE tariff rates?' })
-    expect(api.apiGetRateUploadReview).toHaveBeenCalledTimes(2)              // the preview is recounted on the approved rates
-    expect(dialog).toHaveTextContent('Adds 1 rate')
-    expect(dialog).toHaveTextContent('Updates 1 price')
+    await user.click(btn('Finish review'))
+    const dialog = await screen.findByRole('dialog', { name: 'Finish the review of this ONE file?' })
+    expect(api.apiGetRateUploadReview).toHaveBeenCalledTimes(2)              // recounted on the server's copy
+    expect(dialog).toHaveTextContent('Saves 2 approved rates not in the Rate List yet')
     expect(within(dialog).getByText('Singapore 40HC: 150 → 180 (▲ 30)')).toBeInTheDocument()
     expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument()
-    await user.click(within(dialog).getByRole('button', { name: 'Save 2 rates' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Finish review' }))
     expect(api.apiApproveRateUpload).toHaveBeenCalledWith(7)
     expect(await screen.findByText('✓ 2 ONE rates added to the Rate List (1 new, 1 updated)')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Open Rate List' })).toHaveAttribute('href', '/rate-list')
@@ -370,9 +386,9 @@ describe('RateUploadReview: saving', () => {
   it('keeps the dialog open and reloads when saving fails', async () => {
     api.apiApproveRateUpload.mockRejectedValue(new Error('1 rate still to check'))
     const { user, onFlash, onDone } = await renderReview(ready())
-    await user.click(btn('Save 2 rates to Rate List'))
-    const dialog = await screen.findByRole('dialog', { name: 'Save 2 ONE tariff rates?' })
-    await user.click(within(dialog).getByRole('button', { name: 'Save 2 rates' }))
+    await user.click(btn('Finish review'))
+    const dialog = await screen.findByRole('dialog', { name: 'Finish the review of this ONE file?' })
+    await user.click(within(dialog).getByRole('button', { name: 'Finish review' }))
     await waitFor(() => expect(onFlash).toHaveBeenCalledWith('1 rate still to check'))
     expect(api.apiGetRateUploadReview).toHaveBeenCalledTimes(3)
     expect(onDone).not.toHaveBeenCalled()
@@ -387,6 +403,37 @@ describe('RateUploadReview: saving', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Reject upload' }))
     expect(api.apiDiscardRateUpload).toHaveBeenCalledWith(7)
     await waitFor(() => expect(onDone).toHaveBeenCalled())
+  })
+
+  it('counts the rates in the Rate List, and says finishing keeps them and ends Undo', async () => {
+    const inList = (r: UploadReviewRow, action: UploadReviewRow['approval_action']) => ({ ...done(r), approval_action: action })
+    const { user } = await renderReview(workbook({ sheets: [sheet({ sheet_id: 1, sheet_name: 'FAR EAST', tr_ln_id: 4 })],
+      rows: [inList(ROWS[0], 'inserted'), inList(ROWS[1], 'replaced_same_window'), done(ROWS[2], 'rejected')] }))
+    expect(screen.getByText(/✓ 2 approved \(2 in the Rate List\)/)).toBeInTheDocument()
+    await user.click(btn('Finish review'))
+    const dialog = await screen.findByRole('dialog', { name: 'Finish the review of this ONE file?' })
+    expect(dialog).toHaveTextContent('2 rates are in the Rate List already (1 new, 1 updated)')
+    expect(dialog).toHaveTextContent('1 rate not saved (rejected or left out)')
+    expect(dialog).toHaveTextContent('After this, Undo is no longer offered here')
+    expect(dialog).not.toHaveTextContent('not in the Rate List yet')
+  })
+
+  it('says the rates in the Rate List stay there when the upload is rejected', async () => {
+    api.apiDiscardRateUpload.mockResolvedValue({ message: 'ok' })
+    const { user, onFlash } = await renderReview(workbook({ rows: [{ ...done(ROWS[0]), approval_action: 'inserted' }, ...ROWS.slice(1)] }))
+    await user.click(btn('Reject upload'))
+    const dialog = screen.getByRole('dialog', { name: 'Reject this upload?' })
+    expect(dialog).toHaveTextContent('The 1 rate you approved is in the Rate List already and stays there. Undo it first to take it out.')
+    await user.click(within(dialog).getByRole('button', { name: 'Reject upload' }))
+    await waitFor(() => expect(onFlash).toHaveBeenCalledWith('Upload rejected: the 1 rate already in the Rate List stays there'))
+  })
+
+  it('says a rate in the Rate List is changed after Undo, and does not offer to save the edit', async () => {
+    const { user } = await renderReview(workbook({ rows: [{ ...done(ROWS[0]), approval_action: 'inserted' }, ...ROWS.slice(1)] }))
+    await user.click(btn('Colombo to Singapore, 20GP: 100 (in the Rate List)'))
+    const dialog = screen.getByRole('dialog', { name: 'Colombo → Singapore · 20GP' })
+    expect(dialog).toHaveTextContent('This rate is in the Rate List. Undo it first to change it.')
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled()
   })
 
   it('names a sheet that could not be read as the reason Save waits', async () => {
@@ -427,7 +474,7 @@ describe('RateUploadReview: final review fixes', () => {
     await renderReview(workbook({ sheets: [sheet({ sheet_id: 1, sheet_name: 'FAR EAST', tr_ln_id: 4 })],
       rows: [collide(3, '20GP', '(CIP)'), collide(13, '40HC', '(CIP)'), collide(4, '20GP', '(NCI)-SGSIN'), collide(14, '40HC', '(NCI)-SGSIN')] }))
     const line = lines('FAR EAST')[0]
-    expect(within(line).getAllByText(/^Same route twice/)).toHaveLength(1)
+    expect(within(line).getAllByText(/^Same route as/)).toHaveLength(1)
   })
 
   it('keeps the table to one tab stop: only the focused line\'s buttons are in the tab order', async () => {

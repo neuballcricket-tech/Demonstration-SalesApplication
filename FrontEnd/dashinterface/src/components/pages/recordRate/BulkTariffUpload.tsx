@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { AlertTriangle, CheckCircle2, FileDown, FileSpreadsheet } from 'lucide-react'
 import {
   apiCreateRateUpload, apiDiscardRateUpload, apiGetRateUpload, apiIngestTariffRates, apiListOpenRateUploads, apiRetryRateUpload, apiValidateTariffRates,
@@ -45,6 +46,16 @@ export function BulkTariffUpload({ onFlash, onBusyChange, linerList, tradeLanes,
   const [job, setJob] = useState<RateUploadStatus | null>(null)
   const [openUploads, setOpenUploads] = useState<RateUploadStatus[]>([])
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // The upload open here is kept in the address (?upload=), so a reload opens it again
+  const [, setSearchParams] = useSearchParams()
+  const keepInAddress = (uploadId: number | null) => setSearchParams(p => {
+    const next = new URLSearchParams(p)
+    if (uploadId == null) next.delete('upload')
+    else if (next.get('upload') !== String(uploadId)) next.set('upload', String(uploadId))
+    else return p
+    next.delete('sheet')
+    return next
+  }, { replace: true })
 
   const linerOptions: Option[] = linerList.map(l => ({ value: String(l.lin_id), label: l.name }))
   const linerName = (id: number) => linerList.find(l => l.lin_id === id)?.name ?? `Liner ${id}`
@@ -57,6 +68,7 @@ export function BulkTariffUpload({ onFlash, onBusyChange, linerList, tradeLanes,
   // retried after a pause rather than leaving the screen waiting forever; the user is told once.
   const watch = (status: RateUploadStatus) => {
     setJob(status)
+    keepInAddress(status.upload_id)
     if (pollTimer.current) clearTimeout(pollTimer.current)
     if (status.status === 'queued' || (status.status === 'processing' && !status.stale)) {
       onBusyChange(true)
@@ -75,7 +87,7 @@ export function BulkTariffUpload({ onFlash, onBusyChange, linerList, tradeLanes,
   }
 
   useEffect(() => {
-    if (openUploadId) apiGetRateUpload(openUploadId).then(watch).catch(e => onFlash(`Could not open the upload: ${(e as Error).message}`))
+    if (openUploadId && openUploadId !== job?.upload_id) apiGetRateUpload(openUploadId).then(watch).catch(e => onFlash(`Could not open the upload: ${(e as Error).message}`))
   }, [openUploadId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleBulkFile = async (file: File) => {
@@ -161,6 +173,7 @@ export function BulkTariffUpload({ onFlash, onBusyChange, linerList, tradeLanes,
 
   const finishReview = () => {
     setJob(null)
+    keepInAddress(null)
     refreshOpen()
   }
 

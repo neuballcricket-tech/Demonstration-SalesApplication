@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apiCreateBookingRequest, apiGetBookingRequests, apiGetPendingConfirmationBookings, apiSearchInttraBooking, apiValidateInttraBooking, type BookingRequestPayload } from './bookings'
+import { apiSignOut, apiSwitchUser } from './auth'
 import { setSessionBearerToken } from './client'
 
 afterEach(() => {
@@ -73,6 +74,23 @@ describe('booking routes', () => {
     expect(url).toMatch(/\/booking-requests\/pending-confirmation$/)
     expect(noToken.headers).toBeUndefined()
     expect(withToken.headers).toEqual({ Authorization: 'Bearer tok-1' })
+  })
+
+  it('waits for a sign-in in flight, so the queue loaded right after signing in is the signed-in employee\'s', async () => {
+    let answer!: (res: Response) => void
+    const fetchMock = vi.fn((url: string) => url.includes('/auth/switch-user/')
+      ? new Promise<Response>(resolve => { answer = resolve })
+      : Promise.resolve(json([])))
+    vi.stubGlobal('fetch', fetchMock)
+    void apiSwitchUser(5)
+    const queue = apiGetPendingConfirmationBookings()
+    await Promise.resolve()
+    expect(fetchMock).toHaveBeenCalledTimes(1)                     // only the sign-in: the queue waits for it
+    answer(json({ emp_id: 5, access_token: 'tok-5' }))
+    await queue
+    const [, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
+    expect(init.headers).toEqual({ Authorization: 'Bearer tok-5' })
+    apiSignOut()
   })
 
   it('rejects with the backend message when the queue fails to load', async () => {
