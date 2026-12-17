@@ -84,6 +84,11 @@ describe('request helpers', () => {
     await expect(del('/x')).resolves.toEqual({ rate: 1.1 })
   })
 
+  it('turns the rate review\'s previous rate and price move into numbers too', async () => {
+    respond(200, { rows: [{ rate: '10506.00', prev_rate: '9006.00', delta: '1500.00' }] })
+    await expect(get('/rates/tariff-uploads/14/review')).resolves.toEqual({ rows: [{ rate: 10506, prev_rate: 9006, delta: 1500 }] })
+  })
+
   it('gives every GET a timeout signal', async () => {
     respond(200, [])
     await get('/x')

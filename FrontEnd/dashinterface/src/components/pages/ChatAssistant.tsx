@@ -1,100 +1,34 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import {
-  Send, Sparkles, User as UserIcon, Wifi, WifiOff,
-  UserPlus, PackagePlus, MessageSquarePlus, ListPlus,
-  FileSpreadsheet, Search, X, ChevronRight, Lock, Plus,
-  ShieldAlert, CreditCard, ArrowUpDown, Zap,
-  Anchor, Ship, PackageCheck,
-} from 'lucide-react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Send, SquareSlash, Sparkles, User as UserIcon, Wifi, WifiOff } from 'lucide-react'
 import { usePersistentState } from '../../hooks'
-import TagInput from '../shared/TagInput'
-import {
-  nowStamp, SBUS, ROLE_QUICK_COMMANDS, ROLE_LABELS, ROLE_COLORS,
-  INQUIRY_PRIORITIES, CONTAINER_TYPES, CUSTOMER_TYPES,
-  findDuplicateCustomers, emptyContainerLine,
-  type Inquiry, type Customer, type SBU, type CustomerTier, type PaymentTerms, type DeliveryType,
-  type InquiryPriority, type ContainerType, type CustomerType,
-  type LinerRecord, type ContainerLine,
-  linerDisplay,
-} from '../../types'
-import type { HsCodeRecord } from '../../api'
+import { nowStamp, ROLE_LABELS, ROLE_COLORS, type Inquiry, type Customer, type LinerRecord } from '../../types'
 import { useRole } from '../../RoleContext'
-import { useWebSocket } from '../../useWebSocket'
-import { COLOR } from '../ui/tokens'
 import {
-  Button, Checkbox, ComboBox, DatePicker, Field, Input, NumberInput, Select, Textarea, Tooltip, uniqueItems,
-  type ComboBoxItem, type FieldControlProps, type Option,
-} from '../ui'
+  CHATS_PER_PAGE, confirmAction, createConversation, deleteConversation, getAction, getCapabilities, getConversation,
+  listConversations, pinConversation, rejectAction, runCommand, sendMessage,
+  type AssistantAction, type ConversationSummary, type AssistantCapabilities, type AssistantChoice, type AssistantError, type AssistantEvent,
+  type AssistantForm,
+} from '../../api/assistant'
+import { Button, Modal } from '../ui'
 import { cn } from '../../lib/cn'
-
-/* ------------------------------------------------------------------ */
-/*  Quick-command definitions                                          */
-/* ------------------------------------------------------------------ */
-interface QuickCommand {
-  id: string
-  label: string
-  icon: React.ReactNode
-  color: string
-  description: string
-}
-
-const QUICK_COMMANDS: QuickCommand[] = [
-  { id: 'new-customer',   label: '/new customer',     icon: <UserPlus size={14} />,         color: COLOR.primary, description: 'Register a new customer' },
-  { id: 'new-inquiry',    label: '/new inquiry',      icon: <PackagePlus size={14} />,      color: '#0891b2', description: 'Log a shipping inquiry' },
-  { id: 'follow-up',      label: '/follow up',        icon: <MessageSquarePlus size={14} />,color: '#16a34a', description: 'Log a follow-up note' },
-  { id: 'new-task',       label: '/new task',         icon: <ListPlus size={14} />,         color: '#d97706', description: 'Create a task or reminder' },
-  { id: 'quote',          label: '/quote',            icon: <FileSpreadsheet size={14} />,  color: '#7c3aed', description: 'Request a quotation' },
-  { id: 'lookup',         label: '/lookup',           icon: <Search size={14} />,           color: '#64748b', description: 'Look up customer or inquiry' },
-  { id: 'blacklist',      label: '/blacklist',        icon: <ShieldAlert size={14} />,      color: '#dc2626', description: 'Toggle customer blacklist' },
-  { id: 'credit-hold',    label: '/credit hold',      icon: <CreditCard size={14} />,       color: '#ea580c', description: 'Toggle credit hold' },
-  { id: 'change-tier',    label: '/change tier',      icon: <ArrowUpDown size={14} />,      color: '#0d9488', description: 'Update customer tier' },
-  { id: 'complete',       label: '/complete',         icon: <Zap size={14} />,              color: '#15803d', description: 'Mark inquiry complete' },
-  { id: 'new-booking',    label: '/new booking',      icon: <Anchor size={14} />,           color: '#0d9488', description: 'Create booking from confirmed quote' },
-  { id: 'confirm-booking',label: '/confirm booking',  icon: <Ship size={14} />,             color: '#d97706', description: 'Confirm liner space (Procurement)' },
-  { id: 'release-booking',label: '/release booking',  icon: <PackageCheck size={14} />,     color: '#16a34a', description: 'Release container to customer' },
-]
-
-/* ------------------------------------------------------------------ */
-/*  Form options and layout                                            */
-/* ------------------------------------------------------------------ */
-const opts = (values: readonly string[]): Option[] => values.map(v => ({ value: v, label: v }))
-const PRIORITY_OPTIONS = opts(INQUIRY_PRIORITIES)
-const INQUIRY_CHANNEL_OPTIONS = opts(['Email', 'WhatsApp', 'Phone'])
-const SBU_OPTIONS = opts(SBUS)
-const DELIVERY_OPTIONS: Option[] = [
-  { value: 'port-to-port', label: 'Port to Port' },
-  { value: 'door-to-door', label: 'Door to Door' },
-  { value: 'port-to-door', label: 'Port to Door' },
-  { value: 'door-to-port', label: 'Door to Port' },
-]
-const CONTAINER_OPTIONS = opts(CONTAINER_TYPES)
-const FCL_OPTIONS = opts(['FCL', 'LCL'])
-const CUSTOMER_TYPE_OPTIONS = opts(CUSTOMER_TYPES)
-const CONTACT_CHANNEL_OPTIONS: Option[] = [{ value: '', label: '- None -' }, ...opts(['Email', 'WhatsApp', 'WeChat'])]
-const TIER_OPTIONS = opts(['Key Account', 'Regular', 'Walk-in'])
-const PAYMENT_OPTIONS = opts(['Pay Upfront', '30-Day Credit', '60-Day Credit'])
-const BLACKLIST_ACTION_OPTIONS: Option[] = [{ value: 'add', label: 'Add to Blacklist' }, { value: 'remove', label: 'Remove from Blacklist' }]
-const CREDIT_HOLD_ACTION_OPTIONS: Option[] = [{ value: 'add', label: 'Put on Credit Hold' }, { value: 'remove', label: 'Clear Credit Hold' }]
-
-// Two fields side by side
-const ROW = 'grid grid-cols-2 gap-x-4 gap-y-3'
-
-/* ------------------------------------------------------------------ */
-/*  Form state types                                                   */
-/* ------------------------------------------------------------------ */
-interface NewCustomerForm { name: string; location: string; tier: CustomerTier; payment: PaymentTerms; customerType: CustomerType; contactPerson: string; contactChannel: 'Email' | 'WhatsApp' | 'WeChat' | ''; contactChannelValue: string }
-interface NewInquiryForm  { customer: string; request: string; origin: string; channel: 'WhatsApp' | 'Email' | 'Phone'; sbu: SBU; deliveryType: DeliveryType; priority: InquiryPriority; contactPerson: string; contactChannelId: string; preferredLiners: string[]; remark: string; containers: ContainerLine[] }
-interface FollowUpForm    { customer: string; note: string; markComplete: boolean }
-interface NewTaskForm     { customer: string; task: string; dueDate: string }
-interface QuoteForm       { customer: string }
-interface LookupForm      { query: string }
-interface BlacklistForm   { customer: string; action: 'add' | 'remove' }
-interface CreditHoldForm  { customer: string; action: 'add' | 'remove' }
-interface ChangeTierForm  { customer: string; tier: CustomerTier }
-interface CompleteForm    { customer: string; note: string }
-interface NewBookingForm     { customer: string; quoteId: string; shippingLine: string; containerType: string; quantity: string; isUrgent: boolean }
-interface ConfirmBookingForm { bookingId: string; vesselName: string; voyageNumber: string }
-interface ReleaseBookingForm { bookingId: string; note: string }
+import ActionCard from './chatAssistant/ActionCard'
+import AgentSteps from './chatAssistant/AgentSteps'
+import { applyStepEvent, type AgentStep } from './chatAssistant/steps'
+import ChoicePicker from './chatAssistant/ChoicePicker'
+import ReleaseMessage from './chatAssistant/ReleaseMessage'
+import BookingForm from './chatAssistant/BookingForm'
+import QuotationAnswerForm from './chatAssistant/QuotationAnswerForm'
+import QuotationForm from './chatAssistant/QuotationForm'
+import AssistantText from './chatAssistant/AssistantText'
+import CopyReply from './chatAssistant/CopyReply'
+import { copyText } from './chatAssistant/copyText'
+import CommandForm from './chatAssistant/CommandForm'
+import FormCard from './chatAssistant/FormCard'
+import { hasValues, isFillable, mergeFill, sentValues, type FillableForm, type FormValues } from './chatAssistant/formSpecs'
+import { QUICK_COMMANDS, TYPED_COMMANDS, commandReply, menuFilter, optionId, typedCommand, type QuickCommand } from './chatAssistant/commands'
+import SlashMenu from './chatAssistant/SlashMenu'
+import ChatHistory from './chatAssistant/ChatHistory'
+import { threadFromConversation } from './chatAssistant/history'
 
 /* ------------------------------------------------------------------ */
 /*  Component                                                          */
@@ -103,7 +37,6 @@ interface ChatAssistantProps {
   inquiries: Inquiry[]
   customers: Customer[]
   linerList: LinerRecord[]
-  hsCodes?: HsCodeRecord[]
   onRefreshData?: () => void
 }
 
@@ -113,593 +46,535 @@ interface ChatMessage {
   content: string
   ts: string
   variant?: 'danger' | 'warning'
+  /** The reply is still arriving. */
+  pending?: boolean
+  /** What the assistant did on the way to the reply, as it happens. */
+  steps?: AgentStep[]
+  /** What the assistant wants to save, each waiting for Confirm or Reject. */
+  actions?: AssistantAction[]
+  /** A question to answer by picking one of its options; `picked` once answered. */
+  choice?: AssistantChoice & { picked?: string }
+  /** A form the assistant opened: the booking form or the release message. */
+  form?: AssistantForm
+  /** The booking form was sent; its card to confirm is further down. */
+  formSent?: boolean
+  /** Markdown (an AI reply or a command result's table), so shown formatted; older saved results are plain lines. */
+  markdown?: boolean
 }
+
+type Connection = 'connecting' | 'online' | 'signed-out' | 'offline'
+
+const GREETING: ChatMessage = {
+  id: 'sys-1',
+  role: 'assistant',
+  ts: nowStamp(),
+  content:
+    "Hi - I'm an AI assistant for ABC Logistics. I can look up customers, inquiries and rates, log new inquiries, " +
+    'and send carrier rates you paste to rate review, depending on your role. Before anything is saved I show you ' +
+    'what will be saved, and nothing is saved until you confirm.\n\nAsk me anything, or press / for commands.',
+}
+
+const OFFLINE_REPLY: Record<Exclude<Connection, 'online'>, string> = {
+  connecting: 'The AI assistant is still connecting. Please try again in a moment.',
+  'signed-out': 'The AI assistant needs a backend sign-in. Sign in with a Sales, Customer Service, Finance or Procurement test login to use it.',
+  offline: 'AI assistant is offline. Please make sure the backend server is running.',
+}
+
+const connectionOf = (err: unknown): Connection => (err as AssistantError).status === 401 ? 'signed-out' : 'offline'
+// What to type while a form is open, as the message box's placeholder
+const FORM_HINT: Record<FillableForm, string> = {
+  new_customer: 'company name is Acme Traders',
+  new_inquiry: 'customer Acme, 2 x 40HC to Hamburg',
+  find_rates: 'Colombo to Hamburg',
+  rates_from_text: 'carrier MSC, tariff',
+}
+const errorMessage = (err: unknown) => err instanceof Error ? err.message : 'Something went wrong'
 
 export default function ChatAssistant({
   customers,
   linerList,
-  hsCodes = [],
   onRefreshData,
 }: ChatAssistantProps) {
   const { activeEmployee, activeRole } = useRole()
-  const allowedCommands = ROLE_QUICK_COMMANDS[activeRole]
   const roleColor = ROLE_COLORS[activeRole]
 
-  const [messages, setMessages] = usePersistentState<ChatMessage[]>('chat-messages', [{
-    id: 'sys-1',
-    role: 'assistant',
-    ts: nowStamp(),
-    content:
-      "Hi - I'm an AI assistant for ABC Logistics. I can help you look up customers, inquiries, quotations, rates, and shipments. " +
-      "I can also create records, update statuses, and help manage your sales workflow.\n\nAsk me anything, or use the quick commands on the right!",
-  }])
+  // Kept per user, so the next user of this browser does not see this user's thread
+  const [messages, setMessages] = usePersistentState<ChatMessage[]>(`chat-messages-${activeEmployee.id}`, [GREETING])
+  const [convId, setConvId] = usePersistentState<number | null>(`chat-conversation-${activeEmployee.id}`, null)
   const [draft, setDraft] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [capabilities, setCapabilities] = useState<AssistantCapabilities | null>(null)
+  const [connection, setConnection] = useState<Connection>('connecting')
+  const [activeCmd, setActiveCmd] = useState<string | null>(null)
+  const [cmdTs, setCmdTs] = useState('')
+  // The open quick-command form the chat fills: its values, the ones the latest message changed, and a number
+  // that changes whenever a form opens or closes, so a reply that streams in late never fills another form.
+  const [formValues, setFormValues] = useState<FormValues>({})
+  const [changed, setChanged] = useState<ReadonlySet<string>>(new Set())
+  const formSession = useRef(0)
+  // Where in the thread the open form was opened: later messages show under it, as the ones filling it
+  const [formAt, setFormAt] = useState(0)
+  /** A field typed or picked in the form itself: it takes the value, and is no longer marked as the AI's. */
+  const editForm = (set: FormValues) => {
+    setFormValues(v => mergeFill(v, set))
+    setChanged(prev => new Set([...prev].filter(k => !(k in set))))
+  }
+  // Something that would throw away a filled form, waiting for the user to say Discard
+  const [discarding, setDiscarding] = useState<(() => void) | null>(null)
+  // The dialog keeps focus while it is open, so the message box gets it once the dialog has gone
+  const focusAfterDialog = useRef(false)
+  useEffect(() => {
+    if (discarding || !focusAfterDialog.current) return
+    focusAfterDialog.current = false
+    composerRef.current?.focus()
+  }, [discarding])
+  // The "/" menu: opened by its button, or by typing "/" (until Esc, for that text)
+  const [menuButtonOpen, setMenuButtonOpen] = useState(false)
+  const [menuDismissedFor, setMenuDismissedFor] = useState<string | null>(null)
+  const [menuIndex, setMenuIndex] = useState(0)
+  const [hint, setHint] = useState<string | null>(null)
+  const menuId = useId()
+  const composerAreaRef = useRef<HTMLDivElement | null>(null)
+  const [deciding, setDeciding] = useState<number | null>(null)
+  const [problems, setProblems] = useState<Record<number, string>>({})
+  const [chats, setChats] = useState<ConversationSummary[] | null>(null)
+  const [chatsProblem, setChatsProblem] = useState<string | null>(null)
+  const [moreChats, setMoreChats] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const composerRef = useRef<HTMLTextAreaElement | null>(null)
-  const { connected: aiConnected, waiting: aiWaiting, sendMessage: aiSend } = useWebSocket()
+  const messagesRef = useRef(messages)
+  messagesRef.current = messages
 
-  // Active quick-command form
-  const [activeCmd, setActiveCmd] = useState<string | null>(null)
+  const loadCapabilities = (): Promise<Connection> => getCapabilities().then(
+    caps => { setCapabilities(caps); setConnection('online'); return 'online' as const },
+    err => { const why = connectionOf(err); setCapabilities(null); setConnection(why); return why },
+  )
 
-  // Form states
-  const [custForm, setCustForm]           = useState<NewCustomerForm>({ name: '', location: '', tier: 'Regular', payment: 'Pay Upfront', customerType: 'Shipper', contactPerson: '', contactChannel: '', contactChannelValue: '' })
-  const defaultInqForm: NewInquiryForm = { customer: '', request: '', origin: '', channel: 'Email', sbu: 'Ocean Exports', deliveryType: 'port-to-port', priority: 'Medium', contactPerson: '', contactChannelId: '', preferredLiners: [], remark: '', containers: [emptyContainerLine()] }
-  const [inqForm, setInqForm]             = useState<NewInquiryForm>(defaultInqForm)
-  const [fuForm, setFuForm]               = useState<FollowUpForm>({ customer: '', note: '', markComplete: false })
-  const [taskForm, setTaskForm]           = useState<NewTaskForm>({ customer: '', task: '', dueDate: '' })
-  const [quoteForm, setQuoteForm]         = useState<QuoteForm>({ customer: '' })
-  const [lookupForm, setLookupForm]       = useState<LookupForm>({ query: '' })
-  const [blForm, setBlForm]               = useState<BlacklistForm>({ customer: '', action: 'add' })
-  const [chForm, setChForm]               = useState<CreditHoldForm>({ customer: '', action: 'add' })
-  const [tierForm, setTierForm]           = useState<ChangeTierForm>({ customer: '', tier: 'Regular' })
-  const [completeForm, setCompleteForm]   = useState<CompleteForm>({ customer: '', note: '' })
-  const [bookingForm, setBookingForm]     = useState<NewBookingForm>({ customer: '', quoteId: '', shippingLine: '', containerType: "20'GP", quantity: '1', isUrgent: false })
-  const [confirmBkgForm, setConfirmBkgForm] = useState<ConfirmBookingForm>({ bookingId: '', vesselName: '', voyageNumber: '' })
-  const [releaseBkgForm, setReleaseBkgForm] = useState<ReleaseBookingForm>({ bookingId: '', note: '' })
+  useEffect(() => {
+    void loadCapabilities()
+    // A reply cut off by leaving the page stays cut off
+    setMessages(prev => prev.some(m => m.pending)
+      ? prev.map(m => m.pending ? { ...m, pending: false, content: m.content || 'The reply was interrupted.', variant: m.content ? m.variant : 'warning' } : m)
+      : prev)
+    // Cards still waiting may have expired or been decided elsewhere
+    void refreshActions(openActionIds())
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const customerItems = useMemo(() => uniqueItems(customers.map(c => ({ value: c.name }))), [customers])
-  const commodityItems: ComboBoxItem[] = useMemo(() => hsCodes.map(r => ({ value: r.description, label: r.description, description: r.hscode })), [hsCodes])
-  const formatLinerLabel = (name: string) => {
-    const l = linerList.find(x => x.name === name)
-    return l ? linerDisplay(l) : name
+  // ------- Chat history: the newest page, refreshed after each exchange -------
+  const loadChats = () => listConversations().then(
+    // The first page starts with every pinned chat; a full page of the others means older ones may exist
+    page => { setChats(page); setMoreChats(page.filter(c => !c.pinned).length === CHATS_PER_PAGE); setChatsProblem(null) },
+    () => setChatsProblem("Couldn't load your chats."),
+  )
+  useEffect(() => {
+    if (connection === 'online') void loadChats()
+  }, [connection])
+
+  const loadOlderChats = async () => {
+    const oldest = chats?.at(-1)          // pinned chats come first, so this is the oldest recent one
+    if (!oldest) return
+    setLoadingMore(true)
+    try {
+      const page = await listConversations(oldest.last_message_at)
+      setChats(prev => [...(prev ?? []), ...page.filter(c => !prev?.some(p => p.conv_id === c.conv_id))])
+      setMoreChats(page.length === CHATS_PER_PAGE)
+    } catch {
+      setChatsProblem("Couldn't load older chats.")
+    } finally {
+      setLoadingMore(false)
+    }
+  }
+
+  /** Empties the form the chat fills; a fill still on its way for the old one is then ignored. */
+  const resetForm = () => {
+    formSession.current += 1
+    setFormValues({})
+    setChanged(new Set())
+  }
+  const resetComposer = () => {
+    resetForm()
+    setActiveCmd(null)
+    setDraft('')
+    setHint(null)
+    setMenuButtonOpen(false)
+    setProblems({})
+  }
+  /** Runs then() at once, or after Discard when a filled form would be lost. */
+  const unlessFormFilled = (then: () => void) => {
+    if (isFillable(activeCmd) && hasValues(formValues)) setDiscarding(() => then)
+    else then()
+  }
+  const newChat = () => {
+    resetComposer()
+    setConvId(null)
+    setMessages([{ ...GREETING, ts: nowStamp() }])
+    composerRef.current?.focus()
+  }
+  const pinChat = async (id: number, pinned: boolean) => {
+    try {
+      await pinConversation(id, pinned)
+      await loadChats()
+    } catch {
+      setChatsProblem(`Couldn't ${pinned ? 'pin' : 'unpin'} that chat. Please try again.`)
+    }
+  }
+  const deleteChat = async (id: number) => {
+    try {
+      await deleteConversation(id)
+      setChats(prev => prev?.filter(c => c.conv_id !== id) ?? null)
+      setChatsProblem(null)
+      if (id === convId) newChat()
+    } catch {
+      setChatsProblem("Couldn't delete that chat. Please try again.")
+    }
+  }
+  const openChat = async (id: number) => {
+    if (id === convId) return
+    try {
+      const chat = await getConversation(id)
+      resetComposer()
+      setConvId(id)
+      setMessages(threadFromConversation(chat))
+      setChatsProblem(null)
+    } catch {
+      setChatsProblem("Couldn't open that chat. Please try again.")
+    }
   }
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })
   }, [messages])
+  // A form that opens is shown from its top, where its first fields are
+  const formTurnRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (activeCmd) formTurnRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+  }, [activeCmd])
 
-  const pushUser = (content: string) => {
-    setMessages(prev => [...prev, {
-      id: `m-${prev.length}-${Date.now()}`,
-      role: 'user',
-      content,
-      ts: nowStamp(),
-    }])
+  // The composer grows with what is typed or pasted (CSS max-height caps it, then it scrolls)
+  useLayoutEffect(() => {
+    const el = composerRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [draft])
+
+  const push = (message: Omit<ChatMessage, 'id' | 'ts'>): string => {
+    const id = `m-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    setMessages(prev => [...prev, { id, ts: nowStamp(), ...message }])
+    return id
+  }
+  const update = (id: string, change: (m: ChatMessage) => ChatMessage) =>
+    setMessages(prev => prev.map(m => m.id === id ? change(m) : m))
+
+  const updateAction = (action: AssistantAction) =>
+    setMessages(prev => prev.map(m => m.actions?.some(a => a.action_id === action.action_id)
+      ? { ...m, actions: m.actions.map(a => a.action_id === action.action_id ? action : a) }
+      : m))
+
+  const openActionIds = () => messagesRef.current
+    .flatMap(m => m.actions ?? [])
+    .filter(a => a.status === 'proposed' || a.status === 'executing')
+    .map(a => a.action_id)
+
+  const refreshActions = (ids: number[]) =>
+    Promise.all(ids.map(id => getAction(id).then(updateAction, () => {})))
+
+  const toolLabel = (name: string) => capabilities?.tools.find(t => t.name === name)?.label ?? name.replace(/_/g, ' ')
+
+  const onEvent = (replyId: string, e: AssistantEvent, session: number) => {
+    update(replyId, m => ({ ...m, steps: applyStepEvent(m.steps ?? [], e) }))
+    switch (e.event) {
+      case 'form_fill':
+        // Not into a form closed, switched or reopened since the message was sent
+        if (session !== formSession.current) break
+        setFormValues(v => mergeFill(v, e.data.set))
+        setChanged(prev => new Set([...prev, ...Object.keys(e.data.set)]))
+        break
+      case 'action_proposed':
+        update(replyId, m => ({ ...m, actions: [...(m.actions ?? []), e.data.action] }))
+        break
+      case 'choice':
+        update(replyId, m => ({ ...m, choice: e.data }))
+        break
+      case 'form':
+        update(replyId, m => ({ ...m, form: e.data }))
+        break
+      case 'delta':
+        // pieces of the reply as it is written; a later reply in the turn starts with its own paragraph break
+        update(replyId, m => ({ ...m, content: m.content + e.data.text }))
+        break
+      case 'error':
+        update(replyId, m => ({ ...m, content: m.content ? `${m.content}\n\n${e.data.message}` : e.data.message, variant: 'danger' }))
+        break
+      case 'done':
+        break
+    }
   }
 
-  // ------- Send handler - all messages go through WebSocket -------
-  const send = (text?: string) => {
+  // ------- Chat: every message goes to the assistant, which streams its reply -------
+  const send = async (text?: string) => {
     const message = (text ?? draft).trim()
-    if (!message) return
-    pushUser(message)
+    if (!message || busy) return
+    push({ role: 'user', content: message })
     setDraft('')
+    // The open form goes with the message as it is now; only this message's fills are highlighted
+    const session = formSession.current
+    const form = isFillable(activeCmd) ? { name: activeCmd, values: sentValues(activeCmd, formValues) } : undefined
+    if (form) setChanged(new Set())
 
-    if (!aiConnected) {
-      setMessages(prev => [...prev, {
-        id: `m-err-${Date.now()}`,
-        role: 'assistant',
-        content: 'AI assistant is offline. Please make sure the backend server is running.',
-        ts: nowStamp(),
-        variant: 'danger',
-      }])
-      return
+    setBusy(true)
+    try {
+      const why = connection === 'online' ? connection : await loadCapabilities()
+      if (why !== 'online') {
+        push({ role: 'assistant', content: OFFLINE_REPLY[why], variant: 'danger' })
+        return
+      }
+      // The backend closes cards left open when a new message arrives
+      const superseded = openActionIds()
+      const replyId = push({ role: 'assistant', content: '', pending: true, markdown: true })
+      try {
+        let conv = convId ?? (await createConversation()).conv_id
+        setConvId(conv)
+        try {
+          await sendMessage(conv, message, e => onEvent(replyId, e, session), form)
+        } catch (err) {
+          // The saved conversation belongs to an earlier sign-in: start a new one
+          if ((err as AssistantError).status !== 404) throw err
+          conv = (await createConversation()).conv_id
+          setConvId(conv)
+          await sendMessage(conv, message, e => onEvent(replyId, e, session), form)
+        }
+      } catch (err) {
+        update(replyId, m => ({ ...m, content: errorMessage(err), variant: 'danger' }))
+      }
+      update(replyId, m => ({
+        ...m,
+        pending: false,
+        steps: m.steps?.map(s => s.status === 'running' ? { ...s, status: 'ok' } : s),
+        content: m.content || (m.actions?.length || m.choice || m.form ? '' : "The AI assistant didn't respond. Please try again."),
+        variant: m.content || m.actions?.length || m.choice || m.form ? m.variant : 'danger',
+      }))
+      await refreshActions(superseded)
+      void loadChats()
+    } finally {
+      setBusy(false)
     }
+  }
 
-    // Show "Thinking..." then replace with AI response
-    const thinkingId = `m-thinking-${Date.now()}`
-    setMessages(prev => [...prev, {
-      id: thinkingId,
-      role: 'assistant',
-      content: 'Thinking...',
-      ts: nowStamp(),
-    }])
-
-    // Prepend role context so the AI knows who is acting
-    const rolePrefix = `[ROLE: ${ROLE_LABELS[activeRole]} | User: ${activeEmployee.name}] `
-    aiSend(rolePrefix + message)
-      .then(aiResponse => {
-        setMessages(prev => prev.map(m =>
-          m.id === thinkingId
-            ? { ...m, content: aiResponse, ts: nowStamp() }
-            : m,
-        ))
-        // AI tools may have mutated data - re-sync dashboard
-        onRefreshData?.()
-      })
-      .catch(() => {
-        setMessages(prev => prev.map(m =>
-          m.id === thinkingId
-            ? { ...m, content: "The AI assistant didn't respond. Please try again.", variant: 'danger' as const }
-            : m,
-        ))
-      })
+  /** Enter or Send: a typed lookup ("/find inquiry acme") runs as a command; anything else goes to the AI. */
+  const submitDraft = () => {
+    const typed = typedCommand(draft, capabilities?.commands ?? [])
+    if (!typed) return void send()
+    if (busy) return
+    if (typed.command === 'find_customer' && !typed.query) return setHint('Type a customer name after /find customer')
+    const label = typed.command === 'find_customer' ? '/find customer' : '/find inquiry'
+    setDraft('')
+    void submitCommand(typed.command, typed.query ? { query: typed.query } : {}, `${label} - ${typed.query || 'latest'}`)
   }
 
   const onKeyDown: React.KeyboardEventHandler<HTMLTextAreaElement> = e => {
+    if (menuOpen) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        if (menuCommands.length > 0) {
+          const step = e.key === 'ArrowDown' ? 1 : -1
+          setMenuIndex(i => (i + step + menuCommands.length) % menuCommands.length)
+        }
+        return
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        closeMenu()
+        return
+      }
+      // Enter picks the highlighted command, unless a whole lookup is typed already ("/find inquiry")
+      if (e.key === 'Enter' && !e.shiftKey && !typedCommand(draft, capabilities?.commands ?? [])) {
+        e.preventDefault()
+        const picked = menuCommands[menuIndex]
+        if (picked) pickCommand(picked)
+        return
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
-      send()
+      setMenuButtonOpen(false)
+      submitDraft()
     }
   }
 
-  // ------- Quick-command form handlers -------
-  const openCommand = (id: string) => {
-    setActiveCmd(id)
-    // Reset forms when opening
-    setCustForm({ name: '', location: '', tier: 'Regular', payment: 'Pay Upfront', customerType: 'Shipper', contactPerson: '', contactChannel: '', contactChannelValue: '' })
-    setInqForm({ ...defaultInqForm, containers: [emptyContainerLine()] })
-    setFuForm({ customer: '', note: '', markComplete: false })
-    setTaskForm({ customer: '', task: '', dueDate: '' })
-    setQuoteForm({ customer: '' })
-    setLookupForm({ query: '' })
-    setBlForm({ customer: '', action: 'add' })
-    setChForm({ customer: '', action: 'add' })
-    setTierForm({ customer: '', tier: 'Regular' })
-    setCompleteForm({ customer: '', note: '' })
-    setBookingForm({ customer: '', quoteId: '', shippingLine: '', containerType: "20'GP", quantity: '1', isUrgent: false })
-    setConfirmBkgForm({ bookingId: '', vesselName: '', voyageNumber: '' })
-    setReleaseBkgForm({ bookingId: '', note: '' })
+  // ------- Confirm / Reject -------
+  const decide = async (action: AssistantAction, approve: boolean) => {
+    setDeciding(action.action_id)
+    setProblems(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => Number(id) !== action.action_id)))
+    try {
+      const decided = await (approve ? confirmAction : rejectAction)(action.action_id)
+      updateAction(decided)
+      if (decided.status === 'executed') onRefreshData?.()
+    } catch (err) {
+      setProblems(prev => ({ ...prev, [action.action_id]: errorMessage(err) }))
+      // It may have been decided or have expired meanwhile
+      await refreshActions([action.action_id])
+    } finally {
+      setDeciding(null)
+    }
   }
 
-  // The form unmounts, so keyboard focus goes back to the composer
+  // ------- Quick commands: the form's fields go straight to the backend, no AI involved -------
   const closeCommand = () => {
+    resetForm()
     setActiveCmd(null)
     composerRef.current?.focus()
   }
 
-  const submitForm = () => {
-    let message = ''
-    switch (activeCmd) {
-      case 'new-customer':
-        if (!custForm.name.trim()) return
-        message = `[CMD /new customer] name=${custForm.name} | location=${custForm.location || 'Colombo, Sri Lanka'} | tier=${custForm.tier} | payment_terms=${custForm.payment} | customer_type=${custForm.customerType} | contact_person=${custForm.contactPerson || ''} | contact_channel=${custForm.contactChannel || ''} | contact_channel_value=${custForm.contactChannelValue || ''}`
-        break
-      case 'new-inquiry': {
-        if (!inqForm.customer.trim() || !inqForm.request.trim()) return
-        const containersStr = inqForm.containers.map((c, i) => `container_${i + 1}=[type=${c.containerType}, qty=${c.quantity}, weight=${c.weight || ''}, commodity_type=${c.commodityType}, commodity_name=${c.commodityName || ''}, destination=${c.destination || 'TBD'}, fcl_lcl=${c.isFcl ? 'FCL' : 'LCL'}, zip_code=${c.zipCode || ''}, door_agents=${c.doorAgents.join(';') || ''}, free_time=${c.freeTime || ''}, internal_reference=${c.internal_reference || ''}]`).join(' | ')
-        message = `[CMD /new inquiry] customer=${inqForm.customer} | request=${inqForm.request} | origin=${inqForm.origin || 'TBD'} | channel=${inqForm.channel} | sbu=${inqForm.sbu} | delivery_type=${inqForm.deliveryType} | priority=${inqForm.priority} | contact_person=${inqForm.contactPerson || ''} | contact_channel_id=${inqForm.contactChannelId || ''} | preferred_liners=${inqForm.preferredLiners.join(';') || ''} | remark=${inqForm.remark || ''} | ${containersStr}`
-        break
+  /** Runs a quick command; true once the backend took it. Only the open form's own command closes it. */
+  const submitCommand = async (command: string, args: Record<string, unknown>, summary: string, fromOpenForm = false): Promise<boolean> => {
+    setBusy(true)
+    push({ role: 'user', content: summary })
+    try {
+      const res = await runCommand(command, args, convId, summary)
+      if (res.conv_id != null) { setConvId(res.conv_id); void loadChats() }
+      if (res.kind === 'action' && res.action) {
+        push({ role: 'assistant', content: '', actions: [res.action] })
+      } else {
+        push({ role: 'assistant', ...commandReply(command, res.result ?? {}) })
       }
-      case 'follow-up':
-        if (!fuForm.customer.trim() || !fuForm.note.trim()) return
-        message = `[CMD /follow up] customer=${fuForm.customer} | note=${fuForm.note} | mark_complete=${fuForm.markComplete}`
-        break
-      case 'new-task':
-        if (!taskForm.task.trim()) return
-        message = `[CMD /new task] customer=${taskForm.customer || ''} | task=${taskForm.task} | due_date=${taskForm.dueDate || ''}`
-        break
-      case 'quote':
-        if (!quoteForm.customer.trim()) return
-        message = `[CMD /quote] customer=${quoteForm.customer}`
-        break
-      case 'lookup':
-        if (!lookupForm.query.trim()) return
-        message = `[CMD /lookup] query=${lookupForm.query}`
-        break
-      case 'blacklist':
-        if (!blForm.customer.trim()) return
-        message = `[CMD /blacklist] customer=${blForm.customer} | action=${blForm.action}`
-        break
-      case 'credit-hold':
-        if (!chForm.customer.trim()) return
-        message = `[CMD /credit hold] customer=${chForm.customer} | action=${chForm.action}`
-        break
-      case 'change-tier':
-        if (!tierForm.customer.trim()) return
-        message = `[CMD /change tier] customer=${tierForm.customer} | tier=${tierForm.tier}`
-        break
-      case 'complete':
-        if (!completeForm.customer.trim()) return
-        message = `[CMD /complete] customer=${completeForm.customer} | note=${completeForm.note || ''}`
-        break
-      case 'new-booking':
-        if (!bookingForm.customer.trim() || !bookingForm.quoteId.trim()) return
-        message = `[CMD /new booking] customer=${bookingForm.customer} | quote_id=${bookingForm.quoteId} | shipping_line=${bookingForm.shippingLine || ''} | container_type=${bookingForm.containerType || "20'GP"} | quantity=${bookingForm.quantity || '1'} | is_urgent=${bookingForm.isUrgent}`
-        break
-      case 'confirm-booking':
-        if (!confirmBkgForm.bookingId.trim()) return
-        message = `[CMD /confirm booking] booking_id=${confirmBkgForm.bookingId} | vessel_name=${confirmBkgForm.vesselName || ''} | voyage_number=${confirmBkgForm.voyageNumber || ''}`
-        break
-      case 'release-booking':
-        if (!releaseBkgForm.bookingId.trim()) return
-        message = `[CMD /release booking] booking_id=${releaseBkgForm.bookingId} | note=${releaseBkgForm.note || ''}`
-        break
-      default:
-        return
+      if (fromOpenForm) closeCommand()
+      else composerRef.current?.focus()
+      return true
+    } catch (err) {
+      // The form stays open, so its fields can be fixed
+      push({ role: 'assistant', content: errorMessage(err), variant: 'danger' })
+      if ((err as AssistantError).status === 401) setConnection('signed-out')
+      return false
+    } finally {
+      setBusy(false)
     }
-    send(message)
-    closeCommand()
   }
 
-  // ------- Render active form -------
-  const updateContainer = (idx: number, patch: Partial<ContainerLine>) =>
-    setInqForm(p => ({ ...p, containers: p.containers.map((cc, i) => i === idx ? { ...cc, ...patch } : cc) }))
-
-  // Customer picker shared by most commands: free text, suggestions from the customer list
-  const customerCombo = (value: string, onChange: (v: string) => void) => (ids: FieldControlProps) => (
-    <ComboBox {...ids} value={value} onChange={onChange} items={customerItems} placeholder="Select or type customer name" autoFocus />
+  const renderMessage = (m: ChatMessage) => (
+    <ChatBubble key={m.id} message={m} stepLabel={toolLabel}>
+      {m.actions?.map(a => (
+        <ActionCard
+          key={a.action_id}
+          action={a}
+          deciding={deciding === a.action_id}
+          problem={problems[a.action_id]}
+          onConfirm={() => void decide(a, true)}
+          onReject={() => void decide(a, false)}
+        />
+      ))}
+      {m.form?.form === 'new_booking' && (
+        <BookingForm
+          draft={m.form}
+          linerList={linerList}
+          busy={busy}
+          sent={!!m.formSent}
+          onSubmit={(args, summary) => void submitCommand('new_booking', args, summary)
+            .then(ok => { if (ok) update(m.id, msg => ({ ...msg, formSent: true })) })}
+        />
+      )}
+      {m.form?.form === 'new_quotation' && (
+        <QuotationForm
+          draft={m.form}
+          busy={busy}
+          sent={!!m.formSent}
+          onSubmit={(args, summary) => void submitCommand('new_quotation', args, summary)
+            .then(ok => { if (ok) update(m.id, msg => ({ ...msg, formSent: true })) })}
+        />
+      )}
+      {m.form?.form === 'quotation_answer' && (
+        <QuotationAnswerForm
+          draft={m.form}
+          busy={busy}
+          sent={!!m.formSent}
+          onSubmit={(args, summary) => void submitCommand('quotation_answer', args, summary)
+            .then(ok => { if (ok) update(m.id, msg => ({ ...msg, formSent: true })) })}
+        />
+      )}
+      {m.form?.form === 'release_message' && (
+        <ReleaseMessage bookingId={m.form.booking_id} message={m.form.values.message} />
+      )}
+      {m.choice && (
+        <ChoicePicker
+          choice={m.choice}
+          answered={m.choice.picked}
+          // Only the latest question can be answered
+          disabled={busy || m.id !== messages[messages.length - 1]?.id}
+          onPick={label => {
+            update(m.id, msg => ({ ...msg, choice: msg.choice && { ...msg.choice, picked: label } }))
+            void send(label)
+          }}
+        />
+      )}
+    </ChatBubble>
   )
 
-  const renderForm = () => {
-    if (!activeCmd) return null
-    const cmd = QUICK_COMMANDS.find(c => c.id === activeCmd)
-    if (!cmd) return null
+  const commands = QUICK_COMMANDS.filter(c => capabilities?.commands.includes(c.id))
+  const command = QUICK_COMMANDS.find(c => c.id === activeCmd)
+  const unavailable = capabilities?.unavailable_modules ?? []
 
-    return (
-      <section aria-label={`${cmd.label} form`} className="border-0 border-t border-line-soft bg-surface">
-        <div className="flex items-center justify-between border-0 border-b border-line-soft px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <span aria-hidden="true" className="flex size-7 items-center justify-center rounded-card" style={{ color: cmd.color, background: cmd.color + '12' }}>{cmd.icon}</span>
-            <h3 className="m-0 font-mono text-control font-bold text-fg">{cmd.label}</h3>
-          </div>
-          <Tooltip content="Close">
-            <Button size="sm" className="w-7 px-0" icon={<X size={14} aria-hidden="true" />} aria-label="Close form" onClick={closeCommand} />
-          </Tooltip>
-        </div>
-        <div className={cn('flex flex-col gap-3 overflow-y-auto p-4', activeCmd === 'new-inquiry' ? 'max-h-[500px]' : 'max-h-[280px]')}>
-          {activeCmd === 'new-inquiry' && (
-            <>
-              <Field label="Customer Name" required>
-                {customerCombo(inqForm.customer, v => setInqForm(p => ({ ...p, customer: v })))}
-              </Field>
-              <Field label="Contact Person">
-                {ids => <Input {...ids} placeholder="Name of the person making the inquiry" value={inqForm.contactPerson} onChange={e => setInqForm(p => ({ ...p, contactPerson: e.target.value }))} />}
-              </Field>
-              <Field label="Request / Description" required>
-                {ids => <Input {...ids} placeholder="e.g. 2x 40 HC Colombo to Hamburg - garments" value={inqForm.request} onChange={e => setInqForm(p => ({ ...p, request: e.target.value }))} />}
-              </Field>
-              <div className={ROW}>
-                <Field label="Origin">
-                  {ids => <Input {...ids} placeholder="e.g. Colombo/Sri Lanka" value={inqForm.origin} onChange={e => setInqForm(p => ({ ...p, origin: e.target.value }))} />}
-                </Field>
-                <Field label="Priority">
-                  {ids => <Select {...ids} value={inqForm.priority} onChange={v => setInqForm(p => ({ ...p, priority: v as InquiryPriority }))} options={PRIORITY_OPTIONS} />}
-                </Field>
-              </div>
-              <div className={ROW}>
-                <Field label="Channel">
-                  {ids => <Select {...ids} value={inqForm.channel} onChange={v => { setInqForm(p => ({ ...p, channel: v as 'WhatsApp' | 'Email' | 'Phone', contactChannelId: '' })) }} options={INQUIRY_CHANNEL_OPTIONS} />}
-                </Field>
-                <Field label={inqForm.channel === 'Email' ? 'Email Address' : inqForm.channel === 'WhatsApp' ? 'WhatsApp Number' : 'Phone Number'}>
-                  {ids => <Input {...ids} type={inqForm.channel === 'Email' ? 'email' : 'tel'} value={inqForm.contactChannelId} onChange={e => setInqForm(p => ({ ...p, contactChannelId: e.target.value }))} placeholder={inqForm.channel === 'Email' ? 'e.g. john@acme.com' : inqForm.channel === 'WhatsApp' ? 'e.g. +94 77 123 4567' : 'e.g. +94 11 234 5678'} />}
-                </Field>
-              </div>
-              <div className={ROW}>
-                <Field label="SBU">
-                  {ids => <Select {...ids} value={inqForm.sbu} onChange={v => setInqForm(p => ({ ...p, sbu: v as SBU }))} options={SBU_OPTIONS} />}
-                </Field>
-                <Field label="Delivery Type">
-                  {ids => <Select {...ids} value={inqForm.deliveryType} onChange={v => setInqForm(p => ({ ...p, deliveryType: v as DeliveryType }))} options={DELIVERY_OPTIONS} />}
-                </Field>
-              </div>
-              <div className={ROW}>
-                <Field label="Preferred Liners">
-                  {ids => (
-                    <TagInput
-                      id={ids.id}
-                      aria-labelledby={ids['aria-labelledby']}
-                      values={inqForm.preferredLiners}
-                      onChange={preferredLiners => setInqForm(p => ({ ...p, preferredLiners }))}
-                      suggestions={linerList.map(l => l.name)}
-                      placeholder="Type to add liners..."
-                      formatLabel={formatLinerLabel}
-                    />
-                  )}
-                </Field>
-                <Field label="Remarks">
-                  {ids => <Input {...ids} value={inqForm.remark} onChange={e => setInqForm(p => ({ ...p, remark: e.target.value }))} placeholder="Any special instructions or notes" />}
-                </Field>
-              </div>
-
-              {/* Containers */}
-              <div className="flex flex-col gap-2 border-0 border-t border-line-soft pt-3">
-                <div className="text-control font-bold text-fg">Containers</div>
-                {inqForm.containers.map((c, idx) => (
-                  <div key={idx} className="flex flex-col gap-3 rounded-card border border-line-soft bg-canvas p-3">
-                    <div className="flex h-7 items-center justify-between">
-                      <span className="text-label font-semibold text-fg-muted">Container {idx + 1}</span>
-                      {inqForm.containers.length > 1 && (
-                        <Tooltip content="Remove container">
-                          <Button variant="ghost" size="sm" className="w-7 px-0 text-fg-muted" icon={<X size={14} aria-hidden="true" />} aria-label={`Remove container ${idx + 1}`} onClick={() => setInqForm(p => ({ ...p, containers: p.containers.filter((_, i) => i !== idx) }))} />
-                        </Tooltip>
-                      )}
-                    </div>
-                    <div className={ROW}>
-                      <Field label="Commodity Type">
-                        {ids => <ComboBox {...ids} items={commodityItems} value={c.commodityType} allowsCustomValue menuTrigger="input"
-                          onChange={v => updateContainer(idx, { commodityType: v })}
-                          onPick={desc => { const m = hsCodes.find(r => r.description === desc); if (m) updateContainer(idx, { hs_code: m.hscode }) }}
-                          placeholder="Search by commodity description..." />}
-                      </Field>
-                      <Field label="Commodity Name">
-                        {ids => <Input {...ids} value={c.commodityName} onChange={e => updateContainer(idx, { commodityName: e.target.value })} placeholder="e.g. Cotton T-shirts" />}
-                      </Field>
-                    </div>
-                    <div className={ROW}>
-                      <Field label="Destination">
-                        {ids => <Input {...ids} value={c.destination} onChange={e => updateContainer(idx, { destination: e.target.value })} placeholder="e.g. Hamburg/Germany" />}
-                      </Field>
-                      <Field label="Container Type">
-                        {ids => <Select {...ids} value={c.containerType} onChange={v => updateContainer(idx, { containerType: v as ContainerType })} options={CONTAINER_OPTIONS} />}
-                      </Field>
-                    </div>
-                    <div className="grid grid-cols-3 gap-x-4 gap-y-3">
-                      <Field label="Qty">
-                        {ids => <NumberInput {...ids} value={c.quantity} onChange={e => updateContainer(idx, { quantity: Math.max(1, Number(e.target.value)) })} min={1} />}
-                      </Field>
-                      <Field label="Weight (kg)">
-                        {ids => <NumberInput {...ids} value={c.weight} onChange={e => updateContainer(idx, { weight: e.target.value === '' ? '' : Number(e.target.value) })} min={0} placeholder="e.g. 18000" />}
-                      </Field>
-                      <Field label="FCL / LCL">
-                        {ids => <Select {...ids} value={c.isFcl ? 'FCL' : 'LCL'} onChange={v => updateContainer(idx, { isFcl: v === 'FCL' })} options={FCL_OPTIONS} />}
-                      </Field>
-                    </div>
-                    <div className={ROW}>
-                      <Field label="Zip Code">
-                        {ids => <Input {...ids} value={c.zipCode} onChange={e => updateContainer(idx, { zipCode: e.target.value })} placeholder="e.g. 20095" />}
-                      </Field>
-                      <Field label="Free Time (days)">
-                        {ids => <NumberInput {...ids} value={c.freeTime} onChange={e => updateContainer(idx, { freeTime: e.target.value === '' ? '' : Number(e.target.value) })} min={0} placeholder="e.g. 14" />}
-                      </Field>
-                    </div>
-                    <div className={ROW}>
-                      <Field label="Internal Ref / PO Number">
-                        {ids => <Input {...ids} value={c.internal_reference ?? ''} onChange={e => updateContainer(idx, { internal_reference: e.target.value || undefined })} placeholder="e.g. PO-2026-0451" />}
-                      </Field>
-                      <Field label="Door Agent">
-                        {ids => (
-                          <TagInput
-                            id={ids.id}
-                            aria-labelledby={ids['aria-labelledby']}
-                            values={c.doorAgents}
-                            onChange={doorAgents => updateContainer(idx, { doorAgents })}
-                            suggestions={linerList.map(l => l.name)}
-                            placeholder="Type to add agents..."
-                            formatLabel={formatLinerLabel}
-                          />
-                        )}
-                      </Field>
-                    </div>
-                  </div>
-                ))}
-                <Button
-                  size="sm"
-                  className="self-start"
-                  icon={<Plus size={14} aria-hidden="true" />}
-                  onClick={() => {
-                    const first = inqForm.containers[0]
-                    setInqForm(p => ({ ...p, containers: [...p.containers, { ...emptyContainerLine(), commodityType: first?.commodityType ?? '', commodityName: first?.commodityName ?? '', destination: first?.destination ?? '' }] }))
-                  }}
-                >
-                  Add Container
-                </Button>
-              </div>
-            </>
-          )}
-          {activeCmd === 'new-customer' && (() => {
-            const dupes = custForm.name.trim().length >= 2
-              ? findDuplicateCustomers({ name: custForm.name.trim(), contact_person: custForm.contactPerson || undefined }, customers)
-              : []
-            return (
-            <>
-              <Field label="Customer Name" required>
-                {ids => <Input {...ids} placeholder="e.g. Lanka Exports" value={custForm.name} onChange={e => setCustForm(p => ({ ...p, name: e.target.value }))} autoFocus />}
-              </Field>
-              {dupes.length > 0 && (
-                <div role="status" className="rounded-card border border-warning-line bg-warning-bg px-3 py-2 text-label">
-                  <div className="mb-1 flex items-center gap-1 font-bold text-warning">
-                    <ShieldAlert size={12} aria-hidden="true" /> Possible duplicate{dupes.length > 1 ? 's' : ''} detected
-                  </div>
-                  {dupes.slice(0, 3).map(d => (
-                    <div key={d.customer.id} className="mt-0.5 text-fg-label">
-                      <strong>{d.customer.name}</strong> ({d.customer.id}) - {d.reasons.join(', ')} · score {d.score}
-                    </div>
-                  ))}
-                </div>
-              )}
-              <div className={ROW}>
-                <Field label="Customer Type">
-                  {ids => <Select {...ids} value={custForm.customerType} onChange={v => setCustForm(p => ({ ...p, customerType: v as CustomerType }))} options={CUSTOMER_TYPE_OPTIONS} />}
-                </Field>
-                <Field label="Contact Person">
-                  {ids => <Input {...ids} placeholder="e.g. John Silva" value={custForm.contactPerson} onChange={e => setCustForm(p => ({ ...p, contactPerson: e.target.value }))} />}
-                </Field>
-              </div>
-              <div className={ROW}>
-                <Field label="Contact Channel">
-                  {ids => <Select {...ids} value={custForm.contactChannel} onChange={v => setCustForm(p => ({ ...p, contactChannel: v as NewCustomerForm['contactChannel'], contactChannelValue: '' }))} options={CONTACT_CHANNEL_OPTIONS} />}
-                </Field>
-                {custForm.contactChannel && (
-                  <Field label={custForm.contactChannel === 'Email' ? 'Email Address' : custForm.contactChannel === 'WhatsApp' ? 'WhatsApp Number' : 'WeChat ID'}>
-                    {ids => (
-                      <Input
-                        {...ids}
-                        placeholder={custForm.contactChannel === 'Email' ? 'e.g. john@lanka.lk' : custForm.contactChannel === 'WhatsApp' ? 'e.g. +94 77 123 4567' : 'e.g. john_silva_lk'}
-                        value={custForm.contactChannelValue}
-                        onChange={e => setCustForm(p => ({ ...p, contactChannelValue: e.target.value }))}
-                      />
-                    )}
-                  </Field>
-                )}
-              </div>
-              <Field label="Location">
-                {ids => <Input {...ids} placeholder="e.g. Colombo, Sri Lanka" value={custForm.location} onChange={e => setCustForm(p => ({ ...p, location: e.target.value }))} />}
-              </Field>
-              <div className={ROW}>
-                <Field label="Tier">
-                  {ids => <Select {...ids} value={custForm.tier} onChange={v => setCustForm(p => ({ ...p, tier: v as CustomerTier }))} options={TIER_OPTIONS} />}
-                </Field>
-                <Field label="Payment Terms">
-                  {ids => <Select {...ids} value={custForm.payment} onChange={v => setCustForm(p => ({ ...p, payment: v as PaymentTerms }))} options={PAYMENT_OPTIONS} />}
-                </Field>
-              </div>
-            </>
-            )
-          })()}
-          {/* new-inquiry is handled by renderNewInquiryModal() */}
-          {activeCmd === 'follow-up' && (
-            <>
-              <Field label="Customer" required>
-                {customerCombo(fuForm.customer, v => setFuForm(p => ({ ...p, customer: v })))}
-              </Field>
-              <Field label="Follow-up Note" required>
-                {ids => <Textarea {...ids} placeholder="e.g. Called, awaiting SI submission." value={fuForm.note} onChange={e => setFuForm(p => ({ ...p, note: e.target.value }))} rows={3} />}
-              </Field>
-              <Checkbox checked={fuForm.markComplete} onChange={v => setFuForm(p => ({ ...p, markComplete: v }))}>
-                Mark inquiry as complete
-              </Checkbox>
-            </>
-          )}
-          {activeCmd === 'new-task' && (
-            <>
-              <Field label="Customer">
-                {customerCombo(taskForm.customer, v => setTaskForm(p => ({ ...p, customer: v })))}
-              </Field>
-              <Field label="Task Description" required>
-                {ids => <Input {...ids} placeholder="e.g. Send quotation" value={taskForm.task} onChange={e => setTaskForm(p => ({ ...p, task: e.target.value }))} />}
-              </Field>
-              <Field label="Due Date">
-                {ids => <DatePicker {...ids} value={taskForm.dueDate} onChange={v => setTaskForm(p => ({ ...p, dueDate: v }))} />}
-              </Field>
-            </>
-          )}
-          {activeCmd === 'quote' && (
-            <Field label="Customer" required>
-              {customerCombo(quoteForm.customer, v => setQuoteForm({ customer: v }))}
-            </Field>
-          )}
-          {activeCmd === 'lookup' && (
-            <Field label="Search Query" required>
-              {ids => <Input {...ids} placeholder="e.g. Hayleys Logistics, INQ-1041, shipments" value={lookupForm.query} onChange={e => setLookupForm({ query: e.target.value })} autoFocus />}
-            </Field>
-          )}
-          {activeCmd === 'blacklist' && (
-            <>
-              <Field label="Customer" required>
-                {customerCombo(blForm.customer, v => setBlForm(p => ({ ...p, customer: v })))}
-              </Field>
-              <Field label="Action">
-                {ids => <Select {...ids} value={blForm.action} onChange={v => setBlForm(p => ({ ...p, action: v as 'add' | 'remove' }))} options={BLACKLIST_ACTION_OPTIONS} />}
-              </Field>
-            </>
-          )}
-          {activeCmd === 'credit-hold' && (
-            <>
-              <Field label="Customer" required>
-                {customerCombo(chForm.customer, v => setChForm(p => ({ ...p, customer: v })))}
-              </Field>
-              <Field label="Action">
-                {ids => <Select {...ids} value={chForm.action} onChange={v => setChForm(p => ({ ...p, action: v as 'add' | 'remove' }))} options={CREDIT_HOLD_ACTION_OPTIONS} />}
-              </Field>
-            </>
-          )}
-          {activeCmd === 'change-tier' && (
-            <>
-              <Field label="Customer" required>
-                {customerCombo(tierForm.customer, v => setTierForm(p => ({ ...p, customer: v })))}
-              </Field>
-              <Field label="New Tier">
-                {ids => <Select {...ids} value={tierForm.tier} onChange={v => setTierForm(p => ({ ...p, tier: v as CustomerTier }))} options={TIER_OPTIONS} />}
-              </Field>
-            </>
-          )}
-          {activeCmd === 'complete' && (
-            <>
-              <Field label="Customer" required>
-                {customerCombo(completeForm.customer, v => setCompleteForm(p => ({ ...p, customer: v })))}
-              </Field>
-              <Field label="Note (optional)">
-                {ids => <Input {...ids} placeholder="e.g. Booking confirmed" value={completeForm.note} onChange={e => setCompleteForm(p => ({ ...p, note: e.target.value }))} />}
-              </Field>
-            </>
-          )}
-          {activeCmd === 'new-booking' && (
-            <>
-              <Field label="Customer" required>
-                {customerCombo(bookingForm.customer, v => setBookingForm(p => ({ ...p, customer: v })))}
-              </Field>
-              <Field label="Quote ID" required>
-                {ids => <Input {...ids} placeholder="e.g. QUO-501" value={bookingForm.quoteId} onChange={e => setBookingForm(p => ({ ...p, quoteId: e.target.value }))} />}
-              </Field>
-              <Field label="Shipping Line">
-                {ids => <Input {...ids} placeholder="e.g. Maersk, Hapag-Lloyd" value={bookingForm.shippingLine} onChange={e => setBookingForm(p => ({ ...p, shippingLine: e.target.value }))} />}
-              </Field>
-              <div className={ROW}>
-                <Field label="Container Type">
-                  {ids => <Input {...ids} placeholder="e.g. 20'GP, 40'HC" value={bookingForm.containerType} onChange={e => setBookingForm(p => ({ ...p, containerType: e.target.value }))} />}
-                </Field>
-                <Field label="Quantity">
-                  {ids => <NumberInput {...ids} min="1" value={bookingForm.quantity} onChange={e => setBookingForm(p => ({ ...p, quantity: e.target.value }))} />}
-                </Field>
-              </div>
-              <Checkbox checked={bookingForm.isUrgent} onChange={v => setBookingForm(p => ({ ...p, isUrgent: v }))}>
-                Urgent - book directly with liner (skip Procurement)
-              </Checkbox>
-            </>
-          )}
-          {activeCmd === 'confirm-booking' && (
-            <>
-              <Field label="Booking ID" required>
-                {ids => <Input {...ids} placeholder="e.g. BKG-901" value={confirmBkgForm.bookingId} onChange={e => setConfirmBkgForm(p => ({ ...p, bookingId: e.target.value }))} autoFocus />}
-              </Field>
-              <Field label="Vessel Name">
-                {ids => <Input {...ids} placeholder="e.g. Ever Given" value={confirmBkgForm.vesselName} onChange={e => setConfirmBkgForm(p => ({ ...p, vesselName: e.target.value }))} />}
-              </Field>
-              <Field label="Voyage Number">
-                {ids => <Input {...ids} placeholder="e.g. VOY-2026-042" value={confirmBkgForm.voyageNumber} onChange={e => setConfirmBkgForm(p => ({ ...p, voyageNumber: e.target.value }))} />}
-              </Field>
-            </>
-          )}
-          {activeCmd === 'release-booking' && (
-            <>
-              <Field label="Booking ID" required>
-                {ids => <Input {...ids} placeholder="e.g. BKG-901" value={releaseBkgForm.bookingId} onChange={e => setReleaseBkgForm(p => ({ ...p, bookingId: e.target.value }))} autoFocus />}
-              </Field>
-              <Field label="Instructions / Note">
-                {ids => <Textarea {...ids} placeholder="e.g. Container available at depot, collect by May 20" value={releaseBkgForm.note} onChange={e => setReleaseBkgForm(p => ({ ...p, note: e.target.value }))} rows={3} />}
-              </Field>
-            </>
-          )}
-        </div>
-        <div className="flex justify-end gap-2 border-0 border-t border-line-soft px-4 py-2.5">
-          <Button onClick={closeCommand}>Cancel</Button>
-          <Button variant="primary" icon={<Send size={12} aria-hidden="true" />} onClick={submitForm} disabled={aiWaiting}>
-            Send to AI
-          </Button>
-        </div>
-      </section>
-    )
+  // ------- The "/" menu -------
+  const typedFilter = menuFilter(draft)
+  const menuOpen = menuButtonOpen || (typedFilter !== null && menuDismissedFor !== draft)
+  const words = (typedFilter ?? '').trim().toLowerCase()
+  const menuCommands = words ? commands.filter(c => c.label.slice(1).toLowerCase().includes(words)) : commands
+  const closeMenu = () => {
+    setMenuButtonOpen(false)
+    setMenuDismissedFor(draft)
   }
+  const pickCommand = (cmd: QuickCommand) => {
+    setMenuButtonOpen(false)
+    setMenuIndex(0)
+    if ((TYPED_COMMANDS as readonly string[]).includes(cmd.id)) {
+      setDraft(`${cmd.label} `)
+      composerRef.current?.focus()
+      return
+    }
+    const fromSlash = draft.startsWith('/')         // the "/new..." that opened the menu is done with
+    unlessFormFilled(() => {
+      resetForm()
+      if (fromSlash) setDraft('')
+      setActiveCmd(cmd.id)
+      setFormAt(messagesRef.current.length)
+      setCmdTs(nowStamp())
+      composerRef.current?.focus()
+    })
+  }
+  // A click outside the menu and the message box closes the menu
+  useEffect(() => {
+    if (!menuButtonOpen) return
+    const onDown = (e: MouseEvent) => {
+      if (!composerAreaRef.current?.contains(e.target as Node)) setMenuButtonOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [menuButtonOpen])
+  const status = busy ? 'AI thinking...'
+    : connection === 'online' ? 'AI online'
+    : connection === 'connecting' ? 'Connecting...'
+    : connection === 'signed-out' ? 'Sign-in needed'
+    : 'AI offline'
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center justify-between border-0 border-b border-line-soft px-6 pt-4 pb-3">
+      <div className="flex items-center justify-between px-6 pt-4 pb-3">
         <div className="flex items-center gap-2">
           <Sparkles size={18} aria-hidden="true" className="text-primary" />
           <div>
             <h2 className="m-0 text-title font-bold text-fg">Command Center</h2>
             <div className="mt-0.5 text-label text-fg-muted">
-              AI-powered assistant - ask questions, look up data, create records, and manage your sales workflow.
+              AI-powered assistant - ask questions, look up data, and log records. You confirm before anything is saved.
             </div>
           </div>
         </div>
         <div className="flex items-center gap-3">
           <div
-            className={cn('flex items-center gap-1 text-label', aiConnected ? 'text-success' : 'text-fg-muted')}
-            title={aiConnected ? 'AI assistant connected' : 'AI assistant offline'}
+            className={cn('flex items-center gap-1 text-label', connection === 'online' ? 'text-success' : 'text-fg-muted')}
+            title={connection === 'online' ? 'AI assistant connected' : 'AI assistant not available'}
           >
-            {aiConnected ? <Wifi size={13} aria-hidden="true" /> : <WifiOff size={13} aria-hidden="true" />}
-            <span>{aiWaiting ? 'AI thinking...' : aiConnected ? 'AI online' : 'AI offline'}</span>
+            {connection === 'online' ? <Wifi size={13} aria-hidden="true" /> : <WifiOff size={13} aria-hidden="true" />}
+            <span>{status}</span>
           </div>
           <span
             className="inline-flex items-center rounded-full border px-2.5 py-0.5 text-label font-bold tracking-label uppercase"
@@ -713,73 +588,145 @@ export default function ChatAssistant({
       <div className="flex min-h-0 flex-1 gap-4">
         {/* ---- Chat column ---- */}
         <div className="relative flex min-h-[480px] flex-1 flex-col overflow-hidden rounded-card border border-line-soft bg-surface">
-          <div ref={scrollRef} className="flex flex-1 flex-col gap-4 overflow-y-auto px-6 py-5">
-            {messages.map(m => (
-              <ChatBubble key={m.id} message={m} />
-            ))}
+          <div ref={scrollRef} role="log" aria-label="Conversation" className="flex min-h-40 flex-1 flex-col gap-4 overflow-y-auto px-6 py-5">
+            {(command ? messages.slice(0, formAt) : messages).map(renderMessage)}
+            {/* The open form is the AI's turn where it was opened; the messages that fill it follow, grouped under it */}
+            {command && (
+              <>
+              <div ref={formTurnRef} className="scroll-mt-4">
+              <ChatBubble message={{ id: 'form', role: 'assistant', content: '', ts: cmdTs }}>
+                {isFillable(command.id) ? (
+                  <>
+                    <p className="m-0 text-control text-fg">Type the details in the chat and I'll fill this in.</p>
+                    <FormCard
+                      key={command.id}
+                      form={command.id}
+                      command={command}
+                      customers={customers}
+                      linerList={linerList}
+                      values={formValues}
+                      changed={changed}
+                      busy={busy}
+                      onChange={editForm}
+                      onSubmit={(args, summary) => void submitCommand(command.submitAs ?? command.id, args, summary, true)}
+                      onCancel={() => unlessFormFilled(closeCommand)}
+                    />
+                  </>
+                ) : (
+                  <CommandForm
+                    key={command.id}
+                    command={command}
+                    busy={busy}
+                    onSubmit={(args, summary) => void submitCommand(command.submitAs ?? command.id, args, summary, true)}
+                    onClose={closeCommand}
+                  />
+                )}
+              </ChatBubble>
+              </div>
+              {messages.length > formAt && (
+                <div role="group" aria-label={`Filling ${command.label}`} className="ml-10 flex flex-col gap-4 border-0 border-l-2 border-primary-subtle pl-4">
+                  {messages.slice(formAt).map(renderMessage)}
+                </div>
+              )}
+              </>
+            )}
           </div>
 
-          {/* Active form overlay above the input */}
-          {renderForm()}
-
-          <div className="flex items-end gap-3 border-0 border-t border-line-soft bg-canvas px-4 py-3.5">
-            <Textarea
-              ref={composerRef}
-              aria-label="Message"
-              value={draft}
-              onChange={e => setDraft(e.target.value)}
-              onKeyDown={onKeyDown}
-              placeholder="Ask a question or give an instruction - or use a quick command on the right. Enter to send."
-              rows={2}
-              className="max-h-40 min-h-8 flex-1 resize-none leading-normal"
-            />
-            <Button
-              variant="primary"
-              className="px-4"
-              icon={<Send size={12} aria-hidden="true" />}
-              onClick={() => { send(); composerRef.current?.focus() }}
-              disabled={!draft.trim() || aiWaiting}
-            >
-              {aiWaiting ? 'Waiting...' : 'Send'}
-            </Button>
+          <div ref={composerAreaRef} className="relative border-0 border-t border-line-soft bg-canvas px-4 py-3.5">
+            {menuOpen && (
+              <SlashMenu
+                id={menuId}
+                commands={menuCommands}
+                activeIndex={Math.min(menuIndex, menuCommands.length - 1)}
+                unavailable={unavailable}
+                emptyText={
+                  connection !== 'online' ? 'Commands appear once the AI assistant is online.'
+                    : commands.length === 0 ? 'No commands for your role yet.'
+                    : 'No command matches.'
+                }
+                onPick={pickCommand}
+              />
+            )}
+            {/* One box, like a chat app's: the "/" button, the message and Send share a line the height of a button */}
+            <div className="flex items-end gap-1 rounded-card border border-line bg-surface p-1 transition-colors focus-within:border-primary focus-within:shadow-[var(--shadow-focus)]">
+              <Button
+                variant="ghost"
+                className="w-8 shrink-0 px-0 text-fg-muted hover:text-fg"
+                aria-label="Commands"
+                aria-haspopup="listbox"
+                aria-expanded={menuOpen}
+                icon={<SquareSlash size={16} aria-hidden="true" />}
+                onClick={() => {
+                  if (menuOpen) closeMenu()
+                  else { setMenuButtonOpen(true); setMenuIndex(0) }
+                  composerRef.current?.focus()
+                }}
+              />
+              <textarea
+                ref={composerRef}
+                aria-label="Message"
+                aria-controls={menuOpen ? menuId : undefined}
+                aria-activedescendant={menuOpen && menuCommands[menuIndex] ? optionId(menuId, menuCommands[menuIndex].id) : undefined}
+                value={draft}
+                onChange={e => { setDraft(e.target.value); setMenuIndex(0); setHint(null) }}
+                onKeyDown={onKeyDown}
+                placeholder={command && isFillable(command.id)
+                  ? `Tell me what to put in the ${command.label} form, e.g. "${FORM_HINT[command.id]}". Enter to send.`
+                  : "Ask a question, give an instruction or paste a carrier's rates. Type / for commands, Enter to send."}
+                rows={1}
+                className="max-h-60 min-h-8 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-1.5 py-1.5 font-sans text-control leading-5 text-fg outline-none placeholder:text-fg-muted focus-visible:shadow-none"
+              />
+              <Button
+                variant="primary"
+                className="shrink-0 px-4"
+                icon={<Send size={12} aria-hidden="true" />}
+                onClick={() => { submitDraft(); composerRef.current?.focus() }}
+                disabled={!draft.trim() || busy}
+              >
+                {busy ? 'Waiting...' : 'Send'}
+              </Button>
+            </div>
+            {hint && <p role="status" className="m-0 mt-1.5 pl-10 text-label text-warning">{hint}</p>}
           </div>
         </div>
 
-        {/* ---- Quick Commands sidebar ---- */}
-        <div className="flex w-[210px] shrink-0 flex-col overflow-hidden rounded-card border border-line-soft bg-surface max-[1080px]:hidden">
-          <div className="flex items-center gap-1.5 border-0 border-b border-line-soft px-3.5 py-3 text-label font-bold tracking-label text-fg-label uppercase">
-            <ChevronRight size={13} aria-hidden="true" />
-            <span>Quick Commands</span>
-          </div>
-          <div className="flex flex-1 flex-col gap-1 overflow-y-auto p-2">
-            {QUICK_COMMANDS.map(cmd => {
-              const allowed = allowedCommands.includes(cmd.id)
-              const active = activeCmd === cmd.id
-              return (
-                <button
-                  key={cmd.id}
-                  type="button"
-                  className={cn(
-                    'group flex w-full items-center gap-1.5 rounded-card border border-transparent bg-transparent px-2 py-2 text-left font-sans text-control transition-colors',
-                    allowed && 'hover:border-line-soft hover:bg-surface-hover',
-                    active && 'border-primary bg-primary-subtle hover:border-primary hover:bg-primary-subtle',
-                    !allowed && 'opacity-35',
-                  )}
-                  onClick={() => allowed && openCommand(cmd.id)}
-                  title={allowed ? cmd.description : `Restricted - requires different role`}
-                  disabled={!allowed}
-                >
-                  <span className="flex size-5.5 shrink-0 items-center justify-center" style={{ color: cmd.color }} aria-hidden="true">{cmd.icon}</span>
-                  <span className={cn('font-mono font-semibold whitespace-nowrap', active ? 'text-primary' : 'text-fg-label group-hover:text-fg')}>{cmd.label}</span>
-                  {!allowed && <Lock size={9} aria-hidden="true" className="ml-auto text-fg/30 opacity-60" />}
-                </button>
-              )
-            })}
-          </div>
-          <div className="border-0 border-t border-line-soft px-3.5 py-2.5 text-label leading-normal text-fg-muted">
-            Click a command to open a structured form. The AI will process your input.
-          </div>
-        </div>
+        <ChatHistory
+          chats={chats}
+          problem={connection === 'online' ? chatsProblem : 'Your chats show here once the AI assistant is online.'}
+          currentId={convId}
+          hasMore={moreChats}
+          loadingMore={loadingMore}
+          busy={busy}
+          onOpen={id => { if (id !== convId) unlessFormFilled(() => void openChat(id)) }}
+          onNew={() => unlessFormFilled(newChat)}
+          onMore={() => void loadOlderChats()}
+          onPin={(id, pinned) => void pinChat(id, pinned)}
+          onDelete={id => void deleteChat(id)}
+        />
+        <Modal
+          isOpen={discarding !== null}
+          onClose={() => setDiscarding(null)}
+          title="Discard this form?"
+          size="sm"
+          footer={(
+            <>
+              <Button onClick={() => setDiscarding(null)}>Keep editing</Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  const then = discarding
+                  focusAfterDialog.current = true
+                  setDiscarding(null)
+                  then?.()
+                }}
+              >
+                Discard
+              </Button>
+            </>
+          )}
+        >
+          <p className="m-0 text-control text-fg">The details you gave for {command?.label} will be lost.</p>
+        </Modal>
       </div>
     </div>
   )
@@ -789,12 +736,15 @@ export default function ChatAssistant({
 /*  Shared sub-components                                              */
 /* ------------------------------------------------------------------ */
 // Display only: messages (and the state they are stored in) keep their original punctuation.
-const displayText = (text: string) => text.replace(/\u2014/g, '-')
+const displayText = (text: string) => text.replace(/—/g, '-')
 
-function ChatBubble({ message }: { message: ChatMessage }) {
+function ChatBubble({ message, stepLabel, children }: { message: ChatMessage; stepLabel?: (name: string) => string; children?: React.ReactNode }) {
   const isUser = message.role === 'user'
+  const content = message.content
+  // Still working and nothing to show yet: the live steps take the reply's place
+  const working = !!message.pending && !content && !message.actions?.length && !message.choice && !message.form
   return (
-    <div className={cn('flex max-w-full items-start gap-3', isUser && 'justify-end')}>
+    <div data-turn={message.role} className={cn('flex max-w-full items-start gap-3', isUser && 'justify-end')}>
       <div
         aria-hidden="true"
         className={cn(
@@ -809,20 +759,30 @@ function ChatBubble({ message }: { message: ChatMessage }) {
           <span className="font-bold text-fg-label">{isUser ? 'You' : 'AI Assistant'}</span>
           <span>{message.ts}</span>
         </div>
-        <div
-          className={cn(
-            'rounded-card border px-3.5 py-2.5 text-control leading-relaxed whitespace-pre-wrap',
-            isUser
-              ? 'border-transparent bg-primary text-white'
-              : message.variant === 'danger'
-                ? 'border-danger-line bg-danger-bg text-fg'
-                : message.variant === 'warning'
-                  ? 'border-warning-line bg-warning-bg text-fg'
-                  : 'border-line-soft bg-canvas text-fg',
-          )}
-        >
-          {displayText(message.content)}
-        </div>
+        {(working || (message.steps?.length ?? 0) > 0) && (
+          <AgentSteps steps={message.steps ?? []} working={working} label={stepLabel ?? (name => name.replace(/_/g, ' '))} />
+        )}
+        {content && (
+          <div
+            className={cn(
+              'rounded-card border px-3.5 py-2.5 text-control leading-relaxed',
+              !message.markdown && 'whitespace-pre-wrap',
+              isUser
+                ? 'border-transparent bg-primary text-white'
+                : message.variant === 'danger'
+                  ? 'border-danger-line bg-danger-bg text-fg'
+                  : message.variant === 'warning'
+                    ? 'border-warning-line bg-warning-bg text-fg'
+                    : 'border-line-soft bg-canvas text-fg',
+            )}
+          >
+            {message.markdown ? <AssistantText text={displayText(content)} /> : displayText(content)}
+          </div>
+        )}
+        {content && !isUser && !message.pending && (
+          <CopyReply text={message.markdown ? copyText(displayText(content)) : displayText(content)} />
+        )}
+        {children}
       </div>
     </div>
   )

@@ -56,8 +56,8 @@ export async function throwApiError(method: string, path: string, res: Response)
 
 /**
  * Bearer token returned by POST /auth/switch-user, kept in memory only (never in storage).
- * The app no longer calls switch-user (the backend has no such route yet), so this stays unset
- * until real sign-in arrives; the port calls send it only when one is set.
+ * The app signs in this way for the test logins that map to a backend employee; the AI assistant
+ * and the port calls send it when one is set.
  */
 let sessionBearerToken: string | undefined
 
@@ -72,6 +72,7 @@ export function getSessionBearerToken(): string | undefined {
 // Money fields the backend returns as decimal strings ("1550.00") since its 3 Dec build; the app works with numbers.
 const MONEY_FIELDS = new Set([
   'rate', 'surcharge_amt', 'amt', 'final_amt', 'margin', 'cancellationfee', 'credit_limit', 'preferred_rate',
+  'prev_rate', 'delta',     // rate upload review: the previous rate and the move from it
 ])
 const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)$/
 
@@ -108,12 +109,12 @@ export async function post<T>(path: string, body: unknown, timeoutMs = 15_000, b
   return readJson<T>(res)
 }
 
-export async function patch<T>(path: string, body?: unknown): Promise<T> {
+export async function patch<T>(path: string, body?: unknown, timeoutMs = 15_000): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(timeoutMs),
   })
   if (!res.ok) await throwApiError('PATCH', path, res)
   return readJson<T>(res)

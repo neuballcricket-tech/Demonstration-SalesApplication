@@ -118,7 +118,6 @@ export function renderRoutes(ctx: RoutesContext) {
             inquiries={inquiries}
             customers={customers}
             linerList={linerList}
-            hsCodes={hsCodes}
             onRefreshData={refreshData}
           />
         )
@@ -275,6 +274,7 @@ export function renderRoutes(ctx: RoutesContext) {
         return (
           <RecordRate
             linerList={linerList}
+            openUploadId={Number(searchParams.get('upload')) || undefined}
             onFlash={flash}
             onGoBack={() => navigateTo('workspace')}
           />

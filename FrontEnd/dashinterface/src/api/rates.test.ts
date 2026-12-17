@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { OceanSchedule } from '../types'
 import { apiSwitchUser } from './auth'
-import { apiCreateAdhocRate, apiCreatePort, apiGetTradeLanes, apiIngestTariffRates, apiUploadBulkTariffRates, apiValidatePort, apiValidateTariffRates } from './rates'
+import {
+  apiApproveRateUpload, apiConfirmUploadFlags, apiCreateAdhocRate, apiCreatePort, apiCreateRateUpload, apiGetRateUploadReview, apiGetTradeLanes,
+  apiEditUploadRows, apiIngestTariffRates, apiPatchUploadRow, apiPatchUploadSheet, apiReviewUploadRows, apiSetUploadRowsDecision, apiUploadBulkTariffRates, apiValidatePort, apiValidateTariffRates,
+} from './rates'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -74,11 +77,11 @@ describe('port validate and create', () => {
 })
 
 describe('apiUploadBulkTariffRates', () => {
-  it('posts the file to bulk-upload with the sheet type', async () => {
+  it('posts the standardized template to bulk-upload', async () => {
     const fetchMock = stubFetch(json({ inserted_count: 1, tar_ids: [9], failed_count: 0, failed_rows: [] }))
-    await apiUploadBulkTariffRates(new File(['x'], 'rates.xlsx'), 'one_lanka')
+    await apiUploadBulkTariffRates(new File(['x'], 'rates.xlsx'), 'standardized')
     const { url, init } = call(fetchMock)
-    expect(url).toMatch(/\/rates\/tariff-rates\/bulk-upload\?sheet_type=one_lanka$/)
+    expect(url).toMatch(/\/rates\/tariff-rates\/bulk-upload\?sheet_type=standardized$/)
     expect(init.body).toBeInstanceOf(FormData)
   })
 })
@@ -93,6 +96,87 @@ describe('apiIngestTariffRates', () => {
     expect(url).toMatch(/\/rates\/tariff-rates\/ingest$/)
     expect(JSON.parse(init.body as string)).toEqual([row])
     expect(timeout).toHaveBeenCalledWith(120_000)
+  })
+})
+
+describe('AI rate uploads', () => {
+  it('starts an upload for a carrier with the file as multipart', async () => {
+    const fetchMock = stubFetch(json({ upload_id: 4, lin_id: 5, status: 'queued' }, 201))
+    await apiCreateRateUpload(new File(['x'], 'one.xlsx'), 5)
+    const { url, init } = call(fetchMock)
+    expect(url).toMatch(/\/rates\/tariff-uploads\?lin_id=5$/)
+    expect(init.method).toBe('POST')
+    expect(init.body).toBeInstanceOf(FormData)
+  })
+
+  it('loads the review and approves with a longer timeout than the 15s default', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    const fetchMock = stubFetch(json({ rows: [] }), json({ upload_id: 4, inserted: 3 }))
+    await apiGetRateUploadReview(4)
+    await apiApproveRateUpload(4)
+    expect(call(fetchMock, 0).url).toMatch(/\/rates\/tariff-uploads\/4\/review$/)
+    expect(call(fetchMock, 1).url).toMatch(/\/rates\/tariff-uploads\/4\/approve$/)
+    expect(timeout).toHaveBeenCalledWith(120_000)
+  })
+
+  it('confirms by change group and excludes many rows in one call', async () => {
+    const fetchMock = stubFetch(json({ message: '27 flag(s) confirmed' }), json({ message: '2 row(s) set to exclude' }))
+    await apiConfirmUploadFlags(4, { change_group: 'MED|40GP|USD|+1,140' })
+    await apiSetUploadRowsDecision(4, [10, 11], 'exclude')
+    expect(call(fetchMock, 0).url).toMatch(/\/4\/confirm$/)
+    expect(JSON.parse(call(fetchMock, 0).init.body as string)).toEqual({ change_group: 'MED|40GP|USD|+1,140' })
+    expect(call(fetchMock, 1).url).toMatch(/\/4\/rows\/decision$/)
+    expect(JSON.parse(call(fetchMock, 1).init.body as string)).toEqual({ row_ids: [10, 11], decision: 'exclude' })
+  })
+
+  it('edits one row with PATCH, with the longer timeout (a port choice can change every rate of a large workbook)', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    const fetchMock = stubFetch(json({ rows: [{ row_id: 10 }, { row_id: 11 }] }))
+    const out = await apiPatchUploadRow(4, 10, { rate: 1200, destination: 'DEHAM' })
+    expect(out.rows.map(r => r.row_id)).toEqual([10, 11])
+    const { url, init } = call(fetchMock)
+    expect(url).toMatch(/\/4\/rows\/10$/)
+    expect(init.method).toBe('PATCH')
+    expect(JSON.parse(init.body as string)).toEqual({ rate: 1200, destination: 'DEHAM' })
+    expect(timeout).toHaveBeenCalledWith(120_000)
+  })
+
+  it('rejects or brings back a sheet with the longer timeout', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    stubFetch(json({ sheet_id: 3 }))
+    await apiPatchUploadSheet(4, 3, { skip: true })
+    expect(timeout).toHaveBeenCalledWith(120_000)
+  })
+
+  it('approves, rejects or undoes rates in one call, and gets the changed rates back', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    const fetchMock = stubFetch(json({ rows: [{ row_id: 10 }] }))
+    const out = await apiReviewUploadRows(4, [10, 11], 'approve')
+    const { url, init } = call(fetchMock)
+    expect(url).toMatch(/\/rates\/tariff-uploads\/4\/rows\/review$/)
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(init.body as string)).toEqual({ row_ids: [10, 11], verdict: 'approve' })
+    expect(out.rows).toEqual([{ row_id: 10 }])
+    expect(timeout).toHaveBeenCalledWith(120_000)
+  })
+
+  it('sets other dates on the rates a question covers', async () => {
+    const fetchMock = stubFetch(json({ rows: [] }))
+    await apiEditUploadRows(4, [10, 11], { valid_from: '2026-07-08', valid_to: '2026-07-31' })
+    const { url, init } = call(fetchMock)
+    expect(url).toMatch(/\/4\/rows\/edit$/)
+    expect(JSON.parse(init.body as string)).toEqual({ row_ids: [10, 11], changes: { valid_from: '2026-07-08', valid_to: '2026-07-31' } })
+  })
+
+  it('answers a question on rates by check, and rejects or brings back a sheet', async () => {
+    const fetchMock = stubFetch(json({ message: '2 flag(s) confirmed' }), json({ sheet_id: 3 }), json({ sheet_id: 3 }))
+    await apiConfirmUploadFlags(4, { row_ids: [10, 11], flag_code: 'validity_conflict' })
+    await apiPatchUploadSheet(4, 3, { skip: true })
+    await apiPatchUploadSheet(4, 3, { skip: false })
+    expect(JSON.parse(call(fetchMock, 0).init.body as string)).toEqual({ row_ids: [10, 11], flag_code: 'validity_conflict' })
+    expect(call(fetchMock, 1).url).toMatch(/\/4\/sheets\/3$/)
+    expect(JSON.parse(call(fetchMock, 1).init.body as string)).toEqual({ skip: true })
+    expect(JSON.parse(call(fetchMock, 2).init.body as string)).toEqual({ skip: false })
   })
 })
 

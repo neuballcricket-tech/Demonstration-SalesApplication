@@ -7,7 +7,7 @@ import Login from './components/pages/Login'
 import { CS_STEPS, ROLE_STEP_MAP } from './components/pages/workspace/steps'
 import {
   PAGE_IDS, PAGE_LABELS, pagePath, nowStamp,
-  EMPLOYEES, EMPLOYEE_ROLE_MAP, ROLE_ACTIONS, ROLE_LABELS,
+  EMPLOYEES, EMPLOYEE_ROLE_MAP, BACKEND_EMPLOYEE_ID, ROLE_ACTIONS, ROLE_LABELS,
   WORKFLOW_STAGES,
   type PageId, type Inquiry, type Task, type Followup, type Customer,
   type Quote, type Shipment, type Booking,
@@ -29,6 +29,7 @@ import {
   apiGetPendingConfirmationBookings, type PendingConfirmationBooking,
   apiFetchCompletedRateRequests, apiGetUnsentQuotations, apiGetSentQuotations, apiGetAcceptedQuotations,
   type UnsentQuotation, type SentQuotationRow, type AcceptedQuotationRow,
+  apiSwitchUser, apiSignOut,
   apiGetHsCodes, type HsCodeRecord,
   apiGetPackageTypes, type PackageTypeRecord,
 } from './api'
@@ -125,12 +126,23 @@ export default function App() {
     return failed
   }
 
+  // Signs in to the backend as the employee this test login stands for, for the calls that send a
+  // token (the AI assistant). The other calls do not wait for it: the backend still runs them as its
+  // test employee.
+  const signInToBackend = (empId: number) => {
+    const backendId = BACKEND_EMPLOYEE_ID[empId]
+    if (backendId === undefined) {
+      apiSignOut()
+      return
+    }
+    apiSwitchUser(backendId).catch(err => console.warn('[signInToBackend] switch-user failed:', err))
+  }
+
   const handleLogin = (empId: number) => {
     sessionStorage.setItem('loggedInEmployeeId', String(empId))
     setLoggedInEmployeeId(empId)
     setActiveEmployeeId(empId)
-    // The backend has no /auth/switch-user (it runs every request as its test employee until real
-    // sign-in arrives), so load straight away.
+    signInToBackend(empId)
     loadAppData()
   }
 
@@ -141,6 +153,7 @@ export default function App() {
     setPendingConfirmationError(null)
     sessionStorage.removeItem('loggedInEmployeeId')
     setLoggedInEmployeeId(null)
+    apiSignOut()
     // The next user must not see this user's Workspace lists while theirs load
     setCompletedRateRequests([])
     setUnsentQuotations([])
@@ -294,6 +307,8 @@ export default function App() {
       setInitState('ready')
       return
     }
+    // The token is kept in memory only, so a saved session signs in again
+    signInToBackend(loggedInEmployeeId)
     loadAppData()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
