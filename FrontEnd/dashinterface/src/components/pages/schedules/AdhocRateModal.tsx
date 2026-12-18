@@ -10,8 +10,6 @@ const fmtDate = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: '2
 interface AdhocRateLine {
   container_type: string
   rate: string
-  valid_from: string
-  valid_to: string
   teus: string
   remark: string
 }
@@ -19,8 +17,6 @@ interface AdhocRateLine {
 const emptyLine = (): AdhocRateLine => ({
   container_type: '',
   rate: '',
-  valid_from: '',
-  valid_to: '',
   teus: '',
   remark: '',
 })
@@ -28,8 +24,6 @@ const emptyLine = (): AdhocRateLine => ({
 const fromFields = (f: AdhocRateFields): AdhocRateLine => ({
   container_type: f.container_type ?? '',
   rate: String(f.rate),
-  valid_from: f.valid_from,
-  valid_to: f.valid_to,
   teus: f.teus != null ? String(f.teus) : '',
   remark: f.remark ?? '',
 })
@@ -46,6 +40,9 @@ export default function AdhocRateModal({ schedule, initial, saving, onClose, onS
   const [lines, setLines] = useState<AdhocRateLine[]>(
     initial && initial.length > 0 ? initial.map(fromFields) : [emptyLine()],
   )
+  // Shared validity across all container lines
+  const [validFrom, setValidFrom] = useState(initial?.[0]?.valid_from ?? '')
+  const [validTo, setValidTo] = useState(initial?.[0]?.valid_to ?? '')
 
   const updateLine = (idx: number, patch: Partial<AdhocRateLine>) =>
     setLines(prev => prev.map((l, i) => i === idx ? { ...l, ...patch } : l))
@@ -59,15 +56,16 @@ export default function AdhocRateModal({ schedule, initial, saving, onClose, onS
   const usedTypes = lines.map(l => l.container_type)
   const hasDuplicateTypes = usedTypes.some((t, i) => t && usedTypes.indexOf(t) !== i)
   const incomplete = lines.length === 0
-    || lines.some(l => !l.container_type || !l.rate || !l.valid_from || !l.valid_to)
+    || !validFrom || !validTo
+    || lines.some(l => !l.container_type || !l.rate)
     || hasDuplicateTypes
 
   const save = () => {
     if (incomplete) return
     const result: AdhocRateFields[] = lines.map(l => ({
       rate: parseFloat(l.rate),
-      valid_from: l.valid_from,
-      valid_to: l.valid_to,
+      valid_from: validFrom,
+      valid_to: validTo,
       container_type: l.container_type,
       ...(l.teus ? { teus: parseFloat(l.teus) } : {}),
       ...(l.remark.trim() ? { remark: l.remark.trim() } : {}),
@@ -110,6 +108,16 @@ export default function AdhocRateModal({ schedule, initial, saving, onClose, onS
         {schedule.originDepartureDate ? ` · ETD ${fmtDate(schedule.originDepartureDate)}` : ''}
       </p>
 
+      {/* Shared validity */}
+      <div className="mt-2 grid grid-cols-2 gap-x-3">
+        <Field label="Valid From" required>
+          {ids => <DatePicker {...ids} value={validFrom} onChange={setValidFrom} />}
+        </Field>
+        <Field label="Valid To" required>
+          {ids => <DatePicker {...ids} value={validTo} onChange={setValidTo} />}
+        </Field>
+      </div>
+
       <div className="mt-1 flex flex-col gap-3">
         {lines.map((line, idx) => {
           const isDuplicate = line.container_type
@@ -148,14 +156,6 @@ export default function AdhocRateModal({ schedule, initial, saving, onClose, onS
                 </Field>
                 <Field label="TEUs">
                   {ids => <NumberInput {...ids} step="1" min={0} value={line.teus} onChange={e => updateLine(idx, { teus: e.target.value })} placeholder="e.g. 10" />}
-                </Field>
-              </div>
-              <div className="grid grid-cols-2 gap-x-3 gap-y-2">
-                <Field label="Valid From" required>
-                  {ids => <DatePicker {...ids} value={line.valid_from} onChange={v => updateLine(idx, { valid_from: v })} />}
-                </Field>
-                <Field label="Valid To" required>
-                  {ids => <DatePicker {...ids} value={line.valid_to} onChange={v => updateLine(idx, { valid_to: v })} />}
                 </Field>
               </div>
               <Field label="Remark">

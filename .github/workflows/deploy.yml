@@ -12,8 +12,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Quality gate: every push and pull request into master must pass this
-  # before anything is built or deployed.
+  # Quality gate: every push and PR into master must pass before building or deploying.
   verify:
     runs-on: ubuntu-latest
     permissions:
@@ -97,7 +96,7 @@ jobs:
           COMMAND_ID=$(aws ssm send-command \
             --instance-ids "${{ secrets.EC2_INSTANCE_ID }}" \
             --document-name "AWS-RunShellScript" \
-            --parameters 'commands=["export PATH=$PATH:/usr/local/bin:/usr/bin && ECR_PASS=$(aws ecr get-login-password --region ${{ secrets.AWS_REGION }}) && echo $ECR_PASS | sudo docker login --username AWS --password-stdin ${{ secrets.ECR_REGISTRY }} && export BACKEND_IMAGE_TAG=latest && export FRONTEND_IMAGE_TAG=latest && cd /opt/portwatch && sudo -E docker compose pull && sudo -E docker compose up -d && sudo docker image prune -f"]' \
+            --parameters 'commands=["export PATH=$PATH:/usr/local/bin:/usr/bin && ECR_PASS=$(aws ecr get-login-password --region ${{ secrets.AWS_REGION }}) && echo $ECR_PASS | sudo docker login --username AWS --password-stdin ${{ secrets.ECR_REGISTRY }} && export BACKEND_IMAGE_TAG=latest && export FRONTEND_IMAGE_TAG=latest && cd /opt/freightos && sudo -E docker compose pull && sudo -E docker compose up -d && sudo docker image prune -f"]' \
             --query "Command.CommandId" \
             --output text)
 
