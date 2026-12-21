@@ -176,7 +176,7 @@ describe('Command Center thread and composer', () => {
     await user.type(composer(), 'Hello{Enter}')
     await screen.findByText('Hi.')
     expect(fetchMock.mock.calls.length).toBe(5)        // capabilities, chat list, new conversation, message, chat list again
-    for (const [, init] of fetchMock.mock.calls) expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer tok-1')
+    for (const [, init] of fetchMock.mock.calls) expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer tok-1')
   })
 
   it('inserts a new line on Shift+Enter and ignores blank drafts', async () => {
@@ -253,7 +253,10 @@ describe('Command Center thread and composer', () => {
   })
 
   it('asks for a sign-in when the backend does not know the user, and sends nothing', async () => {
-    const { calls } = stubBackend({ 'GET /assistant/capabilities': () => json({ detail: { error: 'not_authenticated', message: 'Sign in' } }, 401) })
+    const { calls } = stubBackend({
+      'GET /assistant/capabilities': () => json({ detail: { error: 'not_authenticated', message: 'Sign in' } }, 401),
+      'POST /auth/refresh': () => json({ detail: { error: 'session_expired', message: 'Sign in' } }, 401),
+    })
     const { user } = await renderPage('Admin', 'Sign-in needed')
     await user.click(screen.getByRole('button', { name: 'Commands' }))
     expect(within(menu()).getByText('Commands appear once the AI assistant is online.')).toBeInTheDocument()

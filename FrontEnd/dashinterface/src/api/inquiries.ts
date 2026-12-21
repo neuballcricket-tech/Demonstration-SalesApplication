@@ -1,5 +1,5 @@
 import type { SBU, DeliveryType, ContainerLine } from '../types'
-import { get, post, patch, del, postFile, getSessionBearerToken } from './client'
+import { get, post, patch, del, postFile } from './client'
 
 // ---------------------------------------------------------------------------
 // Inquiries
@@ -20,8 +20,7 @@ interface InquiryValidationResult {
 }
 
 async function validateAndCreateInquiry(path: string, payload: object): Promise<InquiryCreateResult> {
-  const token = getSessionBearerToken()
-  const validation = await post<InquiryValidationResult>(`${path}/validate`, payload, undefined, token)
+  const validation = await post<InquiryValidationResult>(`${path}/validate`, payload)
   if (validation.can_submit !== true) {
     const messages = (validation.issues ?? []).map(({ field, message }) => {
       const label = field.replace(/^(containers|commodities)\[(\d+)\]/, (_, group: string, index: string) =>
@@ -31,7 +30,7 @@ async function validateAndCreateInquiry(path: string, payload: object): Promise<
     })
     throw new Error(messages.join('\n') || 'The inquiry did not pass validation.')
   }
-  return post<InquiryCreateResult>(path, payload, undefined, token)
+  return post<InquiryCreateResult>(path, payload)
 }
 
 // Legacy flat shape (one row per commodity-container join). Kept for reference.

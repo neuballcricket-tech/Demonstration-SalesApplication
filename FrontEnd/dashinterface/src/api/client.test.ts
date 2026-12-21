@@ -1,9 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { del, formatBackendError, get, patch, post } from './client'
+import {
+  ACCESS_DENIED_MESSAGE, SERVER_UNREACHABLE_MESSAGE, del, formatBackendError, get, getSessionBearerToken, onSignedOut,
+  patch, post, postFile, refreshSession, setSessionBearerToken,
+} from './client'
 
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  vi.useRealTimers()
+  setSessionBearerToken(undefined)
 })
 
 const respond = (status: number, body: unknown) =>
@@ -94,5 +99,111 @@ describe('request helpers', () => {
     await get('/x')
     const init = vi.mocked(fetch).mock.calls[0][1] as RequestInit
     expect(init.signal).toBeInstanceOf(AbortSignal)
+  })
+})
+
+const reply = (status: number, body: unknown = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+const calls = () => (vi.mocked(fetch).mock.calls as [string, RequestInit][])
+const authHeader = (init: RequestInit) => new Headers(init.headers).get('Authorization')
+
+describe('signed-in requests', () => {
+  it.each([
+    ['GET', () => get('/x')],
+    ['PATCH', () => patch('/x', {})],
+    ['DELETE', () => del('/x')],
+    ['POST file', () => postFile('/x', new File(['a'], 'a.txt'))],
+    ['POST', () => post('/x', {})],
+  ])('attaches bearer on %s', async (_, call) => {
+    setSessionBearerToken('tok-1')
+    vi.stubGlobal('fetch', vi.fn(async () => reply(200, {})))
+    await call()
+    expect(authHeader(calls()[0][1])).toBe('Bearer tok-1')
+  })
+
+  it('sends no Authorization header when signed out', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => reply(200, [])))
+    await get('/x')
+    expect(authHeader(calls()[0][1])).toBeNull()
+  })
+
+  it('401 triggers one refresh then retries once with the new token', async () => {
+    setSessionBearerToken('old')
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(reply(401, { detail: 'Token expired' }))
+      .mockResolvedValueOnce(reply(200, { access_token: 'new', token_type: 'bearer', expires_in: 900 }))
+      .mockResolvedValueOnce(reply(200, { ok: true })))
+    await expect(get('/x')).resolves.toEqual({ ok: true })
+    const [first, refresh, retry] = calls()
+    expect(authHeader(first[1])).toBe('Bearer old')
+    expect(refresh[0]).toMatch(/\/auth\/refresh$/)
+    expect(refresh[1].method).toBe('POST')
+    expect(refresh[1].credentials).toBe('include')
+    expect(authHeader(retry[1])).toBe('Bearer new')
+    expect(calls()).toHaveLength(3)
+  })
+
+  it('concurrent 401s share one refresh', async () => {
+    setSessionBearerToken('old')
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/auth/refresh')) return reply(200, { access_token: 'new' })
+      return authHeader(init) === 'Bearer new' ? reply(200, { ok: true }) : reply(401, {})
+    }))
+    await Promise.all([get('/a'), get('/b'), patch('/c', {})])
+    expect(calls().filter(([url]) => url.endsWith('/auth/refresh'))).toHaveLength(1)
+  })
+
+  it('refresh 409 retries once then succeeds', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(reply(409, { detail: { error: 'refresh_stale' } }))
+      .mockResolvedValueOnce(reply(200, { access_token: 'new' })))
+    const result = refreshSession()
+    await vi.advanceTimersByTimeAsync(300)
+    await expect(result).resolves.toBe(true)
+    expect(calls()).toHaveLength(2)
+  })
+
+  it('failed refresh emits signed-out and throws status 401', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    setSessionBearerToken('old')
+    const signedOut = vi.fn()
+    const stop = onSignedOut(signedOut)
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(reply(401, {}))
+      .mockResolvedValueOnce(reply(401, { detail: { error: 'session_expired', message: 'ended' } })))
+    await expect(get('/x')).rejects.toMatchObject({ status: 401 })
+    expect(signedOut).toHaveBeenCalledTimes(1)
+    expect(calls()).toHaveLength(2)
+    stop()
+  })
+
+  it.each([
+    ['a 503', () => Promise.resolve(reply(503, { detail: { error: 'database_unavailable' } }))],
+    ['a network error', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('keeps the session when the refresh fails with %s, and throws a retryable error', async (_, refreshAnswer) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    setSessionBearerToken('old')
+    const signedOut = vi.fn()
+    const stop = onSignedOut(signedOut)
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/auth/refresh') ? refreshAnswer() : reply(401, {})))
+    await expect(get('/x')).rejects.toMatchObject({ status: 503, message: SERVER_UNREACHABLE_MESSAGE })
+    expect(signedOut).not.toHaveBeenCalled()
+    expect(getSessionBearerToken()).toBe('old')
+    stop()
+  })
+
+  it('does not refresh for a 401 from an /auth/ call', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('fetch', vi.fn(async () => reply(401, { detail: { error: 'invalid_handoff', message: 'expired' } })))
+    await expect(post('/auth/session', { code: 'c' })).rejects.toMatchObject({ status: 401, message: 'expired' })
+    expect(calls()).toHaveLength(1)
+  })
+
+  it('403 throws access message with status 403', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('fetch', vi.fn(async () => reply(403, { detail: 'Missing permission' })))
+    await expect(get('/x')).rejects.toMatchObject({ status: 403, message: ACCESS_DENIED_MESSAGE })
+    expect(ACCESS_DENIED_MESSAGE).toBe("You don't have access to this. Ask your administrator if you need it.")
   })
 })

@@ -20,11 +20,33 @@ function HistoryProbe() {
   )
 }
 
+// The session App finds on start (refresh cookie, then /auth/me); null shows the sign-in screen
+const authStub = vi.hoisted(() => ({ me: null as null | { emp_id: number; name: string; dept: string; roles: string[]; permissions: string[] } }))
+const authMock = vi.hoisted(() => ({
+  refreshSession: vi.fn(async () => authStub.me !== null),
+  apiMe: vi.fn(async () => authStub.me),
+  apiLogout: vi.fn(async () => {}),
+  apiAuthOptions: vi.fn(async () => ({ sso: true, dev_login: true })),
+}))
+vi.mock('./api/auth', async importOriginal => ({ ...await importOriginal<typeof import('./api/auth')>(), ...authMock }))
+const ME: Record<string, NonNullable<typeof authStub.me>> = {
+  '7': { emp_id: 7, name: 'cs-test', dept: 'cs', roles: ['cs'], permissions: [] },
+  '8': { emp_id: 8, name: 'sales-test', dept: 'sales', roles: ['sales'], permissions: [] },
+  '9': { emp_id: 9, name: 'IT-AD', dept: 'IT', roles: ['admin'], permissions: [] },
+}
+const signInAs = (employee: string) => { authStub.me = ME[employee] }
+const signedOut = () => { authStub.me = null; vi.clearAllMocks() }
+
 // Opens on /workspace, the page App opened on before it had routes
 const renderApp = (route = '/workspace') => renderWithRouter(<><App /><HistoryProbe /></>, { route })
 const address = () => screen.getByTestId('address')
-const emptyApiBody = (url: string) =>
-  new URL(url, 'http://localhost').pathname.endsWith('/rate-requests/completed-for-quoting') ? { requests: [] } : []
+const emptyApiBody = (url: string) => {
+  const path = new URL(url, 'http://localhost').pathname
+  // A test account's sign-in: the backend employee, with no role, so the test account's own role applies
+  const switchUser = path.match(/\/auth\/switch-user\/(\d+)$/)
+  if (switchUser) return { emp_id: Number(switchUser[1]), name: `Employee ${switchUser[1]}`, dept: 'test', roles: [], permissions: [], access_token: 'tok' }
+  return path.endsWith('/rate-requests/completed-for-quoting') ? { requests: [] } : []
+}
 const emptyApiResponse = (url: string) => Response.json(emptyApiBody(url))
 // Both Sign Out buttons (sidebar, Profile page) ask first; this answers the dialog
 const confirmSignOut = async (user: ReturnType<typeof userEvent.setup>) => {
@@ -149,12 +171,12 @@ vi.mock('./components/pages/Quotations', () => ({ default: () => <p>Quotations p
 describe('App page loading', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => emptyApiResponse(url)))
-    sessionStorage.setItem('loggedInEmployeeId', '9')
+    signInAs('9')
   })
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
-    sessionStorage.clear()
+    signedOut()
   })
   const menuItem = (name: string) => screen.getByRole('link', { name })
 
@@ -223,12 +245,12 @@ describe('App page loading', () => {
 describe('App toast over a dialog', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => emptyApiResponse(url)))
-    sessionStorage.setItem('loggedInEmployeeId', '9')
+    signInAs('9')
     toastAction.mockReset()
   })
   afterEach(() => {
     vi.unstubAllGlobals()
-    sessionStorage.clear()
+    signedOut()
   })
 
   async function openDialogWithToast() {
@@ -295,12 +317,12 @@ describe('App inquiry mapping', () => {
       const body = path.endsWith('/inquiries/inquiries') ? rows : emptyApiBody(url)
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
-    sessionStorage.setItem('loggedInEmployeeId', '9')
+    signInAs('9')
   })
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
-    sessionStorage.clear()
+    signedOut()
   })
 
   it('gives an old commodity type its current spelling, and leaves every other value as it is', async () => {
@@ -334,12 +356,12 @@ describe('App inquiry mapping', () => {
 describe('App sign-out confirmation', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => emptyApiResponse(url)))
-    sessionStorage.setItem('loggedInEmployeeId', '9')
+    signInAs('9')
   })
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
-    sessionStorage.clear()
+    signedOut()
   })
   const sidebarSignOut = () => within(screen.getByRole('navigation', { name: 'Main menu' })).getByRole('button', { name: 'Sign Out' })
   const dialog = () => screen.getByRole('dialog', { name: 'Sign out?' })
@@ -352,7 +374,7 @@ describe('App sign-out confirmation', () => {
 
     expect(dialog()).toHaveTextContent("You will need to sign in again. Anything you haven't saved will be lost.")
     expect(within(dialog()).getByRole('button', { name: 'Cancel' })).toHaveFocus()
-    expect(sessionStorage.getItem('loggedInEmployeeId')).toBe('9')
+    expect(authMock.apiLogout).not.toHaveBeenCalled()
     expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
   })
 
@@ -364,7 +386,7 @@ describe('App sign-out confirmation', () => {
     await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }))
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(sessionStorage.getItem('loggedInEmployeeId')).toBe('9')
+    expect(authMock.apiLogout).not.toHaveBeenCalled()
     await waitFor(() => expect(sidebarSignOut()).toHaveFocus())
   })
 
@@ -376,7 +398,7 @@ describe('App sign-out confirmation', () => {
     await user.keyboard('{Escape}')
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(sessionStorage.getItem('loggedInEmployeeId')).toBe('9')
+    expect(authMock.apiLogout).not.toHaveBeenCalled()
     await waitFor(() => expect(sidebarSignOut()).toHaveFocus())
   })
 
@@ -388,7 +410,7 @@ describe('App sign-out confirmation', () => {
     await user.click(within(dialog()).getByRole('button', { name: 'Sign out' }))
 
     expect(await screen.findByRole('button', { name: /^IT-AD/ })).toBeInTheDocument()
-    expect(sessionStorage.getItem('loggedInEmployeeId')).toBeNull()
+    expect(authMock.apiLogout).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
@@ -401,7 +423,7 @@ describe('App sign-out confirmation', () => {
 
     expect(screen.getAllByRole('dialog')).toHaveLength(1)
     expect(within(dialog()).getByRole('button', { name: 'Cancel' })).toHaveFocus()
-    expect(sessionStorage.getItem('loggedInEmployeeId')).toBe('9')
+    expect(authMock.apiLogout).not.toHaveBeenCalled()
   })
 })
 
@@ -409,12 +431,12 @@ describe('App toast timing', () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     vi.stubGlobal('fetch', vi.fn(async (url: string) => emptyApiResponse(url)))
-    sessionStorage.setItem('loggedInEmployeeId', '9')
+    signInAs('9')
   })
   afterEach(() => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
-    sessionStorage.clear()
+    signedOut()
   })
 
   it('closes an info toast after 3.5s, and a replaced toast does not close the newer one early', async () => {
@@ -472,12 +494,12 @@ describe('App booking mapping', () => {
       const hit = Object.keys(body).find(k => path.endsWith(k))
       return new Response(JSON.stringify(hit ? body[hit] : emptyApiBody(url)), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
-    sessionStorage.setItem('loggedInEmployeeId', '9')
+    signInAs('9')
   })
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
-    sessionStorage.clear()
+    signedOut()
   })
 
   it('fills the joined client, container, quantity, commodity, remark and actor fields', async () => {
@@ -531,12 +553,12 @@ describe('App booking queues and saves', () => {
       if (value instanceof Response || value instanceof Promise) return value
       return new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
-    sessionStorage.setItem('loggedInEmployeeId', '9')
+    signInAs('9')
   })
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
-    sessionStorage.clear()
+    signedOut()
   })
   const shownBookings = async (count: number) => {
     const output = await screen.findByTestId('bookings')
@@ -717,12 +739,12 @@ describe('App refresh Retry', () => {
       if (value instanceof Response) return value
       return new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
-    sessionStorage.setItem('loggedInEmployeeId', '9')
+    signInAs('9')
   })
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
-    sessionStorage.clear()
+    signedOut()
   })
 
   it('merges a retried refresh onto the bookings as they are then, not as they were when it first failed', async () => {
@@ -751,51 +773,89 @@ describe('App sign-in', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
-    sessionStorage.clear()
+    signedOut()
   })
 
   const rows = [{ inq_id: 1, cli_id: 1, name: 'Client 1', origin: 'LKCMB', service_mode: 'PORT_TO_PORT', commodities: [{ com_id: 10, commodity_type: 'General', commodity_name: null, hs_code: null, commodity_weight: null, containers: [{ cont_id: 100, container_type: '20GP', qty: 1, destination: 'DEHAM', is_fully_loaded: true, temperature: null, zip_code: null, address: null, free_time: null, internal_reference: null }] }] }]
-  const stubBackend = () => {
+  const stubBackend = (overrides: Record<string, () => Response> = {}) => {
     const fetchMock = vi.fn(async (url: string) => {
       const path = new URL(url, 'http://localhost').pathname
+      const override = Object.entries(overrides).find(([suffix]) => path.endsWith(suffix))
+      if (override) return override[1]()
+      if (path.includes('/auth/switch-user/')) {
+        return Response.json({ emp_id: 3, name: 'Carol CS', dept: 'cs', access_token: 'tok-3', roles: ['cs'], permissions: [] })
+      }
       const body = path.endsWith('/inquiries/inquiries') ? rows : emptyApiBody(url)
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
     })
     vi.stubGlobal('fetch', fetchMock)
     return fetchMock
   }
-  // The test logins sign in to the backend as the employee they stand for, for the AI assistant's token
   const switchUserCalls = (fetchMock: ReturnType<typeof stubBackend>) =>
     fetchMock.mock.calls.map(([url]) => String(url)).filter(url => url.includes('/auth/switch-user'))
 
-  it('signs in to the backend as the mapped employee and loads the data', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
+  it('App signs in silently when refresh succeeds', async () => {
+    signInAs('8')
+    const fetchMock = stubBackend()
+    renderApp()
+    expect(await screen.findByRole('listitem')).toHaveTextContent('General')
+    expect(authMock.refreshSession).toHaveBeenCalled()
+    expect(authMock.apiMe).toHaveBeenCalled()
+    expect(switchUserCalls(fetchMock)).toHaveLength(0)
+  })
+
+  it('shows the sign-in screen when there is no session to renew', async () => {
+    stubBackend()
+    renderApp()
+    expect(await screen.findByRole('button', { name: 'Sign in with Microsoft' })).toBeInTheDocument()
+    expect(authMock.apiMe).not.toHaveBeenCalled()
+  })
+
+  it('a test account signs in to the backend as the mapped employee, takes its role from the backend, and loads the data', async () => {
     const fetchMock = stubBackend()
     const user = userEvent.setup({ delay: null })
     renderApp()
     await user.click(await screen.findByRole('button', { name: /^cs-test/ }))
-    await user.type(screen.getByLabelText('Password'), 'cs/sal-15g')
-    await user.click(screen.getByRole('button', { name: 'Sign In' }))
     expect(await screen.findByRole('listitem')).toHaveTextContent('General')
     expect(switchUserCalls(fetchMock)).toEqual([expect.stringMatching(/\/auth\/switch-user\/3$/)])
   })
 
-  it('signs in again for a saved session, as the token is not stored', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    sessionStorage.setItem('loggedInEmployeeId', '8')
+  it('IT-AD has no backend employee: it signs in locally without a token', async () => {
     const fetchMock = stubBackend()
+    const user = userEvent.setup({ delay: null })
     renderApp()
-    expect(await screen.findByRole('listitem')).toHaveTextContent('General')
-    expect(switchUserCalls(fetchMock)).toEqual([expect.stringMatching(/\/auth\/switch-user\/1$/)])
-  })
-
-  it('does not sign in to the backend for IT-AD, which has no backend employee', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    sessionStorage.setItem('loggedInEmployeeId', '9')
-    const fetchMock = stubBackend()
-    renderApp()
+    await user.click(await screen.findByRole('button', { name: /^IT-AD/ }))
     expect(await screen.findByRole('listitem')).toHaveTextContent('General')
     expect(switchUserCalls(fetchMock)).toHaveLength(0)
+  })
+
+  it('returns to the sign-in screen with a message when the session ends', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    signInAs('9')
+    stubBackend({
+      '/inquiries/inquiries': () => Response.json({ detail: 'Token expired' }, { status: 401 }),
+      '/auth/refresh': () => Response.json({ detail: { error: 'session_expired' } }, { status: 401 }),
+    })
+    renderApp()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your session ended. Sign in again.')
+    expect(await screen.findByRole('button', { name: 'Sign in with Microsoft' })).toBeInTheDocument()
+  })
+
+  it('finishes a Microsoft sign-in on /auth/callback and drops the code from the address', async () => {
+    stubBackend({ '/auth/session': () => Response.json({ access_token: 'tok-9', token_type: 'bearer', expires_in: 900 }) })
+    authStub.me = ME['9']
+    renderApp('/auth/callback?code=one-time')
+    expect(await screen.findByText('Step: first')).toBeInTheDocument()
+    expect(address()).toHaveTextContent(/^\/workspace$/)
+    expect(authMock.refreshSession).not.toHaveBeenCalled()
+  })
+
+  it('shows the callback error on the sign-in screen', async () => {
+    stubBackend()
+    renderApp('/auth/callback?error=no_employee')
+    expect(await screen.findByRole('alert')).toHaveTextContent("Your Microsoft account isn't set up in FreightOS yet.")
+    expect(address()).toHaveTextContent(/^\/$/)
   })
 })
 
@@ -806,12 +866,12 @@ describe('App liner list', () => {
   }))
   beforeEach(() => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
-    sessionStorage.setItem('loggedInEmployeeId', '9')
+    signInAs('9')
   })
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
-    sessionStorage.clear()
+    signedOut()
   })
 
   it('gives Schedules the liners App fetched once, marked as loaded', async () => {
@@ -839,7 +899,7 @@ describe('App sign-out', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
-    sessionStorage.clear()
+    signedOut()
   })
 
   it("clears the Workspace lists, so the next user does not see the last user's lists while theirs load", async () => {
@@ -852,7 +912,7 @@ describe('App sign-out', () => {
       const body = path.endsWith('/completed-for-quoting') ? { requests: [{}] } : path.endsWith('/pending-confirmation') ? [{ booking_id: 0 }] : isList ? [{}] : []
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
-    sessionStorage.setItem('loggedInEmployeeId', '9')
+    signInAs('9')
     const user = userEvent.setup({ delay: null })
     renderApp()
     expect(await screen.findByText('Lists: 1/1/1/1')).toBeInTheDocument()
@@ -865,8 +925,6 @@ describe('App sign-out', () => {
     await user.click(screen.getAllByRole('button', { name: 'Sign Out' }).find(b => !b.closest('nav'))!)
     await confirmSignOut(user)
     await user.click(await screen.findByRole('button', { name: /^IT-AD/ }))
-    await user.type(screen.getByLabelText('Password'), 'it-ad-9x')
-    await user.click(screen.getByRole('button', { name: 'Sign In' }))
     await user.click(await screen.findByRole('link', { name: 'Workspace' }))
     expect(await screen.findByText('Lists: 0/0/0/0')).toBeInTheDocument()
     // The release-order queue is cleared too
@@ -875,7 +933,7 @@ describe('App sign-out', () => {
 
   it("does not show the last user's error message to the next user", async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => emptyApiResponse(url)))
-    sessionStorage.setItem('loggedInEmployeeId', '9')
+    signInAs('9')
     const user = userEvent.setup({ delay: null })
     renderApp()
     await user.click(await screen.findByRole('button', { name: 'Flash error' }))
@@ -886,8 +944,6 @@ describe('App sign-out', () => {
     await user.click(screen.getAllByRole('button', { name: 'Sign Out' }).find(b => !b.closest('nav'))!)
     await confirmSignOut(user)
     await user.click(await screen.findByRole('button', { name: /^IT-AD/ }))
-    await user.type(screen.getByLabelText('Password'), 'it-ad-9x')
-    await user.click(screen.getByRole('button', { name: 'Sign In' }))
     await screen.findByRole('navigation', { name: 'Main menu' })
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
@@ -908,12 +964,12 @@ describe('App routes', () => {
       const body = new URL(url, 'http://localhost').pathname.endsWith('/inquiries/inquiries') ? rows : emptyApiBody(url)
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
-    sessionStorage.setItem('loggedInEmployeeId', '9')
+    signInAs('9')
   })
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
-    sessionStorage.clear()
+    signedOut()
   })
 
   it('opens Workspace at /', async () => {
@@ -974,14 +1030,13 @@ describe('App routes', () => {
   })
 
   it('shows Login on any address while signed out, and opens that address after sign-in', async () => {
-    sessionStorage.clear()
+    signedOut()
     const user = userEvent.setup({ delay: null })
     renderApp('/schedules')
-    await user.click(await screen.findByRole('button', { name: /^IT-AD/ }))
+    const itAd = await screen.findByRole('button', { name: /^IT-AD/ })
     expect(screen.queryByRole('navigation', { name: 'Main menu' })).not.toBeInTheDocument()
     expect(address()).toHaveTextContent('/schedules')
-    await user.type(screen.getByLabelText('Password'), 'it-ad-9x')
-    await user.click(screen.getByRole('button', { name: 'Sign In' }))
+    await user.click(itAd)
     expect(await screen.findByText(/^Schedules liners:/)).toBeInTheDocument()
     expect(address()).toHaveTextContent('/schedules')
   })
@@ -1027,7 +1082,7 @@ describe('App routes', () => {
   })
   it.each([['7', 'CS', 'cs-prep-quote'], ['8', 'Sales', 'sales-prep-quote'], ['9', 'Admin', 'adm-quotation']])(
     'Proceed opens the Prepare Quotation step of the role (employee %s, %s)', async (employee, _role, step) => {
-      sessionStorage.setItem('loggedInEmployeeId', employee)
+      signInAs(employee)
       const user = userEvent.setup({ delay: null })
       renderApp('/workspace')
       await user.click(await screen.findByRole('button', { name: 'Check rates' }))
@@ -1058,8 +1113,6 @@ describe('App routes', () => {
     await user.click(within(screen.getByRole('navigation', { name: 'Main menu' })).getByRole('button', { name: 'Sign Out' }))
     await confirmSignOut(user)
     await user.click(await screen.findByRole('button', { name: /^IT-AD/ }))
-    await user.type(screen.getByLabelText('Password'), 'it-ad-9x')
-    await user.click(screen.getByRole('button', { name: 'Sign In' }))
     expect(address()).toHaveTextContent('/rate-check?inq=2&variant=cs-sales')
     expect(await screen.findByText('No rate check is open')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Proceed' })).not.toBeInTheDocument()
@@ -1080,8 +1133,6 @@ describe('App routes', () => {
     await confirmSignOut(user)
     stage = 'quotation_prep' // what the next user's fresh list says
     await user.click(await screen.findByRole('button', { name: /^cs-test/ }))
-    await user.type(screen.getByLabelText('Password'), 'cs/sal-15g')
-    await user.click(screen.getByRole('button', { name: 'Sign In' }))
     expect(address()).toHaveTextContent('/rate-check?inq=1&variant=cs-sales')
     expect(await screen.findByText('No rate check is open')).toBeInTheDocument()
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([u]) => String(u).endsWith('/inquiries/inquiries')).length).toBeGreaterThan(1))
@@ -1105,12 +1156,12 @@ describe('App customer updates', () => {
       const body = path === '/clients/clients' ? [{ cli_id: 3, name: 'Acme', vat_no: null, credit_limit: null, kyc_completed: false, city: null }] : []
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
-    sessionStorage.setItem('loggedInEmployeeId', '9')
+    signInAs('9')
   })
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
-    sessionStorage.clear()
+    signedOut()
   })
   const openCustomers = async () => {
     const user = userEvent.setup({ delay: null })
@@ -1177,12 +1228,12 @@ describe('App load failures', () => {
         : path.endsWith('/completed-for-quoting') ? { requests: [] } : []
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
-    sessionStorage.setItem('loggedInEmployeeId', '9')
+    signInAs('9')
   })
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
-    sessionStorage.clear()
+    signedOut()
   })
 
   it('names the lists that failed in one error with Retry, and Retry loads them again', async () => {
@@ -1233,12 +1284,12 @@ describe('App new client inquiries', () => {
         : replies[`${method} ${path}`] ?? emptyApiBody(url)
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
-    sessionStorage.setItem('loggedInEmployeeId', '9')
+    signInAs('9')
   })
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
-    sessionStorage.clear()
+    signedOut()
   })
 
   it('files the next inquiry for a client created a moment ago under that client, not as a new one', async () => {

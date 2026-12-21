@@ -1,5 +1,5 @@
 import type { BackendReleaseOrderPayload, BackendValidationResult } from '../types'
-import { BASE, get, post, patch, getSessionBearerToken } from './client'
+import { get, post, patch, fetchWithSession } from './client'
 
 // ---------------------------------------------------------------------------
 // Booking Requests
@@ -128,11 +128,9 @@ export interface PendingConfirmationBooking {
   }[]
 }
 
-/** Procurement's release-order queue. Sends the session bearer token when there is one. */
+/** Procurement's release-order queue. */
 export function apiGetPendingConfirmationBookings(): Promise<PendingConfirmationBooking[]> {
-  const token = getSessionBearerToken()
-  const headers = token ? { Authorization: `Bearer ${token}` } : undefined
-  return get<PendingConfirmationBooking[]>('/booking-requests/pending-confirmation', undefined, headers)
+  return get<PendingConfirmationBooking[]>('/booking-requests/pending-confirmation')
 }
 
 /** Shape of a release order record returned by GET /booking-requests/release-orders */
@@ -212,12 +210,7 @@ export async function apiValidateInttraBooking(
   signal?: AbortSignal,
 ): Promise<BackendValidationResult | null> {
   try {
-    const res = await fetch(`${BASE}/booking-requests/${inqId}/inttra-booking/validate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal,
-    })
+    const res = await fetchWithSession('POST', `/booking-requests/${inqId}/inttra-booking/validate`, payload, { signal })
     if (res.ok) return res.json()
     if (res.status === 422) {
       const detail = await res.json().catch(() => null)

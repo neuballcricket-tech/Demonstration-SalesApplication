@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { Download } from 'lucide-react'
-import { rateUploadFileUrl, type RateUploadReview } from '../../../api'
+import { apiDownloadRateUploadFile, type RateUploadReview } from '../../../api'
 import { Button } from '../../ui'
 import { isTextUpload, progress, saveState, sharedValues, shortRange } from './reviewModel'
 
@@ -19,6 +20,12 @@ export function ReviewTopBar({ carrierName, review, busy, onReject, onSave }: Re
   const text = isTextUpload(review)
   const decided = p.approved + p.rejected
   const total = decided + p.toCheck
+  const [downloadError, setDownloadError] = useState<string | null>(null)
+  const download = () => {
+    setDownloadError(null)
+    apiDownloadRateUploadFile(review.upload.upload_id, review.upload.filename)
+      .catch((err: Error) => setDownloadError(err.message || 'Download failed'))
+  }
   return (
     // -top-7 cancels the page's py-7 padding, so rows never show above the bar while scrolling
     <div className="sticky -top-7 z-10 flex flex-col gap-2 rounded-card border border-line-soft bg-surface p-4 shadow-sm">
@@ -29,9 +36,12 @@ export function ReviewTopBar({ carrierName, review, busy, onReject, onSave }: Re
           {shared.validFrom && shared.validTo ? shortRange(shared.validFrom, shared.validTo) : 'dates vary'} · {shared.currency ?? 'currencies vary'}
         </span>
         {!text && (
-          <a href={rateUploadFileUrl(review.upload.upload_id)} className="ml-auto flex items-center gap-1 text-label font-semibold text-primary">
+          <button type="button" onClick={download} className="ml-auto flex items-center gap-1 text-label font-semibold text-primary">
             <Download size={12} aria-hidden="true" /> Download original
-          </a>
+          </button>
+        )}
+        {downloadError && (
+          <span role="alert" className="text-label text-danger">{downloadError}</span>
         )}
       </div>
       <div className="flex flex-wrap items-center gap-3">
