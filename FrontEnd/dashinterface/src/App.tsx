@@ -4,6 +4,8 @@ import TopBar from './components/layout/TopBar'
 import Sidebar from './components/layout/Sidebar'
 import { Button, LoadingState, Modal, Toast, type ToastMessage } from './components/ui'
 import Login from './components/pages/Login'
+import { loginErrorMessage } from './components/pages/loginMessages'
+import AuthCallback from './components/pages/AuthCallback'
 import { CS_STEPS, ROLE_STEP_MAP } from './components/pages/workspace/steps'
 import {
   PAGE_IDS, PAGE_LABELS, pagePath, nowStamp,
@@ -11,7 +13,7 @@ import {
   WORKFLOW_STAGES,
   type PageId, type Inquiry, type Task, type Followup, type Customer,
   type Quote, type Shipment, type Booking,
-  type MissingItem, type UserRole, type WorkflowStage, type ActivityEntry, type ContainerLine,
+  type Employee, type MissingItem, type UserRole, type WorkflowStage, type ActivityEntry, type ContainerLine,
   type ClientRecord, type ContactPersonRecord, type VesselSchedule,
   type LinerRecord, type CompletedRateRequest,
 } from './types'
@@ -29,7 +31,7 @@ import {
   apiGetPendingConfirmationBookings, type PendingConfirmationBooking,
   apiFetchCompletedRateRequests, apiGetUnsentQuotations, apiGetSentQuotations, apiGetAcceptedQuotations,
   type UnsentQuotation, type SentQuotationRow, type AcceptedQuotationRow,
-  apiSwitchUser, apiSignOut,
+  apiSwitchUser, apiSignOut, apiLogout, apiMe, refreshSession, onSignedOut, type Me,
   apiGetHsCodes, type HsCodeRecord,
   apiGetPackageTypes, type PackageTypeRecord,
 } from './api'
@@ -44,23 +46,38 @@ import type { RateCheckContext } from './app/types'
 // The stage an inquiry is in while each kind of rate check is open on it
 const RATE_CHECK_STAGE: Record<RateCheckContext['variant'], WorkflowStage> = { 'cs-sales': 'rate-check', procurement: 'procurement-request' }
 
-export default function App() {
-  // Valid employee IDs the backend accepts - stale sessionStorage values must be rejected
-  const validEmpIds = EMPLOYEES.map(e => e.id)
+// Phase 1 roles from /auth/me, first match wins; Phase 3 replaces this with feature checks (can()).
+// CL Synergy role codes → the app's views, in priority order. MGT has no view of its own yet (Phase 3).
+const BACKEND_ROLE_ORDER: [string, UserRole][] = [
+  ['SADM', 'Admin'], ['ADM', 'Admin'],
+  ['PRH', 'Procurement'], ['PRL', 'Procurement'], ['PR', 'Procurement'],
+  ['FH', 'Finance'], ['FINM', 'Finance'], ['FIN', 'Finance'],
+  ['SH', 'Sales'], ['SM', 'Sales'], ['SE', 'Sales'],
+  ['CSH', 'CS'], ['CSL', 'CS'], ['CS', 'CS'], ['DOCL', 'CS'], ['DOC', 'CS'],
+]
+const VIEW_OF_ROLE = new Map(BACKEND_ROLE_ORDER)
 
-  const [loggedInEmployeeId, setLoggedInEmployeeId] = useState<number | null>(
-    () => {
-      const stored = sessionStorage.getItem('loggedInEmployeeId')
-      if (!stored) return null
-      const id = Number(stored)
-      if (!validEmpIds.includes(id)) {
-        // Stale session from old employee IDs - clear and force re-login
-        sessionStorage.removeItem('loggedInEmployeeId')
-        return null
-      }
-      return id
-    }
-  )
+/** The primary role decides when it has a view; otherwise the highest-ranked role held. */
+function roleFromBackend(primary: string | null | undefined, roles: string[] | undefined): UserRole | undefined {
+  return (primary ? VIEW_OF_ROLE.get(primary) : undefined)
+    ?? BACKEND_ROLE_ORDER.find(([backend]) => roles?.includes(backend))?.[1]
+}
+
+interface Session {
+  employee: Employee
+  role: UserRole
+}
+
+/** The signed-in employee as the rest of the app sees them; no matching role falls back to CS, as before. */
+function sessionFromMe(me: Me, fallbackRole: UserRole = 'CS'): Session {
+  const role = roleFromBackend(me.primary_role, me.roles) ?? fallbackRole
+  return { employee: { id: me.emp_id, name: me.name, role: ROLE_LABELS[role] }, role }
+}
+
+export default function App() {
+  // Who is signed in: found from the refresh cookie on start, or set by a sign-in. Never stored by the app.
+  const [session, setSession] = useState<Session | null>(null)
+  const [loginMessage, setLoginMessage] = useState<string | null>(null)
 
   const loadAppData = () => {
     // Load clients + liners in parallel, then use both to map booking records
@@ -131,34 +148,48 @@ export default function App() {
     return failed
   }
 
-  // Signs in to the backend as the employee this test login stands for, for the calls that send a
-  // token (the AI assistant). The other calls do not wait for it: the backend still runs them as its
-  // test employee.
-  const signInToBackend = (empId: number) => {
+  const startSession = (next: Session) => {
+    setSession(next)
+    setLoginMessage(null)
+    loadAppData()   // shows the app once the inquiries arrive
+  }
+
+  // Dev login (test accounts, AUTH_MODE=dev-bypass): signs in to the backend as the employee the test
+  // account stands for. IT-AD has no backend employee: it signs in here only, without a token.
+  const handleDevLogin = async (empId: number) => {
     const backendId = BACKEND_EMPLOYEE_ID[empId]
+    const testRole = EMPLOYEE_ROLE_MAP[empId] ?? 'CS'
     if (backendId === undefined) {
       apiSignOut()
+      startSession({ employee: EMPLOYEES.find(e => e.id === empId) ?? EMPLOYEES[0], role: testRole })
       return
     }
-    apiSwitchUser(backendId).catch(err => console.warn('[signInToBackend] switch-user failed:', err))
+    try {
+      const me = await apiSwitchUser(backendId)
+      if (me) startSession(sessionFromMe(me, testRole))
+      else setLoginMessage('Test accounts are turned off on this server.')
+    } catch {
+      setLoginMessage(loginErrorMessage('sso_failed'))
+    }
   }
 
-  const handleLogin = (empId: number) => {
-    sessionStorage.setItem('loggedInEmployeeId', String(empId))
-    setLoggedInEmployeeId(empId)
-    setActiveEmployeeId(empId)
-    signInToBackend(empId)
-    loadAppData()
+  // Microsoft sign-in came back with a session: load who it is
+  const finishSso = () => {
+    apiMe().then(me => startSession(sessionFromMe(me)), () => showLogin(loginErrorMessage('sso_failed')))
   }
 
-  const handleLogout = () => {
+  const showLogin = (message: string | null) => {
+    setLoginMessage(message)
+    setInitState('ready')
+  }
+
+  // Forgets the signed-in user and everything loaded for them
+  const endSession = () => {
     pendingConfirmationRequest.current++
     setPendingConfirmationBookings([])
     setPendingConfirmationLoading(false)
     setPendingConfirmationError(null)
-    sessionStorage.removeItem('loggedInEmployeeId')
-    setLoggedInEmployeeId(null)
-    apiSignOut()
+    setSession(null)
     // The next user must not see this user's Workspace lists while theirs load
     setCompletedRateRequests([])
     setUnsentQuotations([])
@@ -169,6 +200,11 @@ export default function App() {
     setInquiries([])
     // ...nor this user's last message, e.g. a "Could not load" error
     setToast(null)
+  }
+
+  const handleLogout = () => {
+    endSession()
+    void apiLogout()
   }
 
   // Sign Out in the sidebar and on the Profile page both ask here first
@@ -182,13 +218,9 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
 
   // ---- Role-based access control ----
-  const [activeEmployeeId, setActiveEmployeeId] = useState<number>(() => {
-    const stored = sessionStorage.getItem('loggedInEmployeeId')
-    if (stored && validEmpIds.includes(Number(stored))) return Number(stored)
-    return EMPLOYEES[0].id
-  })
-  const activeEmployee = EMPLOYEES.find(e => e.id === activeEmployeeId) ?? EMPLOYEES[0]
-  const activeRole: UserRole = EMPLOYEE_ROLE_MAP[activeEmployeeId] ?? 'CS'
+  const activeEmployee = session?.employee ?? EMPLOYEES[0]
+  const activeEmployeeId = activeEmployee.id
+  const activeRole: UserRole = session?.role ?? 'CS'
 
   // TEST BRANCH: all pages accessible regardless of role
   const canAccessPage = (_page: PageId) => true
@@ -305,16 +337,22 @@ export default function App() {
   const toastIdRef = useRef(0)
 
   // ---- Initialise app state ----
+  // A session that cannot be renewed (cookie gone, expired or revoked) sends the user back to sign in
+  useEffect(() => onSignedOut(() => {
+    endSession()
+    showLogin('Your session ended. Sign in again.')
+  }), [])
+
   useEffect(() => {
-    // Only load data on startup if user is already logged in (valid session).
-    // If not logged in, Login screen is shown and handleLogin will call loadAppData.
-    if (!loggedInEmployeeId) {
-      setInitState('ready')
-      return
-    }
-    // The token is kept in memory only, so a saved session signs in again
-    signInToBackend(loggedInEmployeeId)
-    loadAppData()
+    // Microsoft sign-in coming back: AuthCallback opens the session
+    if (location.pathname === '/auth/callback') return
+    // Otherwise sign in silently from the refresh cookie, or show the sign-in screen
+    let cancelled = false
+    refreshSession()
+      .then(ok => (ok ? apiMe() : null))
+      .then(me => { if (!cancelled) { if (me) startSession(sessionFromMe(me)); else showLogin(null) } })
+      .catch(() => { if (!cancelled) showLogin(null) })
+    return () => { cancelled = true }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Read when the answers arrive: a Retry runs a refreshData from an earlier render
@@ -422,7 +460,7 @@ export default function App() {
   // Never while signed out: the inquiries are still the last user's.
   if (currentPage !== 'rate-check') {
     if (rateCheckContext) setRateCheckContext(null)
-  } else if (loggedInEmployeeId && rateCheckContext?.inquiry.id !== searchParams.get('inq')) {
+  } else if (session && rateCheckContext?.inquiry.id !== searchParams.get('inq')) {
     const inquiry = inquiries.find(i => i.id === searchParams.get('inq'))
     const variant: RateCheckContext['variant'] = searchParams.get('variant') === 'procurement' ? 'procurement' : 'cs-sales'
     const reopened = inquiry && inquiry.workflow_stage === RATE_CHECK_STAGE[variant]
@@ -448,6 +486,10 @@ export default function App() {
     acceptedQuotations, loadWorkspaceLists, searchParams, keepWorkspaceStep, contactPersonList, activeEmployee,
     addInquiry, rateCheckContext, leaveRateCheck, quotationStep, setConfirmingSignOut, canAccessPage,
     hsCodes, packageTypes,
+  }
+
+  if (location.pathname === '/auth/callback' && !session) {
+    return <AuthCallback onSignedIn={finishSso} onError={code => showLogin(loginErrorMessage(code))} />
   }
 
   if (initState === 'loading') {
@@ -477,8 +519,8 @@ export default function App() {
     canAccessPage,
   }
 
-  if (!loggedInEmployeeId) {
-    return <Login onLogin={handleLogin} />
+  if (!session) {
+    return <Login onDevLogin={handleDevLogin} message={loginMessage} />
   }
 
   return (

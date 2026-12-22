@@ -398,8 +398,15 @@ describe('RateUploadReview: saving', () => {
   it('shows a pasted message without tabs', async () => {
     await renderReview(review({ rows: MSC_ROWS }))
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
-    expect(screen.getByText('From a pasted message')).toBeInTheDocument()
+    expect(screen.getByText('Pasted in Command Center')).toBeInTheDocument()      // no time known: no time shown
     expect(table('Pasted text')).toBeInTheDocument()
+  })
+
+  it('says when the message was pasted, in local time', async () => {
+    const at = new Date(2026, 11, 21, 17, 13)
+    await renderReview(review({ rows: MSC_ROWS, upload: { ...review().upload, created_at: at.toISOString() } }))
+    expect(screen.getByText('Pasted in Command Center · 21 Dec 17:13')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Download original/ })).not.toBeInTheDocument()
   })
 })
 

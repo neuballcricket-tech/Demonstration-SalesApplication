@@ -1,5 +1,5 @@
 import type { RateRecord, UnifiedRate, PortRecord, ServiceScope, RateSourceType, LinerRecord, TradeLaneRecord, OceanSchedule, AggregateRate, AggregateScheduleEntry, AggregateScheduleRatesResponse, AdhocAggregateRate, RouteRatesEntry } from '../types'
-import { BASE, get, post, patch, del, postFile, throwApiError, getSessionBearerToken } from './client'
+import { get, post, patch, del, postFile, throwApiError, fetchWithSession } from './client'
 
 // ---------------------------------------------------------------------------
 // Rate Search (AMS)
@@ -434,9 +434,17 @@ export function apiDiscardRateUpload(uploadId: number): Promise<{ message: strin
 export function apiRetryRateUpload(uploadId: number): Promise<RateUploadStatus> {
   return post<RateUploadStatus>(`${UPLOADS}/${uploadId}/retry`, {})
 }
-/** Link to download the original workbook. */
-export function rateUploadFileUrl(uploadId: number): string {
-  return `${BASE}${UPLOADS}/${uploadId}/file`
+/** Downloads the original workbook. Goes through the session (a plain link cannot send the Bearer token). */
+export async function apiDownloadRateUploadFile(uploadId: number, filename: string): Promise<void> {
+  const path = `${UPLOADS}/${uploadId}/file`
+  const res = await fetchWithSession('GET', path, undefined, { timeoutMs: 60_000 })
+  if (!res.ok) await throwApiError('GET', path, res)
+  const url = URL.createObjectURL(await res.blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  URL.revokeObjectURL(url)
 }
 
 export function apiCreateContractedRate(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -503,17 +511,8 @@ export type PortValidationResult =
   | { status: 'not_found' }
 
 async function requestPort<T>(path: string, data?: PortNew, timeoutMs = 15_000): Promise<T> {
-  const headers = new Headers()
-  const token = getSessionBearerToken()
-  if (token) headers.set('Authorization', `Bearer ${token}`)
-  if (data) headers.set('Content-Type', 'application/json')
   const method = data ? 'POST' : 'GET'
-  const response = await fetch(`${BASE}${path}`, {
-    method,
-    headers,
-    body: data ? JSON.stringify(data) : undefined,
-    signal: AbortSignal.timeout(timeoutMs),
-  })
+  const response = await fetchWithSession(method, path, data, { timeoutMs })
   if (response.status === 503) throw new Error('The port service is unavailable. Please retry.')
   if (!response.ok) await throwApiError(method, path, response)
   return response.json()

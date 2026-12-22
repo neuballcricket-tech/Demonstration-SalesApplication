@@ -54,11 +54,11 @@ export async function throwApiError(method: string, path: string, res: Response)
   throw Object.assign(new Error(formatBackendError(res.status, body)), { status: res.status })
 }
 
-/**
- * Bearer token returned by POST /auth/switch-user, kept in memory only (never in storage).
- * The app signs in this way for the test logins that map to a backend employee; the AI assistant
- * and the port calls send it when one is set.
- */
+// ---------------------------------------------------------------------------
+// Session: access token in memory, refresh token in an httpOnly cookie
+// ---------------------------------------------------------------------------
+
+/** The access token from /auth/session (Microsoft sign-in) or /auth/switch-user (dev login). Memory only, never storage. */
 let sessionBearerToken: string | undefined
 
 export function setSessionBearerToken(token: string | undefined): void {
@@ -67,6 +67,129 @@ export function setSessionBearerToken(token: string | undefined): void {
 
 export function getSessionBearerToken(): string | undefined {
   return sessionBearerToken
+}
+
+export const ACCESS_DENIED_MESSAGE = "You don't have access to this. Ask your administrator if you need it."
+export const SESSION_ENDED_MESSAGE = 'Your session has ended. Please sign in again.'
+export const SERVER_UNREACHABLE_MESSAGE = "Can't reach the server right now. Try again in a moment."
+
+const signedOutListeners = new Set<() => void>()
+
+/** Called when the session cannot be renewed (the refresh cookie is gone, expired or revoked). Returns an unsubscribe. */
+export function onSignedOut(listener: () => void): () => void {
+  signedOutListeners.add(listener)
+  return () => { signedOutListeners.delete(listener) }
+}
+
+let signInInFlight: Promise<unknown> = Promise.resolve()
+
+/** Calls made while a sign-in is in flight wait for it, so they go out with its token. */
+export function trackSignIn(signIn: Promise<unknown>): void {
+  signInInFlight = signIn.catch(() => undefined)
+}
+
+export function signInSettled(): Promise<void> {
+  return signInInFlight.then(() => undefined)
+}
+
+const isAuthPath = (path: string) => path.startsWith('/auth/')
+
+async function postRefresh(): Promise<Response> {
+  return fetch(`${BASE}/auth/refresh`, { method: 'POST', credentials: 'include', signal: AbortSignal.timeout(15_000) })
+}
+
+/** ok: renewed. ended: the server refused the session (sign in again). unavailable: no answer; the session may be fine. */
+type RenewResult = 'ok' | 'ended' | 'unavailable'
+
+let renewing: Promise<RenewResult> | null = null
+
+/**
+ * Renews the access token from the refresh cookie. One renewal at a time: concurrent callers share it.
+ * A 409 means another tab rotated the cookie a moment ago; the browser already has the new one, so retry once.
+ */
+function renewSession(): Promise<RenewResult> {
+  renewing ??= (async (): Promise<RenewResult> => {
+    try {
+      let res = await postRefresh()
+      if (res.status === 409) {
+        await new Promise(resolve => setTimeout(resolve, 300))
+        res = await postRefresh()
+      }
+      if (res.status === 401) return 'ended'
+      if (!res.ok) return 'unavailable'      // 5xx, a proxy error, or still 409
+      const body = await res.json() as { access_token?: string }
+      if (!body.access_token) return 'ended'
+      setSessionBearerToken(body.access_token)
+      return 'ok'
+    } catch {
+      return 'unavailable'                   // network error or timeout
+    } finally {
+      renewing = null
+    }
+  })()
+  return renewing
+}
+
+/** True when the session was renewed. */
+export async function refreshSession(): Promise<boolean> {
+  return await renewSession() === 'ok'
+}
+
+interface RequestOptions {
+  timeoutMs?: number
+  headers?: HeadersInit
+  /** The caller's own abort signal; used instead of timeoutMs. */
+  signal?: AbortSignal
+}
+
+/**
+ * fetch with the session: sends the Bearer token, and the cookie on /auth/ calls. On a 401 outside /auth/ it
+ * renews the session once and repeats the call once; if renewal fails it signs out and throws (status 401).
+ */
+export async function fetchWithSession(method: string, path: string, body?: unknown, opts: RequestOptions = {}): Promise<Response> {
+  const auth = isAuthPath(path)
+  if (!auth) await signInSettled()
+  const send = () => {
+    const headers = new Headers(opts.headers)
+    if (sessionBearerToken && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${sessionBearerToken}`)
+    const isForm = body instanceof FormData
+    if (body !== undefined && !isForm) headers.set('Content-Type', 'application/json')
+    return fetch(`${BASE}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
+      credentials: auth ? 'include' : undefined,
+      signal: opts.signal ?? (opts.timeoutMs ? AbortSignal.timeout(opts.timeoutMs) : undefined),
+    })
+  }
+  let res = await send()
+  if (res.status === 401 && !auth) {
+    const renewed = await renewSession()
+    if (renewed === 'unavailable') {
+      // The server did not answer (deploy, network, database blip): keep the session and the user's work
+      throw Object.assign(new Error(SERVER_UNREACHABLE_MESSAGE), { status: 503 })
+    }
+    if (renewed === 'ended') {
+      setSessionBearerToken(undefined)
+      signedOutListeners.forEach(listener => listener())
+      throw Object.assign(new Error(SESSION_ENDED_MESSAGE), { status: 401 })
+    }
+    res = await send()
+  }
+  return res
+}
+
+/** One API call: the session as in fetchWithSession, readable errors, 403 as the access message, money as numbers. */
+export async function request<T>(method: string, path: string, body?: unknown, opts?: RequestOptions): Promise<T> {
+  const res = await fetchWithSession(method, path, body, opts)
+  if (res.status === 403) {
+    console.error(`${method} ${path} failed 403`)
+    throw Object.assign(new Error(ACCESS_DENIED_MESSAGE), { status: 403 })
+  }
+  if (!res.ok) await throwApiError(method, path, res)
+  // 204 No Content (or any empty body) has nothing to parse
+  const text = await res.text()
+  return (text ? moneyToNumbers(JSON.parse(text)) : undefined) as T
 }
 
 // Money fields the backend returns as decimal strings ("1550.00") since its 3 Dec build; the app works with numbers.
@@ -86,58 +209,27 @@ function moneyToNumbers(value: unknown): unknown {
   ]))
 }
 
-async function readJson<T>(res: Response): Promise<T> {
-  return moneyToNumbers(await res.json()) as T
+export function get<T>(path: string, timeoutMs = 15_000, headers?: HeadersInit): Promise<T> {
+  return request<T>('GET', path, undefined, { timeoutMs, headers })
 }
 
-export async function get<T>(path: string, timeoutMs = 15_000, headers?: HeadersInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, { headers, signal: AbortSignal.timeout(timeoutMs) })
-  if (!res.ok) await throwApiError('GET', path, res)
-  return readJson<T>(res)
+export function post<T>(path: string, body: unknown, timeoutMs = 15_000): Promise<T> {
+  return request<T>('POST', path, body, { timeoutMs })
 }
 
-export async function post<T>(path: string, body: unknown, timeoutMs = 15_000, bearerToken?: string): Promise<T> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (bearerToken) headers.Authorization = `Bearer ${bearerToken}`
-  const res = await fetch(`${BASE}${path}`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
-  })
-  if (!res.ok) await throwApiError('POST', path, res)
-  return readJson<T>(res)
+export function patch<T>(path: string, body?: unknown, timeoutMs = 15_000): Promise<T> {
+  return request<T>('PATCH', path, body || undefined, { timeoutMs })
 }
 
-export async function patch<T>(path: string, body?: unknown, timeoutMs = 15_000): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(timeoutMs),
-  })
-  if (!res.ok) await throwApiError('PATCH', path, res)
-  return readJson<T>(res)
+export function del<T>(path: string): Promise<T> {
+  return request<T>('DELETE', path)
 }
 
-export async function del<T>(path: string): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, { method: 'DELETE' })
-  if (!res.ok) await throwApiError('DELETE', path, res)
-  // 204 No Content (or any empty body) has nothing to parse
-  const text = await res.text()
-  return (text ? moneyToNumbers(JSON.parse(text)) : undefined) as T
-}
-
-export async function postFile<T>(path: string, file: File): Promise<T> {
+export function postFile<T>(path: string, file: File): Promise<T> {
   const form = new FormData()
   form.append('file', file)
-  const res = await fetch(`${BASE}${path}`, {
-    method: 'POST',
-    // No Content-Type header - the browser sets it with the multipart boundary
-    body: form,
-  })
-  if (!res.ok) await throwApiError('POST', path, res)
-  return readJson<T>(res)
+  // No Content-Type header - the browser sets it with the multipart boundary
+  return request<T>('POST', path, form)
 }
 
 

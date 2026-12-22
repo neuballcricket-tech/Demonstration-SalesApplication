@@ -71,8 +71,8 @@ describe('booking routes', () => {
     }
     const [[url, noToken], [, withToken]] = fetchMock.mock.calls as unknown as [string, RequestInit][]
     expect(url).toMatch(/\/booking-requests\/pending-confirmation$/)
-    expect(noToken.headers).toBeUndefined()
-    expect(withToken.headers).toEqual({ Authorization: 'Bearer tok-1' })
+    expect(new Headers(noToken.headers).get('Authorization')).toBeNull()
+    expect(new Headers(withToken.headers).get('Authorization')).toBe('Bearer tok-1')
   })
 
   it('rejects with the backend message when the queue fails to load', async () => {
