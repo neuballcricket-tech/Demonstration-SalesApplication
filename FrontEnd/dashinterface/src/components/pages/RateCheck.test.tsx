@@ -247,14 +247,29 @@ describe('RateCheck rate selection', () => {
     expect(sched).toBeChecked()
   })
 
+  it('groups matching container sizes across carriers and excludes unselected rates', async () => {
+    const { user } = renderRateCheck('cs-sales')
+    await user.click(await screen.findByRole('checkbox', { name: /Select Tariff rates for Maersk/ }))
+    await user.click(screen.getByRole('checkbox', { name: /Select Tariff rates for MSC/ }))
+    await user.click(screen.getByRole('button', { name: /Review & Send/ }))
+    const table = within(screen.getByRole('table', { name: 'Rate comparison' }))
+    const rows = table.getAllByRole('row').slice(1)
+    expect(rows).toHaveLength(3)
+    expect(rows[0]).toHaveTextContent(/Maersk.*20GP.*USD 1,450.00/)
+    expect(rows[1]).toHaveTextContent(/MSC.*20GP.*USD 1,500.00/)
+    expect(rows[2]).toHaveTextContent(/Maersk.*40GP.*USD 2,350.00/)
+    expect(table.queryByText('40HC')).not.toBeInTheDocument()
+  })
+
   it('the selected keys feed the rate request and its options on submit', async () => {
     const { user } = renderRateCheck('cs-sales')
     await user.click(await screen.findByRole('checkbox', { name: 'Select Tariff rates for MSC TEST-AUDIT-FIX Vessel B / 610W' }))
     await user.click(screen.getByRole('button', { name: /Review & Send/ }))
-    const brief = screen.getByText('RATE BRIEF').parentElement!
-    expect(brief).toHaveTextContent('Schedules (1)')
-    expect(brief).toHaveTextContent('MSC (Tariff)')
-    expect(brief).toHaveTextContent('USD 1,500.00 / 20GP')
+    const table = within(screen.getByRole('table', { name: 'Rate comparison' }))
+    expect(table.getAllByRole('row')).toHaveLength(2)
+    expect(table.getByRole('rowheader', { name: 'MSC Tariff' })).toBeInTheDocument()
+    expect(table.getByRole('cell', { name: 'USD 1,500.00' })).toBeInTheDocument()
+    expect(table.getByRole('cell', { name: '20GP' })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /Go to Quotation \(1 rate\)/ }))
     await waitFor(() => expect(api.apiAddRateRequestOption).toHaveBeenCalledTimes(1))
@@ -270,10 +285,10 @@ describe('RateCheck rate selection', () => {
     const { user } = renderRateCheck('cs-sales')
     await user.click(await screen.findByRole('checkbox', { name: 'Select Tariff rates for MSC TEST-AUDIT-FIX Vessel B / 610W' }))
     await user.click(screen.getByRole('button', { name: /Review & Send/ }))
-    const brief = screen.getByText('RATE BRIEF').parentElement!
-    expect(brief).toHaveTextContent('Schedules (1)')
-    expect(brief).toHaveTextContent('MSC (Tariff)')
-    expect(brief).not.toHaveTextContent('Maersk (Tariff)')
+    const table = within(screen.getByRole('table', { name: 'Rate comparison' }))
+    expect(table.getAllByRole('rowheader')).toHaveLength(1)
+    expect(table.getByRole('rowheader', { name: 'MSC Tariff' })).toBeInTheDocument()
+    expect(table.queryByText('Maersk')).not.toBeInTheDocument()
   })
 
   it('a multi-container inquiry lists every line, and the manual entry starts from the first line', async () => {
@@ -411,7 +426,7 @@ describe('RateCheck submit and escalation', () => {
     // Not counted as a schedule
     expect(screen.getByText('1 rate(s) - select rates to include in brief')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /Review & Send/ }))
-    expect(screen.getByText('MSC', { selector: 'span, div, td' })).toBeInTheDocument()
+    expect(screen.getByRole('rowheader', { name: 'MSC Tariff' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Push to Sales (1 rate)' }))
     await waitFor(() => expect(api.apiPatchRateRequestProc).toHaveBeenCalledTimes(1))
     expect(api.apiPatchRateRequestProc.mock.calls[0][1].options).toEqual([{ cont_id: 10, rate_type: 'tariff_rates', rate_id: 700 }])
@@ -725,7 +740,9 @@ describe('RateCheck manual rate entry', () => {
     expect(within(sidebar).getByText('EUR 1,700.00')).toHaveClass('whitespace-nowrap')
 
     await user.click(screen.getByRole('button', { name: /Review/ }))
-    expect(screen.getByText('RATE BRIEF').parentElement!).toHaveTextContent('EUR 1,700.00 + USD 30.00 / 20GP')
+    const table = within(screen.getByRole('table', { name: 'Rate comparison' }))
+    expect(table.getByRole('cell', { name: 'EUR 1,700.00 + USD 30.00' })).toBeInTheDocument()
+    expect(table.getByRole('cell', { name: '20GP' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Push to Sales (1 rate)' }))
     await waitFor(() => expect(api.apiPatchRateRequestProc).toHaveBeenCalledTimes(1))
     expect(api.apiPatchRateRequestProc.mock.calls[0][1].remark).toContain('containers=[20GP: EUR 1,700.00 + USD 30.00]')
