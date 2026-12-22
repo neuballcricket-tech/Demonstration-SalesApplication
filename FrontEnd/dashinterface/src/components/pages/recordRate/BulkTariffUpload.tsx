@@ -30,7 +30,7 @@ interface BulkTariffUploadProps {
   openUploadId?: number
 }
 
-/** Record Rate's "Excel Upload" entry mode for tariff rates. */
+/** Record Rate's "AI Upload" entry mode for tariff rates: carrier workbooks, and rates pasted in the chat. */
 export function BulkTariffUpload({ onFlash, onBusyChange, linerList, tradeLanes, openUploadId }: BulkTariffUploadProps) {
   const [format, setFormat] = useState<SheetFormat>(openUploadId ? 'carrier' : 'standardized')
   const [uploading, setUploading] = useState(false)

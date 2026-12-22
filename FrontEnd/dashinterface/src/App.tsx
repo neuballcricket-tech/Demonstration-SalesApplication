@@ -47,11 +47,20 @@ import type { RateCheckContext } from './app/types'
 const RATE_CHECK_STAGE: Record<RateCheckContext['variant'], WorkflowStage> = { 'cs-sales': 'rate-check', procurement: 'procurement-request' }
 
 // Phase 1 roles from /auth/me, first match wins; Phase 3 replaces this with feature checks (can()).
+// CL Synergy role codes → the app's views, in priority order. MGT has no view of its own yet (Phase 3).
 const BACKEND_ROLE_ORDER: [string, UserRole][] = [
-  ['admin', 'Admin'], ['procurement', 'Procurement'], ['finance', 'Finance'], ['sales', 'Sales'], ['cs', 'CS'], ['documentation', 'CS'],
+  ['SADM', 'Admin'], ['ADM', 'Admin'],
+  ['PRH', 'Procurement'], ['PRL', 'Procurement'], ['PR', 'Procurement'],
+  ['FH', 'Finance'], ['FINM', 'Finance'], ['FIN', 'Finance'],
+  ['SH', 'Sales'], ['SM', 'Sales'], ['SE', 'Sales'],
+  ['CSH', 'CS'], ['CSL', 'CS'], ['CS', 'CS'], ['DOCL', 'CS'], ['DOC', 'CS'],
 ]
-function roleFromBackend(roles: string[] | undefined): UserRole | undefined {
-  return BACKEND_ROLE_ORDER.find(([backend]) => roles?.includes(backend))?.[1]
+const VIEW_OF_ROLE = new Map(BACKEND_ROLE_ORDER)
+
+/** The primary role decides when it has a view; otherwise the highest-ranked role held. */
+function roleFromBackend(primary: string | null | undefined, roles: string[] | undefined): UserRole | undefined {
+  return (primary ? VIEW_OF_ROLE.get(primary) : undefined)
+    ?? BACKEND_ROLE_ORDER.find(([backend]) => roles?.includes(backend))?.[1]
 }
 
 interface Session {
@@ -61,7 +70,7 @@ interface Session {
 
 /** The signed-in employee as the rest of the app sees them; no matching role falls back to CS, as before. */
 function sessionFromMe(me: Me, fallbackRole: UserRole = 'CS'): Session {
-  const role = roleFromBackend(me.roles) ?? fallbackRole
+  const role = roleFromBackend(me.primary_role, me.roles) ?? fallbackRole
   return { employee: { id: me.emp_id, name: me.name, role: ROLE_LABELS[role] }, role }
 }
 

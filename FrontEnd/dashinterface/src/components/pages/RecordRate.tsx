@@ -59,7 +59,7 @@ interface RecordRateProps {
   onFlash: (msg: string, action?: { label: string; onClick: () => void }) => void
   onGoBack: () => void
   linerList: LinerRecord[]
-  /** A carrier upload to open straight away (a link from the chat): Excel Upload opens on its review. */
+  /** A carrier upload to open straight away (a link from the chat): AI Upload opens on its review. */
   openUploadId?: number
 }
 
@@ -361,7 +361,7 @@ export default function RecordRate({ onFlash, onGoBack, linerList, openUploadId 
           <div className="mb-4 flex flex-col gap-1">
             <span id="rr-entry-mode-label" className={labelClass}>Entry Mode</span>
             <div role="group" aria-labelledby="rr-entry-mode-label" className="flex gap-2">
-              {([['manual', 'Manual Entry'], ['bulk', 'Excel Upload']] as const).map(([key, label]) => (
+              {([['manual', 'Manual Entry'], ['bulk', 'AI Upload']] as const).map(([key, label]) => (
                 <Button
                   key={key}
                   size="sm"

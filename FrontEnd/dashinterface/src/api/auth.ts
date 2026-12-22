@@ -23,7 +23,9 @@ export interface Me {
   desig?: string | null
   dept: string
   mail_id?: string | null
-  roles: string[]
+  roles: string[]                    // CL Synergy role codes, primary first
+  primary_role: string | null
+  features: Record<string, { level: number; scope: string }>   // level 1 view … 4 full; scope none … company
   permissions: string[]
 }
 

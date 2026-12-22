@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Download } from 'lucide-react'
 import { apiDownloadRateUploadFile, type RateUploadReview } from '../../../api'
 import { Button } from '../../ui'
-import { isTextUpload, progress, saveState, sharedValues, shortRange } from './reviewModel'
+import { isTextUpload, pastedLabel, progress, saveState, sharedValues, shortRange } from './reviewModel'
 
 interface ReviewTopBarProps {
   carrierName: string
@@ -31,7 +31,7 @@ export function ReviewTopBar({ carrierName, review, busy, onReject, onSave }: Re
     <div className="sticky -top-7 z-10 flex flex-col gap-2 rounded-card border border-line-soft bg-surface p-4 shadow-sm">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="text-body font-semibold text-fg">{carrierName} · Tariff</span>
-        <span className="text-control text-fg-muted">{text ? 'From a pasted message' : review.upload.filename}</span>
+        <span className="text-control text-fg-muted">{text ? pastedLabel(review.upload.created_at) : review.upload.filename}</span>
         <span className="text-control text-fg-muted">
           {shared.validFrom && shared.validTo ? shortRange(shared.validFrom, shared.validTo) : 'dates vary'} · {shared.currency ?? 'currencies vary'}
         </span>

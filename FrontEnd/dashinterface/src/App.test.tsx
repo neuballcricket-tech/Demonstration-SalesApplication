@@ -21,7 +21,7 @@ function HistoryProbe() {
 }
 
 // The session App finds on start (refresh cookie, then /auth/me); null shows the sign-in screen
-const authStub = vi.hoisted(() => ({ me: null as null | { emp_id: number; name: string; dept: string; roles: string[]; permissions: string[] } }))
+const authStub = vi.hoisted(() => ({ me: null as null | { emp_id: number; name: string; dept: string; roles: string[]; primary_role: string | null; features: Record<string, { level: number; scope: string }>; permissions: string[] } }))
 const authMock = vi.hoisted(() => ({
   refreshSession: vi.fn(async () => authStub.me !== null),
   apiMe: vi.fn(async () => authStub.me),
@@ -30,9 +30,12 @@ const authMock = vi.hoisted(() => ({
 }))
 vi.mock('./api/auth', async importOriginal => ({ ...await importOriginal<typeof import('./api/auth')>(), ...authMock }))
 const ME: Record<string, NonNullable<typeof authStub.me>> = {
-  '7': { emp_id: 7, name: 'cs-test', dept: 'cs', roles: ['cs'], permissions: [] },
-  '8': { emp_id: 8, name: 'sales-test', dept: 'sales', roles: ['sales'], permissions: [] },
-  '9': { emp_id: 9, name: 'IT-AD', dept: 'IT', roles: ['admin'], permissions: [] },
+  '7': { emp_id: 7, name: 'cs-test', dept: 'cs', roles: ['CS'], primary_role: 'CS', features: {}, permissions: [] },
+  '8': { emp_id: 8, name: 'sales-test', dept: 'sales', roles: ['SE'], primary_role: 'SE', features: {}, permissions: [] },
+  '9': { emp_id: 9, name: 'IT-AD', dept: 'IT', roles: ['SADM'], primary_role: 'SADM', features: {}, permissions: [] },
+  // the primary role decides, even when another role would rank higher
+  '10': { emp_id: 10, name: 'proc-test', dept: 'procurement', roles: ['PR', 'CS'], primary_role: 'PR', features: {}, permissions: [] },
+  '11': { emp_id: 11, name: 'mgt-test', dept: 'BC', roles: ['MGT', 'SE'], primary_role: 'MGT', features: {}, permissions: [] },
 }
 const signInAs = (employee: string) => { authStub.me = ME[employee] }
 const signedOut = () => { authStub.me = null; vi.clearAllMocks() }
@@ -44,7 +47,7 @@ const emptyApiBody = (url: string) => {
   const path = new URL(url, 'http://localhost').pathname
   // A test account's sign-in: the backend employee, with no role, so the test account's own role applies
   const switchUser = path.match(/\/auth\/switch-user\/(\d+)$/)
-  if (switchUser) return { emp_id: Number(switchUser[1]), name: `Employee ${switchUser[1]}`, dept: 'test', roles: [], permissions: [], access_token: 'tok' }
+  if (switchUser) return { emp_id: Number(switchUser[1]), name: `Employee ${switchUser[1]}`, dept: 'test', roles: [], primary_role: null, features: {}, permissions: [], access_token: 'tok' }
   return path.endsWith('/rate-requests/completed-for-quoting') ? { requests: [] } : []
 }
 const emptyApiResponse = (url: string) => Response.json(emptyApiBody(url))
@@ -783,7 +786,7 @@ describe('App sign-in', () => {
       const override = Object.entries(overrides).find(([suffix]) => path.endsWith(suffix))
       if (override) return override[1]()
       if (path.includes('/auth/switch-user/')) {
-        return Response.json({ emp_id: 3, name: 'Carol CS', dept: 'cs', access_token: 'tok-3', roles: ['cs'], permissions: [] })
+        return Response.json({ emp_id: 3, name: 'Carol CS', dept: 'cs', access_token: 'tok-3', roles: ['CS'], primary_role: 'CS', features: {}, permissions: [] })
       }
       const body = path.endsWith('/inquiries/inquiries') ? rows : emptyApiBody(url)
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
@@ -803,6 +806,14 @@ describe('App sign-in', () => {
     expect(authMock.apiMe).toHaveBeenCalled()
     expect(switchUserCalls(fetchMock)).toHaveLength(0)
   })
+
+  it.each([['10', 'Procurement'], ['8', 'Sales Executive'], ['11', 'Sales Executive'], ['7', 'Customer Service']])(
+    'takes the view from the backend role codes (employee %s → %s)', async (employee, label) => {
+      signInAs(employee)
+      stubBackend()
+      renderApp()
+      expect(await screen.findByRole('link', { name: new RegExp(ME[employee].name) })).toHaveTextContent(label)
+    })
 
   it('shows the sign-in screen when there is no session to renew', async () => {
     stubBackend()

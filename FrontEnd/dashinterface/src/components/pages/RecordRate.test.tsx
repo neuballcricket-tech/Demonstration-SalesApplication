@@ -140,7 +140,7 @@ describe('RecordRate trade lanes', () => {
 describe('RecordRate Excel upload', () => {
   const fileInput = (container: HTMLElement) => container.querySelector('input[type="file"]') as HTMLInputElement
   const openBulk = async (user: User) => {
-    await user.click(screen.getByRole('button', { name: 'Excel Upload' }))
+    await user.click(screen.getByRole('button', { name: 'AI Upload' }))
   }
   const pickCarrierFormat = async (user: User) => {
     await user.click(screen.getByRole('button', { name: /Sheet format$/ }))
@@ -223,7 +223,7 @@ describe('RecordRate Excel upload', () => {
     const { user, container } = await renderRecordRate()
     await openBulk(user)
     await user.upload(fileInput(container), new File(['x'], 'rates.xlsx'))
-    for (const name of ['Manual Entry', 'Excel Upload', 'Tariff Rate', 'Contracted', 'NAC']) {
+    for (const name of ['Manual Entry', 'AI Upload', 'Tariff Rate', 'Contracted', 'NAC']) {
       expect(screen.getByRole('button', { name })).toBeDisabled()
     }
     finish({
