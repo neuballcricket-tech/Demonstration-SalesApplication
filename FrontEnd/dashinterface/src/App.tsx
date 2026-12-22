@@ -1,4 +1,4 @@
-import { Suspense, useState, useEffect, useRef, useCallback } from 'react'
+import { Suspense, useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import TopBar from './components/layout/TopBar'
 import Sidebar from './components/layout/Sidebar'
@@ -69,17 +69,25 @@ export default function App() {
         setClientList(cl)
         setLinerList(liners)
         setLinersLoaded(true)
-        setCustomers(cl.map(r => ({
-          id:            String(r.cli_id),
-          name:          r.name,
-          location:      r.city ?? '',
-          tier:          'Regular'     as const,
-          payment_terms: 'Pay Upfront' as const,
-          blacklisted:   false,
-          credit_hold:   false,
-          min_margin_pct: 0,
-          kyc_status:    r.kyc_completed ? 'approved' as const : 'not_started' as const,
-        })))
+        setCustomers(cl.map(r => {
+          const primary = r.contacts?.[0] ?? null
+          return {
+            id:            String(r.cli_id),
+            name:          r.name,
+            location:      r.addr_city ?? '',
+            tier:          'Regular'     as const,
+            payment_terms: 'Pay Upfront' as const,
+            blacklisted:   false,
+            credit_hold:   false,
+            min_margin_pct: 0,
+            kyc_status:    r.kyc_completed ? 'approved' as const : 'not_started' as const,
+            customer_type: (r.client_type as Customer['customer_type']) ?? undefined,
+            assigned_salesperson_id: r.assigned_to ?? undefined,
+            contact_person: primary?.name ?? undefined,
+            contact_email:  primary?.email ?? undefined,
+            contact_phone:  primary?.phone ?? primary?.whatsapp ?? undefined,
+          }
+        }))
 
         return fetchWorkspaceBookings().then(
           ({ merge, failed }) => { setBookings(merge([], cl, liners)); return failed },
@@ -287,7 +295,16 @@ export default function App() {
   const [activityLog, setActivityLog] = useState<ActivityEntry[]>([])
   // Reference data - fetched once at startup and cached for the session
   const [clientList, setClientList] = useState<ClientRecord[]>([])
-  const contactPersonList: ContactPersonRecord[] = []  // disabled until backend provides bulk endpoint
+  const contactPersonList: ContactPersonRecord[] = useMemo(
+    () => clientList.flatMap(cl =>
+      (cl.contacts ?? []).map(c => ({
+        cp_id: c.cpid, name: c.name, email: c.email, whatsapp: c.whatsapp,
+        wechat: c.wechat, designation: c.designation, phone: c.phone,
+        cli_id: cl.cli_id, client_name: cl.name,
+      })),
+    ),
+    [clientList],
+  )
   const [hsCodes, setHsCodes] = useState<HsCodeRecord[]>([])
   const [packageTypes, setPackageTypes] = useState<PackageTypeRecord[]>([])
   const [kycPendingClients, setKycPendingClients] = useState<KycPendingClient[]>([])
@@ -411,7 +428,7 @@ export default function App() {
     setPendingConfirmationBookings, advanceWorkflow, flash, setVesselSchedules, setAcceptedQuotations,
   })
 
-  const { addInquiry, updateCustomer, updateCustomerKyc, autoAdvanceForCustomer } = createInquiryActions({
+  const { addInquiry, updateClient, updateCustomer, updateCustomerKyc, autoAdvanceForCustomer } = createInquiryActions({
     activeEmployeeId, customers, setInquiries, setClientList, setCustomers, setKycPendingClients, flash,
   })
 
@@ -436,7 +453,7 @@ export default function App() {
   const routesCtx: RoutesContext = {
     inquiries, tasks, followups, missingItems, quotes, navigateTo, customers, linerList, refreshData, addQuote,
     setQuoteStatus, flash, quotePrefillCustomer, setQuotePrefillCustomer, shipments, bookings, advanceShipmentLeg,
-    recordShipmentPOD, completeInquiryById, advanceWorkflow, updateCustomer, addFollowup, handlePatchInquiry,
+    recordShipmentPOD, completeInquiryById, advanceWorkflow, updateClient, updateCustomer, addFollowup, handlePatchInquiry,
     handleDeleteInquiry, activityLog, addTask, completeTask, linersLoaded, pendingConfirmationBookings,
     pendingConfirmationLoading, pendingConfirmationError, refreshPendingConfirmation, clientList, confirmBooking,
     markRaAssigned, revertBookingRequest, attachReleaseOrder, releaseBooking, acknowledgeProcurement, createBooking,

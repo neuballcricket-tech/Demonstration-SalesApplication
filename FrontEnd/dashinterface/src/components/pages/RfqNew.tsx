@@ -207,7 +207,7 @@ export default function RfqNew({ clientList, onFlash, onGoBack }: Props) {
                 {...errorProps('customer')}
                 value={customer}
                 onChange={setCustomer}
-                items={clientList.map(c => ({ label: c.name, sublabel: c.city ?? undefined }))}
+                items={clientList.map(c => ({ label: c.name, sublabel: c.addr_city ?? undefined }))}
                 placeholder="Type or select customer"
               />
               <FieldError id={`${id}-customer-error`} message={errors.customer} />

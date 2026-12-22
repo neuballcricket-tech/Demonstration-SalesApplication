@@ -1,24 +1,29 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { I18nProvider } from 'react-aria-components'
 import { describe, expect, it, vi } from 'vitest'
-import type { Customer, Inquiry } from '../../types'
+import type { Inquiry, ClientRecord } from '../../types'
 import Customers from './Customers'
 
-type User = ReturnType<typeof userEvent.setup>
-
-const customer = (over: Partial<Customer>): Customer => ({
-  id: '1', name: 'Acme Exports Ltd', location: '', tier: 'Regular', payment_terms: 'Pay Upfront',
-  blacklisted: false, credit_hold: false, min_margin_pct: 0,
-  ...over,
+const makeClient = (overrides: Partial<ClientRecord> & Pick<ClientRecord, 'cli_id' | 'name'>): ClientRecord => ({
+  vat_no: null, tin: null, credit_limit: null, kyc_completed: false,
+  addr_street_ln: null, addr_city: null, addr_country: null,
+  assigned_to: null, updated_by: null, updated_at: null, emp_id: null,
+  client_type: null, contacts: [],
+  document_submission_deadline: null, country_code: null, postal_code: null, inttra_company_id: null,
+  sea_imports: false, sea_exports: false, trade_lanes: false, forwarding: false,
+  cross_trade: false, air_imports: false, air_exports: false,
+  general_cargo: false, dangerous_goods: false, perishable_goods: false,
+  ...overrides,
 })
 
-const CUSTOMERS: Customer[] = [
-  customer({ id: '1', name: 'Acme Exports Ltd' }),
-  customer({ id: '2', name: 'Global Trading Co', tier: 'Walk-in', customer_type: 'Buyer', blacklisted: true }),
-  customer({
-    id: '3', name: 'Hamburg Imports GmbH', tier: 'Key Account', payment_terms: '30-Day Credit', credit_hold: true, location: 'Hamburg, DE',
-    customer_type: 'Shipper', assigned_salesperson_id: 8, contact_person: 'Anna Weber', notes: 'Prefers MSC', min_margin_pct: 7.5,
+const CLIENTS: ClientRecord[] = [
+  makeClient({ cli_id: 1, name: 'Acme Exports Ltd' }),
+  makeClient({ cli_id: 2, name: 'Global Trading Co', client_type: 'Buyer' }),
+  makeClient({
+    cli_id: 3, name: 'Hamburg Imports GmbH', client_type: 'Shipper', addr_city: 'Hamburg', addr_country: 'DE',
+    assigned_to: 8, kyc_completed: true, credit_limit: 50000,
+    contacts: [{ cpid: 10, cli_id: 3, emp_id: null, name: 'Anna Weber', email: 'anna@hamburg.test', whatsapp: null, wechat: null, updated_by: null, updated_at: null, designation: 'Logistics Manager', phone: '+49 123' }],
   }),
 ]
 
@@ -27,52 +32,50 @@ const INQUIRIES = [
   { id: 'INQ-2', customer_name: 'Hamburg Imports GmbH', status: 'completed', created_at: '2026-11-25', channel: 'Phone' },
 ] as Inquiry[]
 
-function renderPage(customers = CUSTOMERS) {
+function renderPage(clientList = CLIENTS) {
   const onUpdateCustomer = vi.fn().mockResolvedValue(undefined)
   const onFlash = vi.fn()
   render(
     <I18nProvider locale="en-GB">
-      <Customers inquiries={INQUIRIES} customers={customers} onUpdateCustomer={onUpdateCustomer} onFlash={onFlash} />
+      <Customers inquiries={INQUIRIES} clientList={clientList} onUpdateCustomer={onUpdateCustomer} onFlash={onFlash} />
     </I18nProvider>,
   )
   return { user: userEvent.setup({ delay: null }), onUpdateCustomer, onFlash }
 }
 
-const rowNames = () => screen.getAllByRole('row').slice(1).map(r => within(r).getAllByRole('cell')[0].firstChild?.textContent)
-const pick = async (user: User, dialog: HTMLElement, field: RegExp, option: string) => {
-  await user.click(within(dialog).getByRole('button', { name: field }))
-  await user.click(screen.getByRole('option', { name: option }))
-}
-
 describe('Customers list', () => {
-  it('sorts by tier with blacklisted last, and shows counts, badges and inquiry stats', () => {
+  it('shows backend columns: type, location, KYC, credit limit, contacts, assigned to, and inquiry stats', () => {
     renderPage()
-    expect(screen.getByText('3 customers · 1 blacklisted · 1 on credit hold')).toBeInTheDocument()
-    expect(rowNames()).toEqual(['Hamburg Imports GmbH', 'Acme Exports Ltd', 'Global Trading Co'])
+    expect(screen.getByText('3 customers')).toBeInTheDocument()
 
+    // Hamburg has the most recent inquiry, so it sorts first
     const hamburg = screen.getAllByRole('row')[1]
-    expect(within(hamburg).getByText('3 · Anna Weber')).toBeInTheDocument()
-    expect(within(hamburg).getByText('Prefers MSC')).toBeInTheDocument()
+    expect(within(hamburg).getByText('Hamburg Imports GmbH')).toBeInTheDocument()
     expect(within(hamburg).getByText('Shipper')).toHaveClass('ui-badge--info')
-    expect(within(hamburg).getByText('Key Account')).toHaveClass('ui-badge--info')
-    expect(within(hamburg).getByText('Credit Hold')).toHaveClass('ui-badge--warning')
+    expect(within(hamburg).getByText('Hamburg, DE')).toBeInTheDocument()
+    expect(within(hamburg).getByText('Approved')).toBeInTheDocument()
+    expect(within(hamburg).getByText('50,000')).toBeInTheDocument()
+    expect(within(hamburg).getByText('Anna Weber')).toBeInTheDocument()
+    expect(within(hamburg).getByText(/Logistics Manager/)).toBeInTheDocument()
     expect(within(hamburg).getByText('sales-test')).toBeInTheDocument()
     expect(within(hamburg).getByText('1 pending')).toHaveClass('ui-badge--warning')
-    expect(within(hamburg).getByText('2026-11-25')).toBeInTheDocument()
-    expect(within(hamburg).getByText('7.5%')).toBeInTheDocument()
+
+    // Acme and Global both have no inquiries, so they keep clientList order (cli_id ascending)
+    const acme = screen.getAllByRole('row')[2]
+    expect(within(acme).getByText('Acme Exports Ltd')).toBeInTheDocument()
+    expect(within(acme).getByText('Pending')).toBeInTheDocument()
 
     const global = screen.getAllByRole('row')[3]
     expect(within(global).getByText('Buyer')).toHaveClass('ui-badge--orange')
-    expect(within(global).getByText('Walk-in')).toHaveClass('ui-badge--orange')
-    expect(within(global).getByText('Blacklisted')).toHaveClass('ui-badge--danger')
+    expect(within(global).getByText('Pending')).toBeInTheDocument()
 
-    expect(screen.getByRole('button', { name: 'Preview portal' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Preview portal' })).not.toBeInTheDocument()
   })
 
   it('shows the empty state across every column when there are no customers', () => {
     renderPage([])
     const cell = screen.getByText('No customers yet.').closest('td')
-    expect(cell).toHaveAttribute('colspan', '11')
+    expect(cell).toHaveAttribute('colspan', '10')
   })
 })
 
@@ -84,7 +87,7 @@ describe('Customer edit dialog', () => {
     await user.keyboard('{Enter}')
     const dialog = await screen.findByRole('dialog', { name: 'Edit Customer' })
     await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement))
-    expect(within(dialog).getByText('Acme Exports Ltd')).toBeInTheDocument()
+    expect(within(dialog).getByDisplayValue('Acme Exports Ltd')).toBeInTheDocument()
 
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
@@ -92,122 +95,61 @@ describe('Customer edit dialog', () => {
     expect(onUpdateCustomer).not.toHaveBeenCalled()
   })
 
-  it('round-trips the selects, inputs and checkboxes into one update on a double click', async () => {
+  it('sends only the six supported fields by client ID', async () => {
     const { user, onUpdateCustomer, onFlash } = renderPage()
     await user.click(screen.getByRole('button', { name: 'Edit customer Acme Exports Ltd' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Edit Customer' })
-
-    await pick(user, dialog, /Tier/, 'Key Account')
-    await pick(user, dialog, /Payment Terms/, '30-Day Credit')
-    await pick(user, dialog, /Customer Type/, 'Shipper')
-    await pick(user, dialog, /Assigned Salesperson/, 'sales-test')
-    expect(within(dialog).getByRole('button', { name: /Tier/ })).toHaveTextContent('Key Account')
-    expect(within(dialog).getByRole('button', { name: /Assigned Salesperson/ })).toHaveTextContent('sales-test')
-
-    await user.type(within(dialog).getByRole('textbox', { name: 'Location' }), 'Colombo, Sri Lanka')
-    await user.type(within(dialog).getByRole('textbox', { name: 'Contact Person' }), 'Nimal Perera')
-    await user.type(within(dialog).getByRole('textbox', { name: 'Contact Email' }), 'nimal@acme.test')
-    await user.type(within(dialog).getByRole('textbox', { name: 'Contact Phone' }), '+94 77 123 4567')
-    const margin = within(dialog).getByRole('spinbutton', { name: 'Min Margin %' })
-    await user.clear(margin)
-    await user.type(margin, '12.5')
-    await user.type(within(dialog).getByRole('textbox', { name: 'Notes' }), 'Prefers MSC sailings')
-
-    const credit = within(dialog).getByRole('checkbox', { name: 'Credit Hold' })
-    await user.click(credit)
-    expect(credit).toBeChecked()
-    // Space toggles from the keyboard
-    const blacklisted = within(dialog).getByRole('checkbox', { name: 'Blacklisted' })
-    blacklisted.focus()
-    await user.keyboard(' ')
-    expect(blacklisted).toBeChecked()
-    await user.keyboard(' ')
-    expect(blacklisted).not.toBeChecked()
-
-    await user.dblClick(within(dialog).getByRole('button', { name: 'Save Changes' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    const save = dialog.getByRole('button', { name: 'Save Changes' })
+    expect(save).toBeDisabled()
+    expect(dialog.getAllByRole('textbox')).toHaveLength(5)
+    await user.type(dialog.getByLabelText('Customer name'), ' UK')
+    await user.type(dialog.getByLabelText('VAT number'), ' VAT1 ')
+    await user.type(dialog.getByLabelText('TIN'), '0012')
+    await user.type(dialog.getByLabelText('Street address'), 'Main St')
+    await user.type(dialog.getByLabelText('City'), 'Colombo')
+    await user.click(dialog.getByRole('checkbox', { name: 'KYC completed' }))
+    await user.dblClick(save)
     expect(onUpdateCustomer).toHaveBeenCalledTimes(1)
-    expect(onUpdateCustomer).toHaveBeenCalledWith('Acme Exports Ltd', {
-      tier: 'Key Account',
-      payment_terms: '30-Day Credit',
-      location: 'Colombo, Sri Lanka',
-      min_margin_pct: 12.5,
-      blacklisted: false,
-      credit_hold: true,
-      notes: 'Prefers MSC sailings',
-      contact_email: 'nimal@acme.test',
-      contact_phone: '+94 77 123 4567',
-      contact_person: 'Nimal Perera',
-      customer_type: 'Shipper',
-      assigned_salesperson_id: 8,
+    expect(onUpdateCustomer).toHaveBeenCalledWith(1, {
+      name: 'Acme Exports Ltd UK', vat_no: 'VAT1', tin: '0012',
+      addr_street_ln: 'Main St', addr_city: 'Colombo', kyc_completed: true,
     })
-    await waitFor(() => expect(onFlash).toHaveBeenCalledTimes(1))
-    expect(onFlash).toHaveBeenCalledWith('Updated customer Acme Exports Ltd')
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(onFlash).toHaveBeenCalledWith('Updated customer Acme Exports Ltd UK')
   })
 
-  it('prefills an existing customer and sends undefined when the empty options are picked again', async () => {
+  it('prefills the record and sends only changes including cleared values', async () => {
     const { user, onUpdateCustomer } = renderPage()
     await user.click(screen.getByRole('button', { name: 'Edit customer Hamburg Imports GmbH' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Edit Customer' })
-    expect(within(dialog).getByRole('button', { name: /Customer Type/ })).toHaveTextContent('Shipper')
-    expect(within(dialog).getByRole('button', { name: /Payment Terms/ })).toHaveTextContent('30-Day Credit')
-    expect(within(dialog).getByRole('checkbox', { name: 'Credit Hold' })).toBeChecked()
-    expect(within(dialog).getByRole('spinbutton', { name: 'Min Margin %' })).toHaveValue(7.5)
-
-    await pick(user, dialog, /Customer Type/, 'Not set')
-    await pick(user, dialog, /Assigned Salesperson/, 'Not assigned')
-    expect(within(dialog).getByRole('button', { name: /Customer Type/ })).toHaveTextContent('Not set')
-
-    // Keyboard: Enter on Save
-    within(dialog).getByRole('button', { name: 'Save Changes' }).focus()
-    await user.keyboard('{Enter}')
-    expect(onUpdateCustomer).toHaveBeenCalledTimes(1)
-    const [, patch] = onUpdateCustomer.mock.calls[0]
-    expect(patch.customer_type).toBeUndefined()
-    expect(patch.assigned_salesperson_id).toBeUndefined()
-    expect(patch).toMatchObject({ tier: 'Key Account', payment_terms: '30-Day Credit', credit_hold: true, contact_person: 'Anna Weber', notes: 'Prefers MSC', location: 'Hamburg, DE' })
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByLabelText('City')).toHaveValue('Hamburg')
+    expect(dialog.getByRole('checkbox')).toBeChecked()
+    await user.clear(dialog.getByLabelText('City'))
+    await user.click(dialog.getByRole('checkbox'))
+    await user.click(dialog.getByRole('button', { name: 'Save Changes' }))
+    expect(onUpdateCustomer).toHaveBeenCalledWith(3, { addr_city: null, kyc_completed: false })
   })
 
-  it('Cancel closes without saving, and a reopened dialog can save again', async () => {
+  it('blocks blank names and discards edits on cancel', async () => {
     const { user, onUpdateCustomer } = renderPage()
     await user.click(screen.getByRole('button', { name: 'Edit customer Acme Exports Ltd' }))
-    let dialog = await screen.findByRole('dialog', { name: 'Edit Customer' })
-    await pick(user, dialog, /Tier/, 'Walk-in')
-    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const dialog = within(await screen.findByRole('dialog'))
+    await user.clear(dialog.getByLabelText('Customer name'))
+    expect(dialog.getByRole('button', { name: 'Save Changes' })).toBeDisabled()
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }))
     expect(onUpdateCustomer).not.toHaveBeenCalled()
-
-    await user.click(screen.getByRole('button', { name: 'Edit customer Acme Exports Ltd' }))
-    dialog = await screen.findByRole('dialog', { name: 'Edit Customer' })
-    expect(within(dialog).getByRole('button', { name: /Tier/ })).toHaveTextContent('Regular')
-    await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
-    await user.click(screen.getByRole('button', { name: 'Edit customer Acme Exports Ltd' }))
-    dialog = await screen.findByRole('dialog', { name: 'Edit Customer' })
-    await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
-    expect(onUpdateCustomer).toHaveBeenCalledTimes(2)
   })
 
-  it('shows no Updated message when the save fails (App shows the error)', async () => {
+  it('keeps edits available for retry on failure', async () => {
     const { user, onUpdateCustomer, onFlash } = renderPage()
-    onUpdateCustomer.mockRejectedValueOnce(new Error('down'))
+    onUpdateCustomer.mockRejectedValueOnce(new Error('conflict'))
     await user.click(screen.getByRole('button', { name: 'Edit customer Acme Exports Ltd' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Edit Customer' })
-    await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
-    await waitFor(() => expect(onUpdateCustomer).toHaveBeenCalledTimes(1))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const dialog = within(await screen.findByRole('dialog'))
+    await user.type(dialog.getByLabelText('TIN'), '123')
+    await user.click(dialog.getByRole('button', { name: 'Save Changes' }))
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Could not save')
+    expect(dialog.getByLabelText('TIN')).toHaveValue('123')
     expect(onFlash).not.toHaveBeenCalled()
-  })
-
-  it('two presses that land before the dialog unmounts still send one update', async () => {
-    const { user, onUpdateCustomer } = renderPage()
-    await user.click(screen.getByRole('button', { name: 'Edit customer Acme Exports Ltd' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Edit Customer' })
-    const save = within(dialog).getByRole('button', { name: 'Save Changes' })
-    // Both clicks are dispatched inside one act, so React has not re-rendered (or unmounted) in between
-    act(() => {
-      fireEvent.click(save)
-      fireEvent.click(save)
-    })
-    expect(onUpdateCustomer).toHaveBeenCalledTimes(1)
+    await user.click(dialog.getByRole('button', { name: 'Save Changes' }))
+    expect(onFlash).toHaveBeenCalledOnce()
   })
 })

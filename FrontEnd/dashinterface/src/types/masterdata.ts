@@ -61,6 +61,8 @@ export interface ContactPersonRecord {
   email: string | null
   whatsapp: string | null
   wechat: string | null
+  designation?: string | null
+  phone?: string | null
   cli_id: number
   client_name: string
 }
@@ -72,11 +74,51 @@ export interface EmployeeRecord {
   dept: string | null
 }
 
+/** Contact person as nested in the GET /clients/clients response. */
+export interface ClientContactRecord {
+  cpid: number
+  cli_id: number
+  emp_id: number | null
+  name: string
+  email: string | null
+  whatsapp: string | null
+  wechat: string | null
+  updated_by: number | null
+  updated_at: string | null
+  designation: string | null
+  phone: string | null
+}
+
+/** Matches the response shape of GET /clients/clients. */
 export interface ClientRecord {
   cli_id: number
   name: string
   vat_no: string | null
+  tin: string | null
   credit_limit: number | null
-  kyc_completed: boolean
-  city: string | null
+  kyc_completed: boolean | null
+  addr_street_ln: string | null
+  addr_city: string | null
+  addr_country: string | null
+  assigned_to: number | null
+  updated_by: number | null
+  updated_at: string | null
+  emp_id: number | null
+  client_type: string | null
+  contacts: ClientContactRecord[]
+  // KYC fields (from latest kyc_request)
+  document_submission_deadline: string | null
+  country_code: string | null
+  postal_code: string | null
+  inttra_company_id: string | null
+  sea_imports: boolean
+  sea_exports: boolean
+  trade_lanes: boolean
+  forwarding: boolean
+  cross_trade: boolean
+  air_imports: boolean
+  air_exports: boolean
+  general_cargo: boolean
+  dangerous_goods: boolean
+  perishable_goods: boolean
 }

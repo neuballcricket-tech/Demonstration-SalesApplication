@@ -8,7 +8,7 @@ import Schedules from './Schedules'
 
 const api = vi.hoisted(() => ({
   apiGetEnrichedScheduleRates: vi.fn(), apiSearchSchedulesBulk: vi.fn(), apiValidatePort: vi.fn(),
-  apiSaveSchedules: vi.fn(), apiCreateAdhocRate: vi.fn(), apiPatchAdhocRate: vi.fn(), apiDeleteAdhocRate: vi.fn(),
+  apiCheckAdhocRates: vi.fn(), apiSaveSchedules: vi.fn(), apiCreateAdhocRate: vi.fn(), apiPatchAdhocRate: vi.fn(), apiDeleteAdhocRate: vi.fn(),
 }))
 vi.mock('../../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../api')>()), ...api }))
 
@@ -72,6 +72,7 @@ beforeEach(() => {
     status: 'valid', port: { port_code: q.toUpperCase(), port_name: q.toUpperCase(), country: '', country_code: '' },
   }))
   api.apiSaveSchedules.mockResolvedValue([501, 502])
+  api.apiCheckAdhocRates.mockResolvedValue([])
   api.apiCreateAdhocRate.mockResolvedValue({ adhoc_id: 77, schedule_id: 601 })
   api.apiPatchAdhocRate.mockResolvedValue({})
   api.apiDeleteAdhocRate.mockResolvedValue(undefined)
@@ -94,6 +95,35 @@ describe('port pair names', () => {
 })
 
 describe('Schedules tab', () => {
+  it('checks and saves ad hoc rates for the selected database schedule', async () => {
+    const schedule = { ...ENRICHED[1].schedule, lin_id: 42, scac: 'CMDU' }
+    api.apiGetEnrichedScheduleRates.mockResolvedValueOnce({ ...ENRICHED, 1: { ...ENRICHED[1], schedule } })
+    api.apiCheckAdhocRates.mockResolvedValueOnce([{ adhoc_id: 5, rate: '850', container_type: '40GP' }])
+    const { user } = renderPage()
+    await typePort(user, 'Origin', 'LKCMB')
+    await typePort(user, 'Destination', 'SGSIN')
+    await user.click(screen.getByRole('button', { name: 'Search Rates' }))
+    await user.click(await screen.findByRole('button', { name: /Input Rate for CMA CGM VESSEL|Input Rate for CMA CGM CMA CGM VESSEL 1/ }))
+    const expected = expect.objectContaining({
+      sch_id: 1, linId: 42, scac: 'CMDU', vesselName: schedule.vessel_name,
+      originUnloc: 'LKCMB', destinationUnloc: 'SGSIN', originDepartureDate: schedule.origin_departure_date,
+    })
+    expect(api.apiCheckAdhocRates).toHaveBeenCalledWith(expected)
+    await user.click(await screen.findByRole('button', { name: 'Proceed Anyway' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Input Adhoc Rates' })
+    await user.click(within(dialog).getByRole('button', { name: /Container Type/ }))
+    await user.click(await screen.findByRole('option', { name: '20 GP' }))
+    await user.type(within(dialog).getByRole('spinbutton', { name: /Rate \(USD\)/ }), '1200')
+    await user.click(within(within(dialog).getByRole('group', { name: /Valid From/ })).getAllByRole('spinbutton')[0])
+    await user.keyboard('20122026')
+    await user.click(within(within(dialog).getByRole('group', { name: /Valid To/ })).getAllByRole('spinbutton')[0])
+    await user.keyboard('30122026')
+    await user.click(within(dialog).getByRole('button', { name: 'Save Rates' }))
+    expect(api.apiCreateAdhocRate).toHaveBeenCalledWith(expected, expect.objectContaining({ rate: 1200 }))
+    expect(await screen.findByRole('button', { name: /Edit Rates for CMA CGM/ })).toBeVisible()
+    expect(screen.getByText(/20GP: .*1,200/)).toBeVisible()
+  })
+
   it('searches the valid port pairs with the default filters, shows a busy button, the chips narrow the rows, and the liner filter is sent as a SCAC', async () => {
     let resolve!: (v: AggregateScheduleRatesResponse) => void
     api.apiGetEnrichedScheduleRates.mockImplementationOnce(() => new Promise(r => { resolve = r }))

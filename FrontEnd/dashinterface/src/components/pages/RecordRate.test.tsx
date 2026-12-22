@@ -2,11 +2,11 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { LinerRecord } from '../../types'
+import type { ClientRecord, LinerRecord } from '../../types'
 import RecordRate from './RecordRate'
 
 const api = vi.hoisted(() => ({
-  apiGetTradeLanes: vi.fn(), apiGetEmployeesDb: vi.fn(), apiGetClientsDb: vi.fn(),
+  apiGetTradeLanes: vi.fn(), apiGetEmployeesDb: vi.fn(),
   apiCreateTariffRate: vi.fn(), apiCreateContractedRate: vi.fn(), apiValidatePort: vi.fn(),
   apiUploadBulkTariffRates: vi.fn(), apiIngestTariffRates: vi.fn(), apiValidateTariffRates: vi.fn(),
   apiCreateRateUpload: vi.fn(), apiGetRateUpload: vi.fn(), apiListOpenRateUploads: vi.fn(),
@@ -18,10 +18,21 @@ vi.mock('../../api', async (importOriginal) => ({ ...(await importOriginal<typeo
 type User = ReturnType<typeof userEvent.setup>
 
 const LINERS = [{ lin_id: 1, name: 'MSC', scac: 'MSCU', is_on_intra: false, has_portal: false }] as LinerRecord[]
+const makeClient = (overrides: Partial<ClientRecord> & Pick<ClientRecord, 'cli_id' | 'name'>): ClientRecord => ({
+  vat_no: null, tin: null, credit_limit: null, kyc_completed: false,
+  addr_street_ln: null, addr_city: null, addr_country: null,
+  assigned_to: null, updated_by: null, updated_at: null, emp_id: null,
+  client_type: null, contacts: [],
+  document_submission_deadline: null, country_code: null, postal_code: null, inttra_company_id: null,
+  sea_imports: false, sea_exports: false, trade_lanes: false, forwarding: false,
+  cross_trade: false, air_imports: false, air_exports: false,
+  general_cargo: false, dangerous_goods: false, perishable_goods: false,
+  ...overrides,
+})
 
-async function renderRecordRate() {
+async function renderRecordRate(clientList: ClientRecord[] = []) {
   const onFlash = vi.fn()
-  const { container } = render(<MemoryRouter><RecordRate onFlash={onFlash} onGoBack={vi.fn()} linerList={LINERS} /></MemoryRouter>)
+  const { container } = render(<MemoryRouter><RecordRate onFlash={onFlash} onGoBack={vi.fn()} linerList={LINERS} clientList={clientList} /></MemoryRouter>)
   await act(async () => {}) // the reference lists are in
   return { onFlash, container, user: userEvent.setup({ delay: null, applyAccept: false }) }
 }
@@ -43,7 +54,6 @@ beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset()
   api.apiGetTradeLanes.mockResolvedValue([])
   api.apiGetEmployeesDb.mockResolvedValue([])
-  api.apiGetClientsDb.mockResolvedValue([])
   api.apiCreateTariffRate.mockResolvedValue({})
   api.apiCreateContractedRate.mockResolvedValue({})
   api.apiListOpenRateUploads.mockResolvedValue([])
@@ -80,7 +90,7 @@ describe('RecordRate trade lanes', () => {
 
   it('says when the trade lanes are loading or could not be loaded', async () => {
     api.apiGetTradeLanes.mockReturnValue(new Promise(() => {}))
-    const { unmount } = render(<RecordRate onFlash={vi.fn()} onGoBack={vi.fn()} linerList={LINERS} />)
+    const { unmount } = render(<RecordRate onFlash={vi.fn()} onGoBack={vi.fn()} linerList={LINERS} clientList={[]} />)
     expect(screen.getByRole('button', { name: /Trade Lane$/ })).toHaveTextContent('Loading trade lanes…')
     unmount()
 
@@ -391,7 +401,7 @@ describe('RecordRate Excel upload', () => {
       .mockResolvedValue({ ...STATUS, status: 'review' })
     api.apiGetRateUploadReview.mockResolvedValue(REVIEW)
     const onFlash = vi.fn()
-    render(<RecordRate onFlash={onFlash} onGoBack={vi.fn()} linerList={LINERS} openUploadId={7} />)
+    render(<RecordRate onFlash={onFlash} onGoBack={vi.fn()} linerList={LINERS} clientList={[]} openUploadId={7} />)
     expect(await screen.findByText('MSC · Tariff', {}, { timeout: 12000 })).toBeInTheDocument()
     expect(api.apiGetRateUpload).toHaveBeenCalledTimes(3)
     expect(onFlash).toHaveBeenCalledWith('Could not check the upload (Network Error). Still trying…')
@@ -400,7 +410,7 @@ describe('RecordRate Excel upload', () => {
   it('opens an upload straight on its review when linked from the chat', async () => {
     api.apiGetRateUpload.mockResolvedValue({ ...STATUS, status: 'review' })
     api.apiGetRateUploadReview.mockResolvedValue(REVIEW)
-    render(<RecordRate onFlash={vi.fn()} onGoBack={vi.fn()} linerList={LINERS} openUploadId={7} />)
+    render(<RecordRate onFlash={vi.fn()} onGoBack={vi.fn()} linerList={LINERS} clientList={[]} openUploadId={7} />)
     expect(await screen.findByText('MSC · Tariff')).toBeInTheDocument()
     expect(api.apiGetRateUpload).toHaveBeenCalledWith(7)
   })
@@ -420,8 +430,7 @@ describe('RecordRate required fields', () => {
 
 describe('RecordRate Applicable Customers', () => {
   it('names the customer field by its label, and clicking the label focuses it', async () => {
-    api.apiGetClientsDb.mockResolvedValue([{ cli_id: 1, name: 'Acme Exports Ltd' }])
-    const { user } = await renderRecordRate()
+    const { user } = await renderRecordRate([makeClient({ cli_id: 1, name: 'Acme Exports Ltd' })])
     await user.click(screen.getByRole('button', { name: 'Contracted' }))
     const input = screen.getByRole('combobox', { name: 'Applicable Customers' })
     expect(input).toHaveAttribute('placeholder', 'Type to add customers...')
