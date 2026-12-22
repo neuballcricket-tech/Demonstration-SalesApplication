@@ -6,6 +6,7 @@ import { useState } from 'react'
 import App from './App'
 import { renderWithRouter } from './test/router'
 import type { Booking, Inquiry } from './types'
+import { ALL_FEATURES, CS_LIKE, FIN_LIKE, PR_LIKE, SE_LIKE } from './test/personas'
 
 /** Shows the address and steps back in history, as the browser's Back button does. */
 function HistoryProbe() {
@@ -30,12 +31,16 @@ const authMock = vi.hoisted(() => ({
 }))
 vi.mock('./api/auth', async importOriginal => ({ ...await importOriginal<typeof import('./api/auth')>(), ...authMock }))
 const ME: Record<string, NonNullable<typeof authStub.me>> = {
-  '7': { emp_id: 7, name: 'cs-test', dept: 'cs', roles: ['CS'], primary_role: 'CS', features: {}, permissions: [] },
-  '8': { emp_id: 8, name: 'sales-test', dept: 'sales', roles: ['SE'], primary_role: 'SE', features: {}, permissions: [] },
-  '9': { emp_id: 9, name: 'IT-AD', dept: 'IT', roles: ['SADM'], primary_role: 'SADM', features: {}, permissions: [] },
+  '7': { emp_id: 7, name: 'cs-test', dept: 'cs', roles: ['CS'], primary_role: 'CS', features: CS_LIKE, permissions: [] },
+  '8': { emp_id: 8, name: 'sales-test', dept: 'sales', roles: ['SE'], primary_role: 'SE', features: SE_LIKE, permissions: [] },
+  // The Admin view holding every feature: most tests here are about pages and flows; 'App access' tests access itself
+  '9': { emp_id: 9, name: 'IT-AD', dept: 'IT', roles: ['SADM'], primary_role: 'SADM', features: ALL_FEATURES, permissions: [] },
   // the primary role decides, even when another role would rank higher
-  '10': { emp_id: 10, name: 'proc-test', dept: 'procurement', roles: ['PR', 'CS'], primary_role: 'PR', features: {}, permissions: [] },
-  '11': { emp_id: 11, name: 'mgt-test', dept: 'BC', roles: ['MGT', 'SE'], primary_role: 'MGT', features: {}, permissions: [] },
+  '10': { emp_id: 10, name: 'proc-test', dept: 'procurement', roles: ['PR', 'CS'], primary_role: 'PR', features: PR_LIKE, permissions: [] },
+  '11': { emp_id: 11, name: 'mgt-test', dept: 'BC', roles: ['MGT', 'SE'], primary_role: 'MGT', features: SE_LIKE, permissions: [] },
+  '12': { emp_id: 12, name: 'fin-test', dept: 'finance', roles: ['FIN'], primary_role: 'FIN', features: FIN_LIKE, permissions: [] },
+  // signed in, but no role yet: holds no feature at all
+  '13': { emp_id: 13, name: 'new-starter', dept: 'finance', roles: [], primary_role: null, features: {}, permissions: [] },
 }
 const signInAs = (employee: string) => { authStub.me = ME[employee] }
 const signedOut = () => { authStub.me = null; vi.clearAllMocks() }
@@ -45,9 +50,9 @@ const renderApp = (route = '/workspace') => renderWithRouter(<><App /><HistoryPr
 const address = () => screen.getByTestId('address')
 const emptyApiBody = (url: string) => {
   const path = new URL(url, 'http://localhost').pathname
-  // A test account's sign-in: the backend employee, with no role, so the test account's own role applies
+  // A test account's sign-in: the backend employee, with no role (so the test account's own view applies) but every feature
   const switchUser = path.match(/\/auth\/switch-user\/(\d+)$/)
-  if (switchUser) return { emp_id: Number(switchUser[1]), name: `Employee ${switchUser[1]}`, dept: 'test', roles: [], primary_role: null, features: {}, permissions: [], access_token: 'tok' }
+  if (switchUser) return { emp_id: Number(switchUser[1]), name: `Employee ${switchUser[1]}`, dept: 'test', roles: [], primary_role: null, features: ALL_FEATURES, permissions: [], access_token: 'tok' }
   return path.endsWith('/rate-requests/completed-for-quoting') ? { requests: [] } : []
 }
 const emptyApiResponse = (url: string) => Response.json(emptyApiBody(url))
@@ -206,16 +211,13 @@ describe('App page loading', () => {
   it('keeps the menu usable when a page file cannot be fetched', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     const user = userEvent.setup()
-    renderApp()
-    await screen.findByRole('textbox', { name: 'Workspace note' })
-
-    await user.click(menuItem('Dashboard'))
+    renderApp('/dashboard')   // the Dashboard file fails (mocked above); the Dashboard is not in the menu
     expect(await screen.findByRole('alert')).toHaveTextContent('This page could not be loaded.')
     expect(consoleError.mock.calls).toEqual([['Page load failed:', expect.any(Error)]])
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
 
     await user.click(menuItem('Workspace'))
-    expect(screen.getByRole('textbox', { name: 'Workspace note' })).toBeInTheDocument()
+    expect(await screen.findByRole('textbox', { name: 'Workspace note' })).toBeInTheDocument()
   })
 
   it('opens Workspace on the quotation step after a rate check, once', async () => {
@@ -786,7 +788,7 @@ describe('App sign-in', () => {
       const override = Object.entries(overrides).find(([suffix]) => path.endsWith(suffix))
       if (override) return override[1]()
       if (path.includes('/auth/switch-user/')) {
-        return Response.json({ emp_id: 3, name: 'Carol CS', dept: 'cs', access_token: 'tok-3', roles: ['CS'], primary_role: 'CS', features: {}, permissions: [] })
+        return Response.json({ emp_id: 3, name: 'Carol CS', dept: 'cs', access_token: 'tok-3', roles: ['CS'], primary_role: 'CS', features: CS_LIKE, permissions: [] })
       }
       const body = path.endsWith('/inquiries/inquiries') ? rows : emptyApiBody(url)
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
@@ -831,12 +833,12 @@ describe('App sign-in', () => {
     expect(switchUserCalls(fetchMock)).toEqual([expect.stringMatching(/\/auth\/switch-user\/3$/)])
   })
 
-  it('IT-AD has no backend employee: it signs in locally without a token', async () => {
+  it('IT-AD has no backend employee: it signs in locally without a token, and holds no access', async () => {
     const fetchMock = stubBackend()
     const user = userEvent.setup({ delay: null })
     renderApp()
     await user.click(await screen.findByRole('button', { name: /^IT-AD/ }))
-    expect(await screen.findByRole('listitem')).toHaveTextContent('General')
+    expect(await screen.findByText('Your account has no access yet. Ask your administrator to give you a role.')).toBeInTheDocument()
     expect(switchUserCalls(fetchMock)).toHaveLength(0)
   })
 
@@ -920,7 +922,7 @@ describe('App sign-out', () => {
       const path = new URL(url, 'http://localhost').pathname
       const isList = /\/(rate-requests\/completed-for-quoting|quotations\/(unsent|sent|accepted)|booking-requests\/pending-confirmation)$/.test(path)
       if (isList && listsHang) return new Promise<Response>(() => {})
-      const body = path.endsWith('/completed-for-quoting') ? { requests: [{}] } : path.endsWith('/pending-confirmation') ? [{ booking_id: 0 }] : isList ? [{}] : []
+      const body = path.endsWith('/completed-for-quoting') ? { requests: [{}] } : path.endsWith('/pending-confirmation') ? [{ booking_id: 0 }] : isList ? [{}] : emptyApiBody(url)
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
     signInAs('9')
@@ -935,7 +937,7 @@ describe('App sign-out', () => {
     await screen.findByText('Department')
     await user.click(screen.getAllByRole('button', { name: 'Sign Out' }).find(b => !b.closest('nav'))!)
     await confirmSignOut(user)
-    await user.click(await screen.findByRole('button', { name: /^IT-AD/ }))
+    await user.click(await screen.findByRole('button', { name: /^cs-test/ }))
     await user.click(await screen.findByRole('link', { name: 'Workspace' }))
     expect(await screen.findByText('Lists: 0/0/0/0')).toBeInTheDocument()
     // The release-order queue is cleared too
@@ -954,7 +956,7 @@ describe('App sign-out', () => {
     await screen.findByText('Department')
     await user.click(screen.getAllByRole('button', { name: 'Sign Out' }).find(b => !b.closest('nav'))!)
     await confirmSignOut(user)
-    await user.click(await screen.findByRole('button', { name: /^IT-AD/ }))
+    await user.click(await screen.findByRole('button', { name: /^cs-test/ }))
     await screen.findByRole('navigation', { name: 'Main menu' })
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
@@ -1022,32 +1024,29 @@ describe('App routes', () => {
     expect(await screen.findByText('Step: first')).toBeInTheDocument()
   })
 
-  it('keeps a locked page locked in the menu, and its address opens as before (the test branch lets every role open every page)', async () => {
-    const user = userEvent.setup({ delay: null })
+  it('leaves a page nobody may open yet out of the menu, even with every feature', async () => {
     renderApp('/workspace')
     await screen.findByText('Step: first')
-    const locked = screen.getByRole('button', { name: 'Quotations' }) // Admin has no Quotations access
-    expect(locked).toHaveAttribute('aria-disabled', 'true')
-    expect(locked).not.toHaveAttribute('href')
-    await user.click(locked)
-    expect(address()).toHaveTextContent(/^\/workspace$/)
-    expect(screen.getByText('Step: first')).toBeInTheDocument()
+    const menu = screen.getByRole('navigation', { name: 'Main menu' })
+    expect(within(menu).queryByRole('link', { name: 'Quotations' })).not.toBeInTheDocument()
+    expect(within(menu).queryByRole('button', { name: 'Quotations' })).not.toBeInTheDocument()
   })
 
-  it('opens a locked page from its address as before', async () => {
+  it('sends its address to the dashboard and says why, without showing the page', async () => {
     renderApp('/quotations')
-    expect(await screen.findByText('Quotations page')).toBeInTheDocument()
-    expect(address()).toHaveTextContent('/quotations')
+    expect(await screen.findByText("You don't have access to Quotations.")).toBeInTheDocument()
+    await waitFor(() => expect(address()).toHaveTextContent('/dashboard'))
+    expect(screen.queryByText('Quotations page')).not.toBeInTheDocument()
   })
 
   it('shows Login on any address while signed out, and opens that address after sign-in', async () => {
     signedOut()
     const user = userEvent.setup({ delay: null })
     renderApp('/schedules')
-    const itAd = await screen.findByRole('button', { name: /^IT-AD/ })
+    const csTest = await screen.findByRole('button', { name: /^cs-test/ })
     expect(screen.queryByRole('navigation', { name: 'Main menu' })).not.toBeInTheDocument()
     expect(address()).toHaveTextContent('/schedules')
-    await user.click(itAd)
+    await user.click(csTest)
     expect(await screen.findByText(/^Schedules liners:/)).toBeInTheDocument()
     expect(address()).toHaveTextContent('/schedules')
   })
@@ -1123,7 +1122,7 @@ describe('App routes', () => {
 
     await user.click(within(screen.getByRole('navigation', { name: 'Main menu' })).getByRole('button', { name: 'Sign Out' }))
     await confirmSignOut(user)
-    await user.click(await screen.findByRole('button', { name: /^IT-AD/ }))
+    await user.click(await screen.findByRole('button', { name: /^cs-test/ }))
     expect(address()).toHaveTextContent('/rate-check?inq=2&variant=cs-sales')
     expect(await screen.findByText('No rate check is open')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Proceed' })).not.toBeInTheDocument()
@@ -1335,3 +1334,74 @@ describe('App new client inquiries', () => {
     ]))
   })
 })
+
+describe('App access', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => emptyApiResponse(url)))
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    signedOut()
+  })
+
+  it('sends a Sales Executive away from Record Rate to the dashboard, and says why', async () => {
+    signInAs('8')
+    renderApp('/record-rate')
+    expect(await screen.findByText("You don't have access to Record Rate.")).toBeInTheDocument()
+    await waitFor(() => expect(address()).toHaveTextContent('/dashboard'))
+  })
+
+  // What the server answers a user who lacks the feature
+  const forbidding = (paths: string[]) => vi.fn(async (url: string) => {
+    const path = new URL(url, 'http://localhost').pathname
+    return paths.some(p => path.endsWith(p))
+      ? Response.json({ detail: { error: 'forbidden', message: 'Your access does not include it' } }, { status: 403 })
+      : emptyApiResponse(url)
+  })
+  const requested = () => vi.mocked(fetch).mock.calls.map(([url]) => new URL(String(url), 'http://localhost').pathname.replace(/^\/api/, ''))
+  const DATA_PATHS = ['/inquiries/inquiries', '/rate-requests/completed-for-quoting', '/quotations/unsent', '/clients/clients', '/kyc/kyc-requests/pending']
+
+  it('loads only what Finance may see, so nothing is reported as failed', async () => {
+    vi.stubGlobal('fetch', forbidding(['/inquiries/inquiries', '/rate-requests/completed-for-quoting']))
+    signInAs('12')
+    renderApp('/dashboard')
+    await screen.findByRole('link', { name: new RegExp(ME['12'].name) })
+    await waitFor(() => expect(requested()).toContain('/quotations/unsent'))
+    expect(requested()).not.toContain('/inquiries/inquiries')
+    expect(requested()).not.toContain('/rate-requests/completed-for-quoting')
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+    expect(screen.queryByText(/Could not load/)).not.toBeInTheDocument()
+  })
+
+  it('shows a signed-in user with no role that they have no access yet, and asks for no data', async () => {
+    const user = userEvent.setup({ delay: null })
+    signInAs('13')
+    renderApp('/workspace')
+    expect(await screen.findByText('Your account has no access yet. Ask your administrator to give you a role.')).toBeInTheDocument()
+    expect(screen.getByText('new-starter')).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Main menu' })).not.toBeInTheDocument()
+    expect(requested().filter(path => DATA_PATHS.some(p => path.endsWith(p)))).toEqual([])
+
+    await user.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(authMock.apiLogout).toHaveBeenCalled()
+    expect(await screen.findByRole('button', { name: /^cs-test/ })).toBeInTheDocument()
+  })
+
+  it('loads inquiries for a Sales Executive as before', async () => {
+    signInAs('8')
+    renderApp('/workspace')
+    await screen.findByText('Step: first')
+    expect(requested()).toContain('/inquiries/inquiries')
+    expect(requested()).toContain('/rate-requests/completed-for-quoting')
+  })
+
+  it('opens Record Rate for Procurement', async () => {
+    signInAs('10')
+    renderApp('/record-rate')
+    await screen.findByRole('link', { name: new RegExp(ME['10'].name) })
+    expect(address()).toHaveTextContent('/record-rate')
+    expect(screen.queryByText("You don't have access to Record Rate.")).not.toBeInTheDocument()
+  })
+})
+

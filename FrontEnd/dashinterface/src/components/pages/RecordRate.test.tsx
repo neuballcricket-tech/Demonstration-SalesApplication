@@ -19,9 +19,9 @@ type User = ReturnType<typeof userEvent.setup>
 
 const LINERS = [{ lin_id: 1, name: 'MSC', scac: 'MSCU', is_on_intra: false, has_portal: false }] as LinerRecord[]
 
-async function renderRecordRate() {
+async function renderRecordRate(canRecordNac = true) {
   const onFlash = vi.fn()
-  const { container } = render(<MemoryRouter><RecordRate onFlash={onFlash} onGoBack={vi.fn()} linerList={LINERS} /></MemoryRouter>)
+  const { container } = render(<MemoryRouter><RecordRate onFlash={onFlash} onGoBack={vi.fn()} linerList={LINERS} canRecordNac={canRecordNac} /></MemoryRouter>)
   await act(async () => {}) // the reference lists are in
   return { onFlash, container, user: userEvent.setup({ delay: null, applyAccept: false }) }
 }
@@ -80,7 +80,7 @@ describe('RecordRate trade lanes', () => {
 
   it('says when the trade lanes are loading or could not be loaded', async () => {
     api.apiGetTradeLanes.mockReturnValue(new Promise(() => {}))
-    const { unmount } = render(<RecordRate onFlash={vi.fn()} onGoBack={vi.fn()} linerList={LINERS} />)
+    const { unmount } = render(<RecordRate onFlash={vi.fn()} onGoBack={vi.fn()} linerList={LINERS} canRecordNac />)
     expect(screen.getByRole('button', { name: /Trade Lane$/ })).toHaveTextContent('Loading trade lanes…')
     unmount()
 
@@ -391,7 +391,7 @@ describe('RecordRate Excel upload', () => {
       .mockResolvedValue({ ...STATUS, status: 'review' })
     api.apiGetRateUploadReview.mockResolvedValue(REVIEW)
     const onFlash = vi.fn()
-    render(<RecordRate onFlash={onFlash} onGoBack={vi.fn()} linerList={LINERS} openUploadId={7} />)
+    render(<RecordRate onFlash={onFlash} onGoBack={vi.fn()} linerList={LINERS} canRecordNac openUploadId={7} />)
     expect(await screen.findByText('MSC · Tariff', {}, { timeout: 12000 })).toBeInTheDocument()
     expect(api.apiGetRateUpload).toHaveBeenCalledTimes(3)
     expect(onFlash).toHaveBeenCalledWith('Could not check the upload (Network Error). Still trying…')
@@ -400,7 +400,7 @@ describe('RecordRate Excel upload', () => {
   it('opens an upload straight on its review when linked from the chat', async () => {
     api.apiGetRateUpload.mockResolvedValue({ ...STATUS, status: 'review' })
     api.apiGetRateUploadReview.mockResolvedValue(REVIEW)
-    render(<RecordRate onFlash={vi.fn()} onGoBack={vi.fn()} linerList={LINERS} openUploadId={7} />)
+    render(<RecordRate onFlash={vi.fn()} onGoBack={vi.fn()} linerList={LINERS} canRecordNac openUploadId={7} />)
     expect(await screen.findByText('MSC · Tariff')).toBeInTheDocument()
     expect(api.apiGetRateUpload).toHaveBeenCalledWith(7)
   })
@@ -427,5 +427,13 @@ describe('RecordRate Applicable Customers', () => {
     expect(input).toHaveAttribute('placeholder', 'Type to add customers...')
     await user.click(screen.getByText('Applicable Customers'))
     expect(input).toHaveFocus()
+  })
+})
+
+describe('RecordRate NAC', () => {
+  it('offers the NAC rate type only to those who may record NAC rates', async () => {
+    await renderRecordRate(false)
+    expect(screen.getByRole('button', { name: 'Tariff Rate' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'NAC' })).not.toBeInTheDocument()
   })
 })

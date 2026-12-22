@@ -27,12 +27,12 @@ const INQUIRIES = [
   { id: 'INQ-2', customer_name: 'Hamburg Imports GmbH', status: 'completed', created_at: '2026-11-25', channel: 'Phone' },
 ] as Inquiry[]
 
-function renderPage(customers = CUSTOMERS) {
+function renderPage(customers = CUSTOMERS, canEdit = true) {
   const onUpdateCustomer = vi.fn().mockResolvedValue(undefined)
   const onFlash = vi.fn()
   render(
     <I18nProvider locale="en-GB">
-      <Customers inquiries={INQUIRIES} customers={customers} onUpdateCustomer={onUpdateCustomer} onFlash={onFlash} />
+      <Customers inquiries={INQUIRIES} customers={customers} onUpdateCustomer={onUpdateCustomer} onFlash={onFlash} canEdit={canEdit} />
     </I18nProvider>,
   )
   return { user: userEvent.setup({ delay: null }), onUpdateCustomer, onFlash }
@@ -209,5 +209,13 @@ describe('Customer edit dialog', () => {
       fireEvent.click(save)
     })
     expect(onUpdateCustomer).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('Customers editing', () => {
+  it('offers Edit Customer only to those who may edit customers', () => {
+    renderPage(CUSTOMERS, false)
+    expect(screen.getAllByRole('row').length).toBeGreaterThan(1)
+    expect(screen.queryAllByRole('button', { name: /^Edit customer/ })).toEqual([])
   })
 })

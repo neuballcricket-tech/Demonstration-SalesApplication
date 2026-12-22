@@ -4,18 +4,20 @@ import { useState } from 'react'
 import { useLocation } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { renderWithRouter } from '../../test/router'
-import { PAGE_IDS, ROLE_ACTIONS, ROLE_PAGE_ACCESS, ROLE_QUICK_COMMANDS, pagePath, type UserRole } from '../../types'
+import type { Features } from '../../lib/access'
+import { ALL_FEATURES, CS_LIKE, FIN_LIKE, PR_LIKE, SE_LIKE } from '../../test/personas'
+import { PAGE_IDS, pagePath } from '../../types'
 import Sidebar from './Sidebar'
 
 /** Takes the page from the route and keeps the collapsed flag, like App does. */
-function Shell({ role, startCollapsed, onSignOut }: { role: UserRole; startCollapsed: boolean; onSignOut: () => void }) {
+function Shell({ features, startCollapsed, onSignOut }: { features: Features; startCollapsed: boolean; onSignOut: () => void }) {
   const { pathname } = useLocation()
   const [collapsed, setCollapsed] = useState(startCollapsed)
   return (
     <>
       <Sidebar
         current={PAGE_IDS.find(page => pagePath(page) === pathname) ?? null}
-        activeRole={role}
+        features={features}
         collapsed={collapsed}
         onToggleCollapse={() => setCollapsed(c => !c)}
         onSignOut={onSignOut}
@@ -25,30 +27,28 @@ function Shell({ role, startCollapsed, onSignOut }: { role: UserRole; startColla
   )
 }
 
-function renderSidebar(role: UserRole = 'Admin', startCollapsed = false) {
+function renderSidebar(features: Features = ALL_FEATURES, startCollapsed = false) {
   const onSignOut = vi.fn()
-  renderWithRouter(<Shell role={role} startCollapsed={startCollapsed} onSignOut={onSignOut} />, { route: '/workspace' })
+  renderWithRouter(<Shell features={features} startCollapsed={startCollapsed} onSignOut={onSignOut} />, { route: '/workspace' })
   return { user: userEvent.setup(), onSignOut }
 }
 
 const nav = () => screen.getByRole('navigation', { name: 'Main menu' })
-/** A page is a link; a locked page, Help & Guide, Sign Out and the collapse toggle are buttons. */
+/** A page is a link; Help & Guide, Sign Out and the collapse toggle are buttons. */
 const item = (name: string) => within(nav()).queryByRole('link', { name }) ?? within(nav()).getByRole('button', { name })
 const items = () => [...nav().querySelectorAll('a, button')]
 const itemNames = () => items().map(b => b.getAttribute('aria-label') ?? b.textContent)
 const address = () => screen.getByRole('status', { name: 'Address' })
 
-const RESTRICTED = 'Restricted - requires different role'
-
 describe('Sidebar navigation', () => {
-  it.each<[UserRole, string[]]>([
-    ['Admin', ['Dashboard', 'Command Center', 'Workspace', 'Inquiry List', 'New RFQ', 'Rate List', 'Booking List', 'Quotations', 'Shipments', 'Operations', 'Customers', 'KYC Form', 'Schedules', 'Track & Trace']],
-    ['CS', ['Command Center', 'Workspace', 'Inquiry List', 'New RFQ', 'Rate List', 'Booking List', 'Customers', 'Schedules', 'Track & Trace']],
-    ['Sales', ['Command Center', 'Workspace', 'Inquiry List', 'New RFQ', 'Rate List', 'Customers', 'Schedules', 'Track & Trace']],
-    ['Procurement', ['Command Center', 'Workspace', 'Inquiry List', 'Rate List', 'Booking List', 'Schedules', 'Track & Trace']],
-    ['Finance', ['Command Center', 'Workspace', 'Schedules', 'Track & Trace']],
-  ])('shows the %s pages', (role, pages) => {
-    renderSidebar(role)
+  it.each<[string, Features, string[]]>([
+    ['every feature', ALL_FEATURES, ['Command Center', 'Workspace', 'Inquiry List', 'New RFQ', 'Rate List', 'Booking List', 'Customers', 'Schedules', 'Track & Trace']],
+    ['Customer Service', CS_LIKE, ['Command Center', 'Workspace', 'Inquiry List', 'New RFQ', 'Rate List', 'Booking List', 'Customers', 'Schedules', 'Track & Trace']],
+    ['a Sales Executive', SE_LIKE, ['Command Center', 'Workspace', 'Inquiry List', 'New RFQ', 'Rate List', 'Customers', 'Schedules', 'Track & Trace']],
+    ['Procurement', PR_LIKE, ['Command Center', 'Workspace', 'Inquiry List', 'Rate List', 'Booking List', 'Customers', 'Schedules', 'Track & Trace']],
+    ['Finance', FIN_LIKE, ['Workspace', 'Rate List', 'Customers', 'Schedules', 'Track & Trace']],
+  ])('shows the pages %s may open', (_who, features, pages) => {
+    renderSidebar(features)
     expect(itemNames()).toEqual(['Collapse sidebar', ...pages, 'Help & Guide', 'Sign Out'])
   })
 
@@ -64,15 +64,15 @@ describe('Sidebar navigation', () => {
   })
 
   it('each page is a link to its address', () => {
-    renderSidebar('Finance')
+    renderSidebar(FIN_LIKE)
     expect(within(nav()).getAllByRole('link').map(a => [a.textContent, a.getAttribute('href')])).toEqual([
-      ['Command Center', '/chat'], ['Workspace', '/workspace'], ['Schedules', '/schedules'], ['Track & Trace', '/tracking'],
+      ['Workspace', '/workspace'], ['Rate List', '/rate-list'], ['Customers', '/customers'], ['Schedules', '/schedules'], ['Track & Trace', '/tracking'],
     ])
   })
 
   it('is reachable with Tab in order, and Enter opens a page', async () => {
-    const { user } = renderSidebar('Finance')
-    for (const name of ['Collapse sidebar', 'Command Center', 'Workspace', 'Schedules']) {
+    const { user } = renderSidebar(FIN_LIKE)
+    for (const name of ['Collapse sidebar', 'Workspace', 'Rate List', 'Customers', 'Schedules']) {
       await user.tab()
       expect(item(name)).toHaveFocus()
     }
@@ -89,24 +89,11 @@ describe('Sidebar navigation', () => {
     expect(item('Sign Out')).toHaveFocus()
   })
 
-  it('a locked page is focusable and explains itself, but never navigates', async () => {
-    const { user } = renderSidebar()
-    const locked = item('Quotations')
-    expect(locked).toHaveAttribute('aria-disabled', 'true')
-    expect(locked).not.toHaveAttribute('href')
-    expect(items().filter(b => b.getAttribute('aria-disabled') === 'true').map(b => b.textContent)).toEqual(['Quotations'])
-
-    item('Booking List').focus()
-    await user.tab()
-    expect(locked).toHaveFocus()
-    expect(await screen.findByRole('tooltip')).toHaveTextContent(RESTRICTED)
-    expect(locked).toHaveAccessibleDescription(RESTRICTED)
-
-    await user.keyboard('{Enter}')
-    await user.keyboard(' ')
-    await user.click(locked)
-    expect(address()).toHaveTextContent('/workspace')
-    expect(item('Workspace')).toHaveAttribute('aria-current', 'page')
+  it('leaves out a page the user cannot open instead of showing it locked', () => {
+    renderSidebar(SE_LIKE)
+    expect(within(nav()).queryByRole('link', { name: 'Booking List' })).not.toBeInTheDocument()
+    expect(within(nav()).queryByRole('button', { name: 'Booking List' })).not.toBeInTheDocument()
+    expect(items().filter(b => b.getAttribute('aria-disabled') === 'true')).toEqual([])
   })
 
   it('Sign Out does nothing', async () => {
@@ -121,9 +108,9 @@ describe('Sidebar navigation', () => {
 
 describe('Sidebar collapse', () => {
   it('collapses to named icon buttons, keeps focus on the toggle, and expands again', async () => {
-    const { user } = renderSidebar('Finance')
+    const { user } = renderSidebar(FIN_LIKE)
     await user.click(item('Collapse sidebar'))
-    expect(itemNames()).toEqual(['Expand sidebar', 'Command Center', 'Workspace', 'Schedules', 'Track & Trace', 'Sign Out'])
+    expect(itemNames()).toEqual(['Expand sidebar', 'Workspace', 'Rate List', 'Customers', 'Schedules', 'Track & Trace', 'Sign Out'])
     expect(within(nav()).queryByText('Schedules')).not.toBeInTheDocument()
     expect(item('Expand sidebar')).toHaveFocus()
     expect(item('Workspace')).toHaveAttribute('aria-current', 'page')
@@ -138,17 +125,15 @@ describe('Sidebar collapse', () => {
     expect(item('Help & Guide')).toBeInTheDocument()
   })
 
-  it('shows a tooltip with the page name, and the explanation on a locked page', async () => {
-    const { user } = renderSidebar('Admin', true)
+  it('shows a tooltip with the page name', async () => {
+    const { user } = renderSidebar(ALL_FEATURES, true)
     item('Inquiry List').focus()
     await user.tab()
     expect(item('New RFQ')).toHaveFocus()
     expect(await screen.findByRole('tooltip')).toHaveTextContent('New RFQ')
     await user.tab()
-    await user.tab()
-    await user.tab()
-    expect(item('Quotations')).toHaveFocus()
-    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(`Quotations: ${RESTRICTED}`))
+    expect(item('Rate List')).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Rate List'))
   })
 })
 
@@ -186,32 +171,37 @@ describe('Help & Guide', () => {
     expect(close).toHaveFocus()
   })
 
-  it('has the four sections, the guides and every role with its tags', async () => {
-    const { user } = renderSidebar()
+  it('has the four sections and the guides, and shows what this user may do', async () => {
+    const { user } = renderSidebar(SE_LIKE)
     const dialog = await open(user)
     expect(within(dialog).getAllByRole('heading', { level: 3 }).map(h => h.textContent)).toEqual([
-      'Navigation Menu', 'Quick Commands Reference', 'Inquiry Process Guide', 'Roles & Permissions',
+      'Navigation Menu', 'Quick Commands Reference', 'Inquiry Process Guide', 'Your Access',
     ])
     expect(within(dialog).getAllByRole('heading', { level: 4 })).toHaveLength(4)
     expect(within(dialog).getAllByRole('listitem')).toHaveLength(6 + 5 + 3 + 3 + 6)
 
-    for (const [role, name] of [['CS', 'Customer Service (CS)'], ['Sales', 'Sales'], ['Procurement', 'Procurement'], ['Finance', 'Finance'], ['Admin', 'Admin']] as [UserRole, string][]) {
-      const card = within(dialog).getByText(name, { exact: true, selector: 'span' }).closest('.rounded-card')
-      const tags = [...ROLE_PAGE_ACCESS[role], ...ROLE_QUICK_COMMANDS[role].map(c => `/${c.replace(/-/g, ' ')}`), ...ROLE_ACTIONS[role]]
-      expect([...card!.querySelectorAll('.flex-wrap > span')].map(t => t.textContent)).toEqual(tags)
-    }
+    const card = within(dialog).getByTestId('your-access')
+    expect([...card.querySelectorAll('.flex-wrap > span')].map(t => t.textContent)).toEqual([
+      'Dashboard', 'Command Center', 'Workspace', 'New Inquiry', 'New RFQ', 'Rate Check', 'Inquiry List', 'Rate List', 'Operations',
+      'Customers', 'KYC Form', 'Schedules', 'Track & Trace', 'Profile',
+      '/new customer', '/new inquiry', '/follow up', '/new task', '/quote', '/lookup', '/complete', '/new booking',
+      'inquiry:create', 'inquiry:complete', 'inquiry:view', 'followup:create', 'followup:view', 'task:create', 'task:complete',
+      'quote:create', 'quote:send', 'quote:confirm', 'quote:reject', 'customer:create',
+      'kyc:send', 'booking:create', 'booking:view',
+    ])
+    expect(within(dialog).queryByText('Customer Service (CS)')).not.toBeInTheDocument()
   })
 })
 
 describe('Sign Out', () => {
   it('signs out from the expanded sidebar', async () => {
-    const { user, onSignOut } = renderSidebar('Admin')
+    const { user, onSignOut } = renderSidebar(ALL_FEATURES)
     await user.click(item('Sign Out'))
     expect(onSignOut).toHaveBeenCalledTimes(1)
   })
 
   it('signs out from the collapsed sidebar', async () => {
-    const { user, onSignOut } = renderSidebar('Admin', true)
+    const { user, onSignOut } = renderSidebar(ALL_FEATURES, true)
     await user.click(item('Sign Out'))
     expect(onSignOut).toHaveBeenCalledTimes(1)
   })

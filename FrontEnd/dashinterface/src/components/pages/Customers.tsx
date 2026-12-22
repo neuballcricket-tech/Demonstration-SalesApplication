@@ -20,6 +20,8 @@ interface CustomersProps {
   /** Resolves once saved; rejects after App has shown the error */
   onUpdateCustomer: (customerName: string, patch: Partial<Omit<Customer, 'id'>>) => Promise<void>
   onFlash: (msg: string) => void
+  /** Whether the user may edit customers (customer.edit E): the Edit button is left out otherwise */
+  canEdit: boolean
 }
 
 interface CustomerRow extends Customer {
@@ -43,7 +45,7 @@ const TD = 'px-2 py-3 align-middle'
 // Order tiers Key Account → Regular → Walk-in when sorting.
 const TIER_ORDER: Record<CustomerTier, number> = { 'Key Account': 0, 'Regular': 1, 'Walk-in': 2 }
 
-export default function Customers({ inquiries, customers, onUpdateCustomer, onFlash }: CustomersProps) {
+export default function Customers({ inquiries, customers, onUpdateCustomer, onFlash, canEdit }: CustomersProps) {
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null)
   const rows = useMemo<CustomerRow[]>(() => {
     // Aggregate inquiry stats per customer name (case-insensitive).
@@ -171,10 +173,12 @@ export default function Customers({ inquiries, customers, onUpdateCustomer, onFl
                   </td>
                   <td className={cn(TD, 'text-fg-muted')}>{c.lastContact || '-'}</td>
                   <td className={TD}>
-                    <Tooltip content="Edit Customer">
-                      <Button size="sm" className="w-7 px-0" icon={<Edit3 size={12} aria-hidden="true" />}
-                        aria-label={`Edit customer ${c.name}`} onClick={() => setEditingCustomer(c)} />
-                    </Tooltip>
+                    {canEdit && (
+                      <Tooltip content="Edit Customer">
+                        <Button size="sm" className="w-7 px-0" icon={<Edit3 size={12} aria-hidden="true" />}
+                          aria-label={`Edit customer ${c.name}`} onClick={() => setEditingCustomer(c)} />
+                      </Tooltip>
+                    )}
                   </td>
                 </tr>
               )

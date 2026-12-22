@@ -61,9 +61,11 @@ interface RecordRateProps {
   linerList: LinerRecord[]
   /** A carrier upload to open straight away (a link from the chat): AI Upload opens on its review. */
   openUploadId?: number
+  /** May record NAC rates (rate.nac E): the NAC rate type is left out otherwise */
+  canRecordNac: boolean
 }
 
-export default function RecordRate({ onFlash, onGoBack, linerList, openUploadId }: RecordRateProps) {
+export default function RecordRate({ onFlash, onGoBack, linerList, openUploadId, canRecordNac }: RecordRateProps) {
   // Mode: edit form or review summary
   const [mode, setMode] = useState<'edit' | 'review'>('edit')
   // Rate type
@@ -340,7 +342,7 @@ export default function RecordRate({ onFlash, onGoBack, linerList, openUploadId 
         <div className="mb-4 flex flex-col gap-1">
           <span id="rr-rate-type-label" className={labelClass}>Rate Type<span aria-hidden="true" className="ml-0.5 text-danger">*</span></span>
           <div role="group" aria-labelledby="rr-rate-type-label" aria-description="Required" className="flex flex-wrap gap-2">
-            {(['Tariff Rate', 'Contracted', 'NAC'] as RateSourceType[]).map(t => (
+            {(['Tariff Rate', 'Contracted', ...(canRecordNac ? ['NAC'] : [])] as RateSourceType[]).map(t => (
               <Button
                 key={t}
                 size="sm"

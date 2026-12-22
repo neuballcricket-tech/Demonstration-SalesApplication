@@ -17,8 +17,9 @@ import {
   Dashboard, ChatAssistant, InquiryList, RateList, Followups, Customers, Quotations, Shipments, KYCForm,
   Workspace, BookingList, NewInquiry, RfqNew, RecordRate, RateCheck, Schedules, TrackAndTrace, Profile,
 } from './pages'
-import { PageNotFound, NoRateCheck } from './fallbacks'
+import { AccessRefused, PageNotFound, NoRateCheck } from './fallbacks'
 import type { Flash, RateCheckContext } from './types'
+import type { Level } from '../lib/access'
 import type { SalesRecordActions } from './actions/salesRecords'
 import type { BookingActions } from './actions/bookings'
 import type { InquiryActions } from './actions/inquiries'
@@ -77,6 +78,7 @@ export type RoutesContext = SalesRecordActions & BookingActions & InquiryActions
   leaveRateCheck: (step?: string) => void
   setConfirmingSignOut: Dispatch<SetStateAction<boolean>>
   canAccessPage: (page: PageId) => boolean
+  can: (feature: string, level: Level) => boolean
 }
 
 // The <Routes> in App's <main>: one route per page at /<page id>. A plain function called in App's
@@ -96,7 +98,7 @@ export function renderRoutes(ctx: RoutesContext) {
     setKycPendingClients, kycRequests, setKycRequests, hsCodes, packageTypes,
     completedRateRequests, unsentQuotations, sentQuotations,
     acceptedQuotations, loadWorkspaceLists, searchParams, keepWorkspaceStep, contactPersonList, activeEmployee,
-    addInquiry, rateCheckContext, leaveRateCheck, quotationStep, setConfirmingSignOut, canAccessPage,
+    addInquiry, rateCheckContext, leaveRateCheck, quotationStep, setConfirmingSignOut, canAccessPage, can,
   } = ctx
 
   const renderPage = (page: PageId) => {
@@ -110,6 +112,7 @@ export function renderRoutes(ctx: RoutesContext) {
             missingItems={missingItems}
             quotes={quotes}
             onGoTo={navigateTo}
+            canGoTo={canAccessPage}
           />
         )
       case 'chat':
@@ -178,11 +181,17 @@ export function renderRoutes(ctx: RoutesContext) {
           />
         )
       case 'customers':
-        return <Customers inquiries={inquiries} customers={customers} onUpdateCustomer={updateCustomer} onFlash={flash} />
+        return <Customers inquiries={inquiries} customers={customers} onUpdateCustomer={updateCustomer} onFlash={flash} canEdit={can('customer.edit', 'E')} />
       case 'kyc':
         return <KYCForm customers={customers} onFlash={flash} />
       case 'schedules':
-        return <Schedules onFlash={flash} linerList={linerList} linersLoaded={linersLoaded} />
+        return (
+          <Schedules
+            onFlash={flash} linerList={linerList} linersLoaded={linersLoaded}
+            canSaveSchedules={can('inquiry.capture', 'E') || can('rate.spot', 'E')}
+            canEditAdhocRates={can('rate.manage', 'E')}
+          />
+        )
       case 'tracking':
         return <TrackAndTrace onFlash={flash} />
       case 'workspace':
@@ -277,6 +286,7 @@ export function renderRoutes(ctx: RoutesContext) {
             openUploadId={Number(searchParams.get('upload')) || undefined}
             onFlash={flash}
             onGoBack={() => navigateTo('workspace')}
+            canRecordNac={can('rate.nac', 'E')}
           />
         )
       case 'rate-check':
@@ -310,7 +320,7 @@ export function renderRoutes(ctx: RoutesContext) {
                     key={page}
                     path={pagePath(page)}
                     caseSensitive
-                    element={canAccessPage(page) ? renderPage(page) : <Navigate to={pagePath('dashboard')} replace />}
+                    element={canAccessPage(page) ? renderPage(page) : <AccessRefused page={page} flash={flash} />}
                   />
                 ))}
                 <Route path="*" element={<PageNotFound />} />

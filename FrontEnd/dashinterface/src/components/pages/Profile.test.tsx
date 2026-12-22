@@ -15,6 +15,8 @@ describe('Profile', () => {
           activeRole: 'Sales',
           hasPermission: () => true,
           canAccessPage: () => true,
+          features: {},
+          can: () => true,
         }}
       >
         <Profile onLogout={onLogout} />

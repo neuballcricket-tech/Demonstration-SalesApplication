@@ -6,10 +6,11 @@ import { Button, LoadingState, Modal, Toast, type ToastMessage } from './compone
 import Login from './components/pages/Login'
 import { loginErrorMessage } from './components/pages/loginMessages'
 import AuthCallback from './components/pages/AuthCallback'
+import NoAccess from './components/pages/NoAccess'
 import { CS_STEPS, ROLE_STEP_MAP } from './components/pages/workspace/steps'
 import {
   PAGE_IDS, PAGE_LABELS, pagePath, nowStamp,
-  EMPLOYEES, EMPLOYEE_ROLE_MAP, BACKEND_EMPLOYEE_ID, ROLE_ACTIONS, ROLE_LABELS,
+  EMPLOYEES, EMPLOYEE_ROLE_MAP, BACKEND_EMPLOYEE_ID, ROLE_LABELS,
   WORKFLOW_STAGES,
   type PageId, type Inquiry, type Task, type Followup, type Customer,
   type Quote, type Shipment, type Booking,
@@ -18,6 +19,7 @@ import {
   type LinerRecord, type CompletedRateRequest,
 } from './types'
 import { RoleContext, type RoleContextValue } from './RoleContext'
+import { ACTION_NEEDS, LOAD_NEEDS, PAGE_NEEDS, allows, can, hasAnyAccess, type Features } from './lib/access'
 // Mock data removed - all state is now driven by the backend API
 import {
   apiGetClientsDb, apiGetKycPendingClients, type KycPendingClient,
@@ -46,8 +48,8 @@ import type { RateCheckContext } from './app/types'
 // The stage an inquiry is in while each kind of rate check is open on it
 const RATE_CHECK_STAGE: Record<RateCheckContext['variant'], WorkflowStage> = { 'cs-sales': 'rate-check', procurement: 'procurement-request' }
 
-// Phase 1 roles from /auth/me, first match wins; Phase 3 replaces this with feature checks (can()).
-// CL Synergy role codes → the app's views, in priority order. MGT has no view of its own yet (Phase 3).
+// CL Synergy role codes → the app's views (labels, Workspace steps), in priority order. What the user may do
+// comes from the features in /auth/me (src/lib/access.ts), not from the view. MGT has no view of its own yet.
 const BACKEND_ROLE_ORDER: [string, UserRole][] = [
   ['SADM', 'Admin'], ['ADM', 'Admin'],
   ['PRH', 'Procurement'], ['PRL', 'Procurement'], ['PR', 'Procurement'],
@@ -66,22 +68,33 @@ function roleFromBackend(primary: string | null | undefined, roles: string[] | u
 interface Session {
   employee: Employee
   role: UserRole
+  features: Features
 }
 
 /** The signed-in employee as the rest of the app sees them; no matching role falls back to CS, as before. */
 function sessionFromMe(me: Me, fallbackRole: UserRole = 'CS'): Session {
   const role = roleFromBackend(me.primary_role, me.roles) ?? fallbackRole
-  return { employee: { id: me.emp_id, name: me.name, role: ROLE_LABELS[role] }, role }
+  return { employee: { id: me.emp_id, name: me.name, role: ROLE_LABELS[role] }, role, features: me.features }
 }
 
 export default function App() {
   // Who is signed in: found from the refresh cookie on start, or set by a sign-in. Never stored by the app.
   const [session, setSession] = useState<Session | null>(null)
   const [loginMessage, setLoginMessage] = useState<string | null>(null)
+  const features: Features = session?.features ?? {}
 
-  const loadAppData = () => {
+  // Runs a load only when the user may see its list; a skipped one is left empty and is not a failure.
+  const loadIf = (f: Features, need: string, load: () => Promise<string[]>, empty: () => void): Promise<string[]> => {
+    if (allows(f, need)) return load()
+    empty()
+    return Promise.resolve([])
+  }
+
+  // Takes the user's features: called as a session starts, before the render that holds it
+  const loadAppData = (f: Features) => {
     // Load clients + liners in parallel, then use both to map booking records
-    const clientsAndBookings = Promise.all([apiGetClientsDb(), apiGetLiners()])
+    const noClients: Awaited<ReturnType<typeof apiGetClientsDb>> = []
+    const clientsAndBookings = Promise.all([allows(f, LOAD_NEEDS.clients) ? apiGetClientsDb() : Promise.resolve(noClients), apiGetLiners()])
       .then(([cl, liners]) => {
         setClientList(cl)
         setLinerList(liners)
@@ -98,30 +111,30 @@ export default function App() {
           kyc_status:    r.kyc_completed ? 'approved' as const : 'not_started' as const,
         })))
 
-        return fetchWorkspaceBookings().then(
+        return loadIf(f, LOAD_NEEDS.bookings, () => fetchWorkspaceBookings().then(
           ({ merge, failed }) => { setBookings(merge([], cl, liners)); return failed },
           loadFailed('loadAppData', 'bookings'),
-        )
+        ), () => setBookings([]))
       }, loadFailed('loadAppData', 'clients and carriers'))
 
-    const inquiriesLoad = tryLoad('loadAppData', 'inquiries', apiFetchAllInquiries().then(rows => {
+    const inquiriesLoad = loadIf(f, LOAD_NEEDS.inquiries, () => tryLoad('loadAppData', 'inquiries', apiFetchAllInquiries().then(rows => {
       // The backend may return the nested format (InquiryDetailResponse[]) or the legacy flat format (InquiryRow[]).
       // Detect by checking whether the first item has a commodities array.
       const mapped = (rows.length > 0 && 'commodities' in rows[0]) ? mapInquiryResponses(rows) : mapInquiryRows(rows as unknown as Parameters<typeof mapInquiryRows>[0])
       setInquiries(mapped)
-    }))
+    })), () => setInquiries([]))
     void inquiriesLoad.then(() => setInitState('ready'))
 
     reportLoadFailures([
       clientsAndBookings,
-      tryLoad('loadAppData', 'the KYC queue', apiGetKycPendingClients().then(setKycPendingClients)),
-      tryLoad('loadAppData', 'KYC requests', apiGetKycRequests().then(setKycRequests)),
-      tryLoad('loadAppData', 'HS codes', apiGetHsCodes().then(setHsCodes)),
-      tryLoad('loadAppData', 'package types', apiGetPackageTypes().then(setPackageTypes)),
+      loadIf(f, LOAD_NEEDS.kycPending, () => tryLoad('loadAppData', 'the KYC queue', apiGetKycPendingClients().then(setKycPendingClients)), () => setKycPendingClients([])),
+      loadIf(f, LOAD_NEEDS.kycRequests, () => tryLoad('loadAppData', 'KYC requests', apiGetKycRequests().then(setKycRequests)), () => setKycRequests([])),
+      loadIf(f, LOAD_NEEDS.hsCodes, () => tryLoad('loadAppData', 'HS codes', apiGetHsCodes().then(setHsCodes)), () => setHsCodes([])),
+      loadIf(f, LOAD_NEEDS.packageTypes, () => tryLoad('loadAppData', 'package types', apiGetPackageTypes().then(setPackageTypes)), () => setPackageTypes([])),
       inquiriesLoad,
       // Workspace lists (employee-scoped endpoints)
-      loadWorkspaceLists('loadAppData', false),
-    ], loadAppData)
+      loadWorkspaceLists('loadAppData', false, f),
+    ], () => loadAppData(f))
   }
 
   // A failed load must not look like an empty list (APP-05): once the loads settle, one error toast
@@ -137,21 +150,23 @@ export default function App() {
 
   // Completed rate requests and quotations for the Workspace steps. App keeps them, so they survive leaving Workspace.
   // Resolves to the names of the lists that failed; reports them itself unless the caller does.
-  const loadWorkspaceLists = (caller: string, report = true): Promise<string[]> => {
+  const loadWorkspaceLists = (caller: string, report = true, f: Features = features): Promise<string[]> => {
     const failed = Promise.all([
-      tryLoad(caller, 'completed rate requests', apiFetchCompletedRateRequests().then(res => setCompletedRateRequests(res.requests))),
-      tryLoad(caller, 'unsent quotations', apiGetUnsentQuotations().then(setUnsentQuotations)),
-      tryLoad(caller, 'sent quotations', apiGetSentQuotations().then(setSentQuotations)),
-      tryLoad(caller, 'accepted quotations', apiGetAcceptedQuotations().then(setAcceptedQuotations)),
+      loadIf(f, LOAD_NEEDS.completedRateRequests, () => tryLoad(caller, 'completed rate requests', apiFetchCompletedRateRequests().then(res => setCompletedRateRequests(res.requests))), () => setCompletedRateRequests([])),
+      loadIf(f, LOAD_NEEDS.unsentQuotations, () => tryLoad(caller, 'unsent quotations', apiGetUnsentQuotations().then(setUnsentQuotations)), () => setUnsentQuotations([])),
+      loadIf(f, LOAD_NEEDS.sentQuotations, () => tryLoad(caller, 'sent quotations', apiGetSentQuotations().then(setSentQuotations)), () => setSentQuotations([])),
+      loadIf(f, LOAD_NEEDS.acceptedQuotations, () => tryLoad(caller, 'accepted quotations', apiGetAcceptedQuotations().then(setAcceptedQuotations)), () => setAcceptedQuotations([])),
     ]).then(results => results.flat())
-    if (report) reportLoadFailures([failed], () => { void loadWorkspaceLists(caller) })
+    if (report) reportLoadFailures([failed], () => { void loadWorkspaceLists(caller, true, f) })
     return failed
   }
 
   const startSession = (next: Session) => {
     setSession(next)
     setLoginMessage(null)
-    loadAppData()   // shows the app once the inquiries arrive
+    // shows the app once the inquiries arrive; a user with no access gets the no-access screen and loads nothing
+    if (hasAnyAccess(next.features)) loadAppData(next.features)
+    else setInitState('ready')
   }
 
   // Dev login (test accounts, AUTH_MODE=dev-bypass): signs in to the backend as the employee the test
@@ -161,7 +176,7 @@ export default function App() {
     const testRole = EMPLOYEE_ROLE_MAP[empId] ?? 'CS'
     if (backendId === undefined) {
       apiSignOut()
-      startSession({ employee: EMPLOYEES.find(e => e.id === empId) ?? EMPLOYEES[0], role: testRole })
+      startSession({ employee: EMPLOYEES.find(e => e.id === empId) ?? EMPLOYEES[0], role: testRole, features: {} })
       return
     }
     try {
@@ -222,15 +237,14 @@ export default function App() {
   const activeEmployeeId = activeEmployee.id
   const activeRole: UserRole = session?.role ?? 'CS'
 
-  // TEST BRANCH: all pages accessible regardless of role
-  const canAccessPage = (_page: PageId) => true
+  const canAccessPage = (page: PageId) => allows(features, PAGE_NEEDS[page])
 
   const navigateTo = (page: PageId) => {
     if (canAccessPage(page)) {
       navigate(pagePath(page))
     } else {
       navigate(pagePath('dashboard'))
-      flash(`Access denied: ${PAGE_LABELS[page]} requires ${ROLE_LABELS[activeRole]} does not have access`)
+      flash(`You don't have access to ${PAGE_LABELS[page]}.`)
     }
   }
 
@@ -359,20 +373,20 @@ export default function App() {
   const referenceLists = useRef({ clientList, linerList })
   useEffect(() => { referenceLists.current = { clientList, linerList } }, [clientList, linerList])
   const refreshBookings = (): Promise<string[]> =>
-    fetchWorkspaceBookings().then(
+    loadIf(features, LOAD_NEEDS.bookings, () => fetchWorkspaceBookings().then(
       ({ merge, failed }) => {
         setBookings(prev => merge(prev, referenceLists.current.clientList, referenceLists.current.linerList))
         return failed
       },
       loadFailed('refreshData', 'bookings'),
-    )
+    ), () => setBookings([]))
 
   const refreshData = () => {
     reportLoadFailures([
-      tryLoad('refreshData', 'inquiries', apiFetchAllInquiries().then(rows => {
+      loadIf(features, LOAD_NEEDS.inquiries, () => tryLoad('refreshData', 'inquiries', apiFetchAllInquiries().then(rows => {
         const mapped = (rows.length > 0 && 'commodities' in rows[0]) ? mapInquiryResponses(rows) : mapInquiryRows(rows as unknown as Parameters<typeof mapInquiryRows>[0])
         setInquiries(mapped)
-      })),
+      })), () => setInquiries([])),
       refreshBookings(),
       loadWorkspaceLists('refreshData', false),
     ], refreshData)
@@ -484,7 +498,7 @@ export default function App() {
     createHouseBl, updateCustomerKyc, autoAdvanceForCustomer, logActivity, startRateCheck, kycPendingClients,
     setKycPendingClients, kycRequests, setKycRequests, completedRateRequests, unsentQuotations, sentQuotations,
     acceptedQuotations, loadWorkspaceLists, searchParams, keepWorkspaceStep, contactPersonList, activeEmployee,
-    addInquiry, rateCheckContext, leaveRateCheck, quotationStep, setConfirmingSignOut, canAccessPage,
+    addInquiry, rateCheckContext, leaveRateCheck, quotationStep, setConfirmingSignOut, canAccessPage, can: (feature, level) => can(features, feature, level),
     hsCodes, packageTypes,
   }
 
@@ -515,12 +529,18 @@ export default function App() {
   const roleCtx: RoleContextValue = {
     activeEmployee,
     activeRole,
-    hasPermission: (action) => ROLE_ACTIONS[activeRole].includes(action),
+    features,
+    can: (feature, level) => can(features, feature, level),
+    hasPermission: (action) => allows(features, ACTION_NEEDS[action]),
     canAccessPage,
   }
 
   if (!session) {
     return <Login onDevLogin={handleDevLogin} message={loginMessage} />
+  }
+
+  if (!hasAnyAccess(features)) {
+    return <NoAccess name={activeEmployee.name} onSignOut={handleLogout} />
   }
 
   return (
@@ -533,7 +553,7 @@ export default function App() {
         />
 
         <div className="flex flex-1 overflow-hidden print:block">
-          <Sidebar current={currentPage} activeRole={activeRole} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(c => !c)} onSignOut={() => setConfirmingSignOut(true)} />
+          <Sidebar current={currentPage} features={features} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(c => !c)} onSignOut={() => setConfirmingSignOut(true)} />
           <main className={`min-w-0 flex-1 bg-canvas print:overflow-visible print:p-0 ${currentPage === 'workspace' ? 'overflow-hidden' : 'overflow-y-auto px-8.5 py-7'}`}>
             {/* Keyed so that leaving a page unmounts it at once, also while the next one is loading */}
             <Suspense key={currentPage} fallback={<LoadingState />}>

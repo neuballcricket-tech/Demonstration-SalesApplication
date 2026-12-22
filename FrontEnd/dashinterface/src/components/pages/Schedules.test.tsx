@@ -46,10 +46,10 @@ const LINERS: LinerRecord[] = [
 ]
 
 /** The liner list comes from App: `linersLoaded` stays false until App's fetch succeeds. */
-function renderPage({ linerList = LINERS, linersLoaded = true }: { linerList?: LinerRecord[]; linersLoaded?: boolean } = {}) {
+function renderPage({ linerList = LINERS, linersLoaded = true, canSave = true, canEditRates = true }: { linerList?: LinerRecord[]; linersLoaded?: boolean; canSave?: boolean; canEditRates?: boolean } = {}) {
   const onFlash = vi.fn()
   const page = (liners: LinerRecord[], loaded: boolean) =>
-    <I18nProvider locale="en-GB"><Schedules onFlash={onFlash} linerList={liners} linersLoaded={loaded} /></I18nProvider>
+    <I18nProvider locale="en-GB"><Schedules onFlash={onFlash} linerList={liners} linersLoaded={loaded} canSaveSchedules={canSave} canEditAdhocRates={canEditRates} /></I18nProvider>
   const { rerender } = render(page(linerList, linersLoaded))
   return { onFlash, user: userEvent.setup({ delay: null }), rerenderLiners: (liners: LinerRecord[]) => rerender(page(liners, true)) }
 }
@@ -317,8 +317,8 @@ describe('Search Schedules tab', () => {
 })
 
 describe('Search Schedules results', () => {
-  async function searchResults() {
-    const page = renderPage()
+  async function searchResults(rights: { canSave?: boolean; canEditRates?: boolean } = {}) {
+    const page = renderPage(rights)
     const { user } = page
     await user.click(screen.getAllByRole('button', { name: 'Search Schedules' })[0])
     await typePort(user, 'Origin', 'LKCMB')
@@ -330,6 +330,14 @@ describe('Search Schedules results', () => {
   }
   // Sorted by departure: CMA CGM (12 Dec) first, then MSC (14 Dec)
   const CMA = 'CMA CGM JULES VERNE / 0FL5'
+
+  it('offers saving and adhoc rates only to those who may make them', async () => {
+    await searchResults({ canSave: false, canEditRates: false })
+    expect(screen.queryByRole('button', { name: /Selected$/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: `Select ${CMA}` })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: `Input Rate for ${CMA}` })).not.toBeInTheDocument()
+    expect(screen.getByText(CMA.split(' ')[0] + ' ' + CMA.split(' ')[1])).toBeInTheDocument()
+  })
   const MSC = 'MSC MSC GULSUN / FA248W'
   const row = (name: string) => screen.getByRole('checkbox', { name: `Select ${name}` }).closest('tr')!
 

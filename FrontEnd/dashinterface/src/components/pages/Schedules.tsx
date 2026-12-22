@@ -419,6 +419,10 @@ interface SchedulesProps {
   linerList: LinerRecord[]
   /** False until App has loaded the liners (and when that failed), so the no-SCAC warning waits for real data. */
   linersLoaded: boolean
+  /** May save searched schedules (inquiry.capture E or rate.spot E) */
+  canSaveSchedules: boolean
+  /** May input, edit and delete adhoc rates (rate.manage E) */
+  canEditAdhocRates: boolean
 }
 
 /** Liner filter fallback: SCACs for liners stored without one, and the whole list when no liner has a SCAC. */
@@ -431,7 +435,7 @@ const COMMON_SCHEDULE_LINERS = [
   { name: 'Evergreen', scac: 'EGLV' },
 ]
 
-export default function Schedules({ onFlash, linerList, linersLoaded }: SchedulesProps) {
+export default function Schedules({ onFlash, linerList, linersLoaded, canSaveSchedules, canEditAdhocRates }: SchedulesProps) {
   const [activeTab, setActiveTab] = useState<'rates' | 'search'>('rates')
 
   // ====================================================================
@@ -698,7 +702,7 @@ export default function Schedules({ onFlash, linerList, linersLoaded }: Schedule
                 <Loader2 size={14} aria-hidden="true" className="animate-spin" /> Updating results...
               </div>
             )}
-            <ScheduleSearchTable data={searchResults} linerList={linerList} onFlash={onFlash} />
+            <ScheduleSearchTable data={searchResults} linerList={linerList} onFlash={onFlash} canSave={canSaveSchedules} canEditRates={canEditAdhocRates} />
           </>
         )}
         {!searchSearched && !searchLoading && (

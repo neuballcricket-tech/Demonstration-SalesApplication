@@ -167,9 +167,10 @@ type EditDraft = {
 
 export default function InquiryList({ inquiries, followups, customers, quotes, linerList, hsCodes = [], onCompleteById, onUpdateCustomer, onAddFollowup, onFlash, onPatchInquiry, onDeleteInquiry }: InquiryListProps) {
   const commodityItems: ComboBoxItem[] = useMemo(() => hsCodes.map(r => ({ value: r.description, label: r.description, description: r.hscode })), [hsCodes])
-  const { hasPermission, activeEmployee, activeRole } = useRole()
+  const { hasPermission, activeEmployee, activeRole, can } = useRole()
   const isProcurement = activeRole === 'Procurement'
   const canComplete = hasPermission('inquiry:complete')
+  const canChange = can('inquiry.capture', 'E')      // edit and delete, as the backend checks
   const canFollowup = hasPermission('followup:create')
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null)
   const [followupNote, setFollowupNote] = useState('')
@@ -578,19 +579,23 @@ export default function InquiryList({ inquiries, followups, customers, quotes, l
                             disabled={!canFollowup}
                             onClick={() => openFollowup(i)}
                           />
-                          <IconAction
-                            label={i.inq_id ? 'Edit Inquiry' : 'Edit Inquiry (not saved to backend)'}
-                            icon={<Edit3 size={14} aria-hidden="true" />}
-                            disabled={!i.inq_id}
-                            onClick={() => openEdit(i)}
-                          />
-                          <IconAction
-                            label={i.inq_id ? 'Delete Inquiry' : 'Not saved to backend'}
-                            icon={<Trash2 size={14} aria-hidden="true" />}
-                            className="text-danger"
-                            disabled={!i.inq_id}
-                            onClick={() => i.inq_id && setConfirmDeleteId(i.id)}
-                          />
+                          {canChange && (
+                            <>
+                              <IconAction
+                                label={i.inq_id ? 'Edit Inquiry' : 'Edit Inquiry (not saved to backend)'}
+                                icon={<Edit3 size={14} aria-hidden="true" />}
+                                disabled={!i.inq_id}
+                                onClick={() => openEdit(i)}
+                              />
+                              <IconAction
+                                label={i.inq_id ? 'Delete Inquiry' : 'Not saved to backend'}
+                                icon={<Trash2 size={14} aria-hidden="true" />}
+                                className="text-danger"
+                                disabled={!i.inq_id}
+                                onClick={() => i.inq_id && setConfirmDeleteId(i.id)}
+                              />
+                            </>
+                          )}
                         </div>
                       )}
                     </td>

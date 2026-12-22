@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { todayISO, type Inquiry, type MissingItem, type Quote, type Task } from '../../types'
+import { todayISO, type Inquiry, type MissingItem, type PageId, type Quote, type Task } from '../../types'
 import Dashboard from './Dashboard'
 
 // Recharts needs a measured container, which jsdom has not. The stand-ins expose what the page passes to it.
@@ -44,9 +44,9 @@ const TASKS = [
 const MISSING = [{ id: 'M1', cutoff_date: day(-1) }, { id: 'M2' }] as MissingItem[]
 const QUOTES = [{ status: 'Awaiting Approval' }, { status: 'Awaiting Approval' }, { status: 'Confirmed' }] as Quote[]
 
-function renderPage(inquiries = INQUIRIES) {
+function renderPage(inquiries = INQUIRIES, canGoTo: (page: PageId) => boolean = () => true) {
   const onGoTo = vi.fn()
-  render(<Dashboard inquiries={inquiries} tasks={TASKS} followups={[]} missingItems={MISSING} quotes={QUOTES} onGoTo={onGoTo} />)
+  render(<Dashboard inquiries={inquiries} tasks={TASKS} followups={[]} missingItems={MISSING} quotes={QUOTES} onGoTo={onGoTo} canGoTo={canGoTo} />)
   return { user: userEvent.setup({ delay: null }), onGoTo }
 }
 
@@ -99,6 +99,12 @@ describe('Dashboard', () => {
     await user.click(screen.getByRole('button', { name: 'New Inquiry' }))
     await user.click(screen.getByRole('button', { name: 'View all' }))
     expect(onGoTo.mock.calls).toEqual([['chat'], ['inquiry-list']])
+  })
+
+  it('offers New Inquiry and View all only to those who may open where they lead', () => {
+    renderPage(INQUIRIES, page => page !== 'chat' && page !== 'inquiry-list')
+    expect(screen.queryByRole('button', { name: 'New Inquiry' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'View all' })).not.toBeInTheDocument()
   })
 
   it('shows zeros when there are no inquiries', () => {

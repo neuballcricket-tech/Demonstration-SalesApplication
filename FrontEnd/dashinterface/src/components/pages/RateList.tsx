@@ -276,8 +276,10 @@ interface RateListProps {
 }
 
 export default function RateList({ onFlash, linerList }: RateListProps) {
-  const { activeRole } = useRole()
+  const { activeRole, can } = useRole()
   const isRestrictedRole = activeRole === 'CS' || activeRole === 'Sales'
+  // What the server checks on a change (a note too): NAC rates need the NAC right, the others rate.manage
+  const mayChange = (r: UnifiedRate) => can(r.source_type === 'NAC' ? 'rate.nac' : 'rate.manage', 'E')
 
   // ---- Data state ----
   const [rates, setRates] = useState<UnifiedRate[]>([])
@@ -530,9 +532,11 @@ export default function RateList({ onFlash, linerList }: RateListProps) {
                           icon={<Eye size={14} aria-hidden="true" />}
                           onClick={() => { setRemarkFocused(false); setRemarkText(r.remark ?? ''); setViewing(r) }}
                         />
-                        <IconAction label="Add Note" icon={<MessageSquarePlus size={14} aria-hidden="true" />} onClick={() => openNote(r)} />
-                        {!isRestrictedRole && (
-                          <IconAction label="Edit Rate" icon={<Pencil size={14} aria-hidden="true" />} onClick={() => openEdit(r)} />
+                        {mayChange(r) && (
+                          <>
+                            <IconAction label="Add Note" icon={<MessageSquarePlus size={14} aria-hidden="true" />} onClick={() => openNote(r)} />
+                            <IconAction label="Edit Rate" icon={<Pencil size={14} aria-hidden="true" />} onClick={() => openEdit(r)} />
+                          </>
                         )}
                       </div>
                     </td>
@@ -564,7 +568,8 @@ export default function RateList({ onFlash, linerList }: RateListProps) {
             </div>
           )}
 
-          {/* Add / Edit Note section */}
+          {/* Add / Edit Note section: only for those who may change the rate */}
+          {mayChange(viewing) && (
           <div className="flex flex-col gap-2 border-0 border-t border-line-soft pt-3.5">
             <Field label={viewing.remark ? 'Edit Note' : 'Add Note'}>
               {ids => (
@@ -590,11 +595,12 @@ export default function RateList({ onFlash, linerList }: RateListProps) {
               </Button>
             </div>
           </div>
+          )}
         </Modal>
       )}
 
-      {/* Edit modal - Procurement/Admin only */}
-      {editing && !isRestrictedRole && (
+      {/* Edit modal: only for those who may change the rate */}
+      {editing && mayChange(editing) && (
         <Modal
           isOpen
           onClose={closeEdit}

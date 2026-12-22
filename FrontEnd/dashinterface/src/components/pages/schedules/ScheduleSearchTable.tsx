@@ -43,10 +43,14 @@ function AdhocRateSummary({ rates }: { rates: AdhocRateFields[] }) {
 }
 
 /** Schedule search results (INTTRA live search): save selected schedules, and input, edit or delete adhoc rates per row. */
-export default function ScheduleSearchTable({ data, linerList, onFlash }: {
+export default function ScheduleSearchTable({ data, linerList, onFlash, canSave, canEditRates }: {
   data: OceanSchedule[]
   linerList: LinerRecord[]
   onFlash: (msg: string) => void
+  /** May save schedules: without it there is nothing to select for */
+  canSave: boolean
+  /** May input, edit and delete adhoc rates */
+  canEditRates: boolean
 }) {
   const sorted = useMemo(() => [...data].sort((a, b) => {
     const da = a.originDepartureDate ?? '', db = b.originDepartureDate ?? ''
@@ -207,31 +211,35 @@ export default function ScheduleSearchTable({ data, linerList, onFlash }: {
           {sorted.length} schedule{sorted.length !== 1 ? 's' : ''} found
           {selected.size > 0 && <span className="font-semibold text-primary"> · {selected.size} selected</span>}
         </div>
-        <Button
-          variant="primary"
-          size="sm"
-          icon={<Save size={14} aria-hidden="true" />}
-          isPending={saving}
-          disabled={selected.size === 0}
-          onClick={handleSaveSelected}
-        >
-          Save {selected.size > 0 ? `${selected.size} ` : ''}Selected
-        </Button>
+        {canSave && (
+          <Button
+            variant="primary"
+            size="sm"
+            icon={<Save size={14} aria-hidden="true" />}
+            isPending={saving}
+            disabled={selected.size === 0}
+            onClick={handleSaveSelected}
+          >
+            Save {selected.size > 0 ? `${selected.size} ` : ''}Selected
+          </Button>
+        )}
       </div>
       <div className="overflow-hidden rounded-card border border-line">
         <div className="relative max-h-[540px] overflow-x-auto">
           <table className="w-full border-collapse">
             <thead className="sticky top-0 z-10">
               <tr className="bg-primary">
-                <th className={cn(SEARCH_TH, 'w-8 border-l-0 text-center')}>
-                  <Checkbox
-                    checked={sorted.length > 0 && selected.size === sorted.length}
-                    isIndeterminate={selected.size > 0 && selected.size < sorted.length}
-                    onChange={toggleSelectAll}
-                    aria-label="Select all schedules"
-                    className="flex justify-center"
-                  />
-                </th>
+                {canSave && (
+                  <th className={cn(SEARCH_TH, 'w-8 border-l-0 text-center')}>
+                    <Checkbox
+                      checked={sorted.length > 0 && selected.size === sorted.length}
+                      isIndeterminate={selected.size > 0 && selected.size < sorted.length}
+                      onChange={toggleSelectAll}
+                      aria-label="Select all schedules"
+                      className="flex justify-center"
+                    />
+                  </th>
+                )}
                 {COLS.map(h => (
                   <th key={h} className={cn(SEARCH_TH, (h === 'ADHOC RATES' || h === 'ACTION') && 'text-center')}>{h}</th>
                 ))}
@@ -239,7 +247,7 @@ export default function ScheduleSearchTable({ data, linerList, onFlash }: {
             </thead>
             <tbody ref={tbodyRef}>
               {sorted.length === 0 && (
-                <tr><td colSpan={COLS.length + 1} className="p-0"><EmptyState title="No schedules found." /></td></tr>
+                <tr><td colSpan={COLS.length + (canSave ? 1 : 0)} className="p-0"><EmptyState title="No schedules found." /></td></tr>
               )}
               {sorted.map((s, i) => {
                 const legPorts = extractLegPorts(s.legs)
@@ -247,14 +255,16 @@ export default function ScheduleSearchTable({ data, linerList, onFlash }: {
                 return (
                 <Fragment key={`${s.scac}-${s.vesselName}-${s.voyageNumber}-${i}`}>
                 <tr data-row={i} className={selected.has(i) ? 'bg-primary-subtle' : i % 2 ? 'bg-canvas' : undefined}>
-                  <td className={cn(SEARCH_TD, 'w-8 border-l-0 text-center')}>
-                    <Checkbox
-                      checked={selected.has(i)}
-                      onChange={() => toggleSelected(i)}
-                      aria-label={`Select ${scheduleName(s)}`}
-                      className="flex justify-center"
-                    />
-                  </td>
+                  {canSave && (
+                    <td className={cn(SEARCH_TD, 'w-8 border-l-0 text-center')}>
+                      <Checkbox
+                        checked={selected.has(i)}
+                        onChange={() => toggleSelected(i)}
+                        aria-label={`Select ${scheduleName(s)}`}
+                        className="flex justify-center"
+                      />
+                    </td>
+                  )}
                   <td className={cn(SEARCH_TD, 'font-semibold')}>
                     <div>{s.carrierName || s.scac || '-'}</div>
                     {s.scac && s.carrierName && <div className="font-normal text-fg-muted">{s.scac}</div>}
@@ -304,6 +314,7 @@ export default function ScheduleSearchTable({ data, linerList, onFlash }: {
                   </td>
                   {/* Actions */}
                   <td className={cn(SEARCH_TD, 'text-center whitespace-nowrap')}>
+                    {canEditRates && (
                     <div className="flex justify-center gap-1">
                       <Button
                         size="sm"
@@ -357,11 +368,12 @@ export default function ScheduleSearchTable({ data, linerList, onFlash }: {
                         </Button>
                       ))}
                     </div>
+                    )}
                   </td>
                 </tr>
                 {expandedLegs.has(i) && hasLegs && (
                   <tr className="bg-canvas">
-                    <td colSpan={COLS.length + 1} className="border-b border-line-soft px-4 py-2.5">
+                    <td colSpan={COLS.length + (canSave ? 1 : 0)} className="border-b border-line-soft px-4 py-2.5">
                       <div className="flex flex-col gap-1.5">
                         {/* Port chain summary */}
                         {legPorts.length >= 2 && (
