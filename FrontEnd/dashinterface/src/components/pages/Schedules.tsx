@@ -10,6 +10,8 @@ import { Button, Checkbox, DatePicker, EmptyState, Field, LoadingState, NumberIn
 import { labelClass } from '../ui/controlStyles'
 import { cn } from '../../lib/cn'
 import { formatMoney, lowestWithinCurrency } from '../../lib/money'
+import { AdhocRateSummary } from './schedules/AdhocRateSummary'
+import { useAdhocRates } from './schedules/useAdhocRates'
 import ScheduleSearchTable from './schedules/ScheduleSearchTable'
 
 // ---------------------------------------------------------------------------
@@ -28,7 +30,9 @@ interface RateCell {
 }
 
 interface ScheduleRow {
+  schedule: OceanSchedule
   scheduleId: number
+  existingRates: { container_type: string; rate: number }[]
   linerName: string | null
   vesselName: string | null
   voyageNumber: string | null
@@ -96,6 +100,22 @@ function pivotScheduleData(data: AggregateScheduleRatesResponse): PivotResult {
 
     rows.push({
       scheduleId: s.schedule_id,
+      existingRates: (entry.adhoc_rates ?? []).map(r => ({ container_type: r.container_type, rate: Number(r.rate) })),
+      schedule: {
+        sch_id: s.schedule_id, linId: s.lin_id, scac: s.scac, carrierName: s.liner_name,
+        vesselName: s.vessel_name, voyageNumber: s.voyage_number, serviceName: s.service_name ?? null,
+        imoNumber: s.imo_number ?? null, totalDuration: s.total_duration, scheduleType: s.schedule_type,
+        originUnloc: s.origin_unloc, destinationUnloc: s.destination_unloc,
+        originCityName: s.origin_city_name ?? null, destinationCityName: s.destination_city_name ?? null,
+        originCountry: s.origin_country ?? null, destinationCountry: s.destination_country ?? null,
+        originSubdivision: null, destinationSubdivision: null, originTerminal: null, destinationTerminal: null,
+        originDepartureDate: s.origin_departure_date, destinationArrivalDate: s.destination_arrival_date,
+        terminalCutoff: s.terminal_cutoff ?? null, estimatedTerminalCutoff: s.estimated_terminal_cutoff ?? null,
+        bkCutoff: s.bk_cutoff ?? null, siCutoff: s.si_cutoff ?? null, hazBkCutoff: s.haz_bk_cutoff ?? null,
+        vgmCutoff: s.vgm_cutoff ?? null, reeferCutoff: s.reefer_cutoff ?? null,
+        allowsRORO: s.allows_roro ?? null, allowsBreakbulk: s.allows_breakbulk ?? null,
+        scheduleSource: s.schedule_source ?? null, createdDate: s.created_date ?? null, legs: s.legs ?? null,
+      },
       linerName: s.liner_name ?? null,
       vesselName: s.vessel_name ?? null,
       voyageNumber: s.voyage_number ?? null,
@@ -135,12 +155,15 @@ const GRID_TH = 'border-l border-white/20 px-1 py-1.5 text-center text-label fon
 const GRID_TD = 'border-b border-l border-line-soft px-1 py-1.5 align-middle text-label text-fg'
 const CARD = 'mb-5 flex flex-col gap-3.5 rounded-card border border-line-soft bg-surface p-4'
 
-function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage }: {
+function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage, onFlash }: {
+  onFlash: (msg: string) => void
   rows: ScheduleRow[]
   rateTypes: string[]
   containerTypes: string[]
   emptyMessage?: string
 }) {
+  const schedules = useMemo(() => new Map(rows.map(row => [row.scheduleId, row.schedule])), [rows])
+  const { tbodyRef, savedAdhocData, renderActions, dialogs } = useAdhocRates(schedules, onFlash)
   const [fCarrier, setFCarrier] = useState<Set<string>>(new Set())
   const [fCutoff, setFCutoff] = useState<Set<string>>(new Set())
   const [fOrigin, setFOrigin] = useState<Set<string>>(new Set())
@@ -195,7 +218,7 @@ function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage }: {
     return <EmptyState title={emptyMessage || 'No schedule rates available.'} />
   }
 
-  const SCHED_COL_COUNT = 8
+  const SCHED_COL_COUNT = 10
   const rateCols = rateTypes.length * containerTypes.length
   const totalCols = SCHED_COL_COUNT + rateCols
 
@@ -296,7 +319,7 @@ function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage }: {
                 ))}
               </tr>
               <tr className="bg-primary">
-                {['CARRIER', 'VESSEL / VOYAGE', 'ORIGIN', 'DEST', 'ETD', 'ETA', 'TT', 'CUTOFF'].map((h, i) => (
+                {['CARRIER', 'VESSEL / VOYAGE', 'ORIGIN', 'DEST', 'ETD', 'ETA', 'TT', 'CUTOFF', 'ADHOC RATES', 'ACTION'].map((h, i) => (
                   <th key={h} className={cn(GRID_TH, !['ETD', 'ETA', 'TT', 'CUTOFF'].includes(h) && 'text-left', i === 0 && 'border-l-0')}>{h}</th>
                 ))}
                 {rateTypes.map(rt =>
@@ -309,12 +332,12 @@ function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage }: {
                 )}
               </tr>
             </thead>
-            <tbody>
+            <tbody ref={tbodyRef}>
               {filtered.length === 0 && (
                 <tr><td colSpan={totalCols} className="p-0"><EmptyState title="No schedules match the active filters." /></td></tr>
               )}
               {filtered.map((row, rowIdx) => (
-                <tr key={row.scheduleId} className={rowIdx % 2 ? 'bg-canvas' : undefined}>
+                <tr data-row={row.scheduleId} key={row.scheduleId} className={rowIdx % 2 ? 'bg-canvas' : undefined}>
                   <td className={cn(GRID_TD, 'border-l-0 font-semibold')}>{row.linerName || '-'}</td>
                   <td className={GRID_TD}>
                     <div className="flex items-center gap-1">
@@ -330,6 +353,10 @@ function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage }: {
                     {row.totalDuration != null ? `${row.totalDuration}d` : '-'}
                   </td>
                   <td className={GRID_TD}>{fmtDate(row.bkCutoff)}</td>
+                  <td className={cn(GRID_TD, 'text-center')}>
+                    <AdhocRateSummary rates={[...row.existingRates, ...(savedAdhocData.get(row.scheduleId) ?? [])]} />
+                  </td>
+                  <td className={cn(GRID_TD, 'whitespace-nowrap')}>{renderActions(row.scheduleId)}</td>
                   {rateTypes.map(rt =>
                     containerTypes.map((ct, ctIdx) => {
                       const cell = row.rates[rt]?.[ct]
@@ -363,6 +390,7 @@ function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage }: {
           </table>
         </div>
       </div>
+      {dialogs}
     </div>
   )
 }
@@ -621,7 +649,7 @@ export default function Schedules({ onFlash, linerList, linersLoaded }: Schedule
                 <Loader2 size={14} aria-hidden="true" className="animate-spin" /> Updating results...
               </div>
             )}
-            <PivotRateTable rows={pivot.rows} rateTypes={pivot.rateTypes} containerTypes={pivot.containerTypes} />
+            <PivotRateTable onFlash={onFlash} rows={pivot.rows} rateTypes={pivot.rateTypes} containerTypes={pivot.containerTypes} />
           </>
         )}
         {!searched && !loading && (

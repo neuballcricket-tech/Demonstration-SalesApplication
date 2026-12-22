@@ -22,12 +22,11 @@ export function apiCreateCustomer(data: {
 /** The client fields the backend stores (PATCH /clients/clients/{cli_id}, all optional). */
 export interface ClientPatch {
   name?: string
-  vat_no?: string
-  tin?: string
+  vat_no?: string | null
+  tin?: string | null
   kyc_completed?: boolean
-  addr_street_ln?: string
-  addr_city?: string
-  client_type?: string
+  addr_street_ln?: string | null
+  addr_city?: string | null
 }
 
 export function apiUpdateClient(cliId: number, data: ClientPatch): Promise<Record<string, unknown>> {
@@ -142,14 +141,6 @@ export interface KycRequestRecord {
 /** Fetch all KYC requests with full details - used by Finance for their review queue. */
 export function apiGetKycRequests(): Promise<KycRequestRecord[]> {
   return get<KycRequestRecord[]>('/kyc/kyc-requests/requests')
-}
-
-/**
- * Disabled - the fan-out pattern (one GET /clients/clients/{id}/contacts per client)
- * spams the backend. Returns an empty list until the backend provides a bulk endpoint.
- */
-export function apiGetContactPersons(): Promise<ContactPersonRecord[]> {
-  return Promise.resolve([])
 }
 
 /** One client's contacts (GET /clients/clients/{cli_id}/contacts answers only cpid and name). */

@@ -124,13 +124,13 @@ describe('RateList filters', () => {
     expect(within(dialog).getAllByText('EUR 2,100.00').length).toBeGreaterThan(0)
   })
 
-  it('limits CS and Sales to FAK, Tariff and Spot rates with no edit action', async () => {
+  it('limits CS and Sales to FAK, Tariff Rate, Spot and Adhoc rates with no edit action', async () => {
     const { user } = renderList('CS')
     expect(await screen.findByText('Showing 2 of 3')).toBeInTheDocument()
     expect(ids()).toEqual(['901', '4'])
     expect(screen.queryByRole('button', { name: 'Edit Rate' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /By Rate Type$/ }))
-    expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['All Types', 'FAK', 'Tariff Rate', 'Spot'])
+    expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['All Types', 'FAK', 'Tariff Rate', 'Spot', 'Adhoc'])
   })
 })
 

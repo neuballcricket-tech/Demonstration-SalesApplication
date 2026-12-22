@@ -5,7 +5,7 @@ import {
   type LinerRecord, type TradeLaneRecord, type EmployeeRecord, type ClientRecord,
   type RateSourceType,
 } from '../../types'
-import { apiGetTradeLanes, apiGetEmployeesDb, apiGetClientsDb, apiCreateTariffRate, apiCreateContractedRate, apiCreateNacRate, BACKEND_ACTOR_ID } from '../../api'
+import { apiGetTradeLanes, apiGetEmployeesDb, apiCreateTariffRate, apiCreateContractedRate, apiCreateNacRate, BACKEND_ACTOR_ID } from '../../api'
 import TagInput from '../shared/TagInput'
 import PortCombobox from '../shared/PortCombobox'
 import { BulkTariffUpload } from './recordRate/BulkTariffUpload'
@@ -59,11 +59,12 @@ interface RecordRateProps {
   onFlash: (msg: string, action?: { label: string; onClick: () => void }) => void
   onGoBack: () => void
   linerList: LinerRecord[]
+  clientList: ClientRecord[]
   /** A carrier upload to open straight away (a link from the chat): Excel Upload opens on its review. */
   openUploadId?: number
 }
 
-export default function RecordRate({ onFlash, onGoBack, linerList, openUploadId }: RecordRateProps) {
+export default function RecordRate({ onFlash, onGoBack, linerList, clientList, openUploadId }: RecordRateProps) {
   // Mode: edit form or review summary
   const [mode, setMode] = useState<'edit' | 'review'>('edit')
   // Rate type
@@ -109,7 +110,6 @@ export default function RecordRate({ onFlash, onGoBack, linerList, openUploadId 
   const [tradeLaneList, setTradeLaneList] = useState<TradeLaneRecord[]>([])
   const [tradeLaneStatus, setTradeLaneStatus] = useState<'loading' | 'loaded' | 'error'>('loading')
   const [dbEmployeeList, setDbEmployeeList] = useState<EmployeeRecord[]>([])
-  const [dbClientList, setDbClientList] = useState<ClientRecord[]>([])
 
   useEffect(() => {
     apiGetTradeLanes()
@@ -119,7 +119,6 @@ export default function RecordRate({ onFlash, onGoBack, linerList, openUploadId 
       })
       .catch(() => setTradeLaneStatus('error'))
     apiGetEmployeesDb().then(setDbEmployeeList).catch(() => {})
-    apiGetClientsDb().then(setDbClientList).catch(() => {})
   }, [])
 
   const resetForm = () => {
@@ -220,14 +219,14 @@ export default function RecordRate({ onFlash, onGoBack, linerList, openUploadId 
           special_remark: rrSpecialRemark || undefined,
           client_ids: rrApplicableCustomers.length > 0
             ? rrApplicableCustomers
-                .map(name => dbClientList.find(c => c.name === name)?.cli_id)
+                .map(name => clientList.find(c => c.name === name)?.cli_id)
                 .filter((id): id is number => id !== undefined)
             : undefined,
         }),
       }))
     } else {
       // NAC
-      const cliId = dbClientList.find(c => c.name === rrNacCustomerName)?.cli_id
+      const cliId = clientList.find(c => c.name === rrNacCustomerName)?.cli_id
       jobs = rrNacContainers.filter(c => c.rate !== '').map(nc => ({
         row: nc,
         request: () => apiCreateNacRate({
@@ -295,7 +294,7 @@ export default function RecordRate({ onFlash, onGoBack, linerList, openUploadId 
   // Optional salesperson: the empty choice stays selectable
   const optionalSalesOptions: Option[] = [{ value: '', label: '- Select salesperson -' }, ...salesOptions]
   const serviceLaneItems = uniqueItems(tradeLaneList.map(t => ({ value: t.trln_name })))
-  const clientItems = uniqueItems(dbClientList.map(c => ({ value: c.name })))
+  const clientItems = uniqueItems(clientList.map(c => ({ value: c.name })))
   const toId = (v: string): number | '' => v === '' ? '' : Number(v)
   const tradeLanePlaceholder = tradeLaneStatus === 'loading' ? 'Loading trade lanes…'
     : tradeLaneStatus === 'error' ? 'Could not load trade lanes'
@@ -469,7 +468,7 @@ export default function RecordRate({ onFlash, onGoBack, linerList, openUploadId 
                   {...ids}
                   values={rrApplicableCustomers}
                   onChange={setRrApplicableCustomers}
-                  suggestions={dbClientList.map(c => c.name)}
+                  suggestions={clientList.map(c => c.name)}
                   placeholder="Type to add customers..."
                 />
               )}

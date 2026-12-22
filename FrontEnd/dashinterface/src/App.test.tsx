@@ -2,7 +2,6 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useState } from 'react'
 import App from './App'
 import { renderWithRouter } from './test/router'
 import type { Booking, Inquiry } from './types'
@@ -120,28 +119,9 @@ vi.mock('./components/pages/Schedules', () => ({
   default: ({ linerList, linersLoaded }: { linerList: { name: string }[]; linersLoaded: boolean }) =>
     <p>Schedules liners: {linerList.map(l => l.name).join(', ') || 'none'} ({linersLoaded ? 'loaded' : 'not loaded'})</p>,
 }))
-vi.mock('./components/pages/Customers', async () => {
+vi.mock('./components/pages/Customers', async importOriginal => {
   await customersFile.arrived
-  interface Props {
-    customers: { name: string; location: string; tier: string }[]
-    onUpdateCustomer: (name: string, patch: object) => Promise<void>
-  }
-  return {
-    default: function Customers({ customers, onUpdateCustomer }: Props) {
-      const [saved, setSaved] = useState('')
-      const save = (patch: object) => onUpdateCustomer('Acme', patch).then(() => setSaved('saved'), () => setSaved('not saved'))
-      return (
-        <>
-          <p>Customers page</p>
-          <p data-testid="customers">{customers.map(c => `${c.name}: ${c.location || '-'} ${c.tier}`).join('; ')}</p>
-          <button onClick={() => save({ location: 'Colombo, LK' })}>Move Acme</button>
-          <button onClick={() => save({ location: '', tier: 'Key Account' })}>Make Acme key account</button>
-          <button onClick={() => save({ location: 'Colombo, LK', tier: 'Key Account' })}>Save Acme form as key account</button>
-          <p data-testid="customer-save">{saved}</p>
-        </>
-      )
-    },
-  }
+  return importOriginal<typeof import('./components/pages/Customers')>()
 })
 vi.mock('./components/pages/Dashboard', () => { throw new Error('file not found') })
 vi.mock('./components/pages/Quotations', () => ({ default: () => <p>Quotations page</p> }))
@@ -174,7 +154,7 @@ describe('App page loading', () => {
 
     await user.click(menuItem('Customers'))
     customersFile.arrive()
-    expect(await screen.findByText('Customers page')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Customers' })).toBeInTheDocument()
     expect(menuItem('Customers')).toHaveFocus()
   })
 
@@ -558,7 +538,7 @@ describe('App booking queues and saves', () => {
 
   it('names a booking known only from its release order from the client list when the order has no client name', async () => {
     body['GET /booking-requests/release-orders'] = [{ ro_id: 9, booking_id: 3, inq_id: 41, cli_id: 4, client_name: null, qty: 1, container_type: '20GP' }]
-    body['GET /clients/clients'] = [{ cli_id: 4, name: 'Beta Traders', vat_no: null, credit_limit: null, kyc_completed: true, city: null }]
+    body['GET /clients/clients'] = [{ cli_id: 4, name: 'Beta Traders', vat_no: null, tin: null, credit_limit: null, kyc_completed: true, addr_street_ln: null, addr_city: null, addr_country: null, assigned_to: null, updated_by: null, updated_at: null, emp_id: null, client_type: null, contacts: [], document_submission_deadline: null, country_code: null, postal_code: null, inttra_company_id: null, sea_imports: false, sea_exports: false, trade_lanes: false, forwarding: false, cross_trade: false, air_imports: false, air_exports: false, general_cargo: false, dangerous_goods: false, perishable_goods: false }]
     renderApp()
     const [, , fromOrder] = await shownBookings(3)
     expect(fromOrder).toMatchObject({ id: 'BKG-3', customer_name: 'Beta Traders', container_type: "20'GP" })
@@ -1102,7 +1082,7 @@ describe('App customer updates', () => {
       const path = new URL(url, 'http://localhost').pathname.replace(/^\/api/, '')
       calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined })
       if (method === 'PATCH') return patchResponse()
-      const body = path === '/clients/clients' ? [{ cli_id: 3, name: 'Acme', vat_no: null, credit_limit: null, kyc_completed: false, city: null }] : []
+      const body = path === '/clients/clients' ? [{ cli_id: 3, name: 'Acme', vat_no: null, tin: null, credit_limit: null, kyc_completed: false, addr_street_ln: null, addr_city: null, addr_country: null, assigned_to: null, updated_by: null, updated_at: null, emp_id: null, client_type: null, contacts: [], document_submission_deadline: null, country_code: null, postal_code: null, inttra_company_id: null, sea_imports: false, sea_exports: false, trade_lanes: false, forwarding: false, cross_trade: false, air_imports: false, air_exports: false, general_cargo: false, dangerous_goods: false, perishable_goods: false }] : []
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }))
     sessionStorage.setItem('loggedInEmployeeId', '9')
@@ -1117,49 +1097,43 @@ describe('App customer updates', () => {
     renderApp()
     await screen.findByText('Step: first')
     await user.click(screen.getByRole('link', { name: 'Customers' }))
-    await waitFor(() => expect(screen.getByTestId('customers')).toHaveTextContent('Acme: - Regular'))
-    return user
+    await user.click(await screen.findByRole('button', { name: 'Edit customer Acme' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Edit Customer' }))
+    await user.type(dialog.getByLabelText('City'), 'Colombo')
+    return { user, dialog }
   }
 
-  it('saves a new location to the backend client by id, and keeps fields without a backend column local', async () => {
-    const user = await openCustomers()
-    await user.click(screen.getByRole('button', { name: 'Move Acme' }))
-    await waitFor(() => expect(screen.getByTestId('customer-save')).toHaveTextContent('saved'))
-    expect(calls.filter(c => c.method === 'PATCH')).toEqual([{ method: 'PATCH', path: '/clients/clients/3', body: { addr_city: 'Colombo, LK' } }])
-    expect(calls.some(c => c.path.startsWith('/customers'))).toBe(false)
-    expect(screen.getByTestId('customers')).toHaveTextContent('Acme: Colombo, LK Regular')
-
-    calls.length = 0
-    await user.click(screen.getByRole('button', { name: 'Make Acme key account' }))
-    await waitFor(() => expect(screen.getByTestId('customers')).toHaveTextContent('Key Account'))
-    expect(calls.filter(c => c.method !== 'GET')).toEqual([])
+  it('patches the client by ID and updates the list after saving', async () => {
+    const { user, dialog } = await openCustomers()
+    await user.type(dialog.getByLabelText('Customer name'), ' Ltd')
+    await user.click(dialog.getByRole('button', { name: 'Save Changes' }))
+    expect(await screen.findByRole('button', { name: 'Edit customer Acme Ltd' })).toBeVisible()
+    expect(screen.getByText('Colombo')).toBeVisible()
+    expect(calls.filter(c => c.method === 'PATCH')).toEqual([
+      { method: 'PATCH', path: '/clients/clients/3', body: { addr_city: 'Colombo', name: 'Acme Ltd' } },
+    ])
   })
 
-  it('a failed save undoes only its own fields, keeping a newer edit made while it ran', async () => {
-    let fail!: () => void
+  it('keeps the original row and prevents repeat saves while the request is pending', async () => {
+    let finish!: () => void
     patchResponse = () => new Promise<Response>(resolve => {
-      fail = () => resolve(new Response('{"detail":"down"}', { status: 500, headers: { 'Content-Type': 'application/json' } }))
+      finish = () => resolve(new Response('{}', { status: 200 }))
     })
-    const user = await openCustomers()
-    await user.click(screen.getByRole('button', { name: 'Move Acme' }))
-    await waitFor(() => expect(calls.filter(c => c.method === 'PATCH')).toHaveLength(1))
-    // The dialog closed on Save; the user reopens it and saves the whole form again with a new tier
-    await user.click(screen.getByRole('button', { name: 'Save Acme form as key account' }))
-    await waitFor(() => expect(screen.getByTestId('customer-save')).toHaveTextContent('saved'))
-    expect(calls.filter(c => c.method === 'PATCH')).toHaveLength(1) // the location had not changed again
-
-    fail()
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Could not update customer Acme: down'))
-    expect(screen.getByTestId('customers')).toHaveTextContent('Acme: - Key Account')
+    const { user, dialog } = await openCustomers()
+    await user.dblClick(dialog.getByRole('button', { name: 'Save Changes' }))
+    expect(calls.filter(c => c.method === 'PATCH')).toHaveLength(1)
+    expect(screen.queryByText('Colombo')).not.toBeInTheDocument()
+    finish()
+    expect(await screen.findByText('Colombo')).toBeVisible()
   })
 
-  it('undoes the edit and shows an error when the backend refuses it, so no Updated message follows', async () => {
+  it('leaves the row unchanged and the dialog open when the backend refuses the edit', async () => {
     patchResponse = () => new Response('{"detail":"Client not found"}', { status: 404, headers: { 'Content-Type': 'application/json' } })
-    const user = await openCustomers()
-    await user.click(screen.getByRole('button', { name: 'Move Acme' }))
-    await waitFor(() => expect(screen.getByTestId('customer-save')).toHaveTextContent('not saved'))
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not update customer Acme: Client not found')
-    expect(screen.getByTestId('customers')).toHaveTextContent('Acme: - Regular')
+    const { user, dialog } = await openCustomers()
+    await user.click(dialog.getByRole('button', { name: 'Save Changes' }))
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Could not save')
+    expect(dialog.getByLabelText('City')).toHaveValue('Colombo')
+    expect(screen.queryByText('Colombo')).not.toBeInTheDocument()
   })
 })
 
@@ -1247,6 +1221,8 @@ describe('App new client inquiries', () => {
     const fill = async () => {
       // The page file loads lazily, which can take over a second on a busy machine
       await user.type(await screen.findByRole('combobox', { name: 'Customer' }, { timeout: 10_000 }), 'Gamma Exports')
+      await user.keyboard('{Escape}')
+      await user.type(screen.getByRole('combobox', { name: 'Contact Person' }), 'John Doe')
       await user.keyboard('{Escape}')
       for (const [name, code] of [['Origin', 'LKCMB'], ['Destination', 'DEHAM']]) {
         const input = screen.getByRole('combobox', { name })

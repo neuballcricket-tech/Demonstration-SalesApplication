@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
-import { Users, ShieldAlert, AlertTriangle, Edit3 } from 'lucide-react'
-import { EMPLOYEES, type Inquiry, type Customer, type CustomerTier, type CustomerType } from '../../types'
-import CustomerEditModal from '../shared/CustomerEditModal'
+import { Users, Edit3, CheckCircle2, XCircle } from 'lucide-react'
+import { EMPLOYEES, type Inquiry, type CustomerType, type ClientRecord } from '../../types'
+import type { ClientPatch } from '../../api'
+import ClientEditModal from './ClientEditModal'
 import { Badge, Button, EmptyState, Tooltip, type BadgeProps } from '../ui'
 import { cn } from '../../lib/cn'
 
@@ -16,13 +17,13 @@ const CTYPE_TONE: Record<CustomerType, Tone> = {
 
 interface CustomersProps {
   inquiries: Inquiry[]
-  customers: Customer[]
-  /** Resolves once saved; rejects after App has shown the error */
-  onUpdateCustomer: (customerName: string, patch: Partial<Omit<Customer, 'id'>>) => Promise<void>
+  clientList: ClientRecord[]
+  onUpdateCustomer: (cliId: number, patch: ClientPatch) => Promise<void>
   onFlash: (msg: string) => void
 }
 
-interface CustomerRow extends Customer {
+interface CustomerRow {
+  client: ClientRecord
   totalInquiries: number
   pending: number
   completed: number
@@ -30,21 +31,12 @@ interface CustomerRow extends Customer {
   lastContact: string
 }
 
-const TIER_TONE: Record<CustomerTier, Tone> = {
-  'Key Account': 'info',
-  'Regular':     'neutral',
-  'Walk-in':     'orange',
-}
-
 const CARD = 'rounded-card border border-line-soft bg-surface'
 const TH = 'border-0 border-b border-line px-2 py-2.5 text-left align-bottom text-label font-semibold tracking-label text-fg-label uppercase'
 const TD = 'px-2 py-3 align-middle'
 
-// Order tiers Key Account → Regular → Walk-in when sorting.
-const TIER_ORDER: Record<CustomerTier, number> = { 'Key Account': 0, 'Regular': 1, 'Walk-in': 2 }
-
-export default function Customers({ inquiries, customers, onUpdateCustomer, onFlash }: CustomersProps) {
-  const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null)
+export default function Customers({ inquiries, clientList, onUpdateCustomer, onFlash }: CustomersProps) {
+  const [editingCustomer, setEditingCustomer] = useState<ClientRecord | null>(null)
   const rows = useMemo<CustomerRow[]>(() => {
     // Aggregate inquiry stats per customer name (case-insensitive).
     const stats = new Map<string, { totalInquiries: number; pending: number; completed: number; channels: Set<string>; lastContact: string }>()
@@ -59,21 +51,15 @@ export default function Customers({ inquiries, customers, onUpdateCustomer, onFl
       stats.set(key, existing)
     }
 
-    return customers
-      .map(c => ({
-        ...c,
-        ...(stats.get(c.name.toLowerCase()) ?? { totalInquiries: 0, pending: 0, completed: 0, channels: new Set<string>(), lastContact: '' }),
-      }))
-      .sort((a, b) => {
-        // Blacklisted at bottom; otherwise by tier, then last contact.
-        if (a.blacklisted !== b.blacklisted) return a.blacklisted ? 1 : -1
-        if (a.tier !== b.tier) return TIER_ORDER[a.tier] - TIER_ORDER[b.tier]
-        return a.lastContact > b.lastContact ? -1 : 1
+    return clientList
+      .map(cl => {
+        return {
+          client: cl,
+          ...(stats.get(cl.name.toLowerCase()) ?? { totalInquiries: 0, pending: 0, completed: 0, channels: new Set<string>(), lastContact: '' }),
+        }
       })
-  }, [inquiries, customers])
-
-  const blacklistedCount = customers.filter(c => c.blacklisted).length
-  const creditHoldCount = customers.filter(c => c.credit_hold).length
+      .sort((a, b) => a.lastContact > b.lastContact ? -1 : 1)
+  }, [inquiries, clientList])
 
   return (
     <div className="mx-auto max-w-[1200px] p-6">
@@ -81,22 +67,8 @@ export default function Customers({ inquiries, customers, onUpdateCustomer, onFl
         <Users size={18} aria-hidden="true" className="text-primary" />
         <h2 className="m-0 text-title font-bold text-fg">Customers</h2>
         <span className="ml-2 text-label text-fg-muted">
-          {customers.length} customers · {blacklistedCount} blacklisted · {creditHoldCount} on credit hold
+          {clientList.length} customers
         </span>
-      </div>
-
-      {/* Phase 7.3 - Customer Portal placeholder. Per the meeting, low-volume customers
-          won't log in, so the system also auto-emails. The portal is Phase 2 in the
-          meeting's roadmap; this banner just signals the planned integration. */}
-      <div className="mb-4 flex items-center justify-between gap-3 rounded-card border border-dashed border-line bg-canvas px-4 py-3">
-        <div>
-          <div className="mb-0.5 text-control font-bold text-primary">🌐 Customer Portal · Phase 2</div>
-          <div className="text-label text-fg-muted">
-            Tracking dashboard, document downloads, and quote management for customers - optional login;
-            non-portal customers receive the same updates by automated email.
-          </div>
-        </div>
-        <Button disabled>Preview portal</Button>
       </div>
 
       <div className={cn(CARD, 'overflow-x-auto p-4')}>
@@ -106,74 +78,75 @@ export default function Customers({ inquiries, customers, onUpdateCustomer, onFl
               <th className={TH}>Customer</th>
               <th className={TH}>Type</th>
               <th className={TH}>Location</th>
-              <th className={TH}>Tier</th>
-              <th className={TH}>Payment</th>
-              <th className={TH}>Min Margin</th>
-              <th className={TH}>Status</th>
-              <th className={TH}>Salesperson</th>
+              <th className={TH}>KYC</th>
+              <th className={TH}>Credit Limit</th>
+              <th className={TH}>Contacts</th>
+              <th className={TH}>Assigned To</th>
               <th className={TH}>Inquiries</th>
               <th className={TH}>Last Contact</th>
               <th className={TH}>Actions</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map(c => {
-              const blocked = c.blacklisted
-              const warned = c.credit_hold && !c.blacklisted
+            {rows.map(r => {
+              const cl = r.client
+              const primaryContact = cl.contacts?.[0]
+              const location = [cl.addr_city, cl.addr_country].filter(Boolean).join(', ')
               return (
                 <tr
-                  key={c.id}
-                  className={cn('border-0 border-b border-line-soft', blocked && 'bg-danger-bg opacity-85', warned && 'bg-warning-bg')}
+                  key={cl.cli_id}
+                  className="border-0 border-b border-line-soft"
                 >
                   <td className={cn(TD, 'font-semibold text-fg')}>
-                    {c.name}
+                    {cl.name}
                     <div className="mt-0.5 text-label font-normal text-fg-muted">
-                      {c.id}{c.contact_person ? ` · ${c.contact_person}` : ''}
+                      ID {cl.cli_id}{cl.vat_no ? ` · VAT ${cl.vat_no}` : ''}{cl.tin ? ` · TIN ${cl.tin}` : ''}
                     </div>
-                    {c.notes && (
-                      <div className="mt-0.5 text-label font-normal text-fg-muted italic">
-                        {c.notes}
-                      </div>
-                    )}
                   </td>
                   <td className={TD}>
-                    {c.customer_type ? <Badge tone={CTYPE_TONE[c.customer_type]}>{c.customer_type}</Badge> : <span className="text-fg-muted">-</span>}
+                    {cl.client_type ? <Badge tone={CTYPE_TONE[cl.client_type as CustomerType] ?? 'neutral'}>{cl.client_type}</Badge> : <span className="text-fg-muted">-</span>}
                   </td>
                   <td className={cn(TD, 'whitespace-nowrap text-fg-label')}>
-                    {c.location}
+                    {location || '-'}
                   </td>
                   <td className={TD}>
-                    <Badge tone={TIER_TONE[c.tier]}>{c.tier}</Badge>
+                    {cl.kyc_completed
+                      ? <Badge tone="success" className="gap-1"><CheckCircle2 size={11} aria-hidden="true" /> Approved</Badge>
+                      : <Badge tone="neutral" className="gap-1"><XCircle size={11} aria-hidden="true" /> Pending</Badge>
+                    }
                   </td>
-                  <td className={cn(TD, 'text-fg-label')}>{c.payment_terms}</td>
-                  <td className={cn(TD, 'font-semibold text-fg-label')}>{c.min_margin_pct}%</td>
-                  <td className={TD}>
-                    {blocked && (
-                      <Badge tone="danger" className="gap-1">
-                        <ShieldAlert size={11} aria-hidden="true" /> Blacklisted
-                      </Badge>
+                  <td className={cn(TD, 'whitespace-nowrap text-fg-label')}>
+                    {cl.credit_limit != null ? cl.credit_limit.toLocaleString() : '-'}
+                  </td>
+                  <td className={cn(TD, 'text-fg-label')}>
+                    {primaryContact ? (
+                      <div>
+                        <div className="text-fg">{primaryContact.name}</div>
+                        <div className="text-label text-fg-muted">
+                          {primaryContact.designation ?? ''}
+                          {primaryContact.email ? ` · ${primaryContact.email}` : ''}
+                          {primaryContact.phone ? ` · ${primaryContact.phone}` : ''}
+                        </div>
+                      </div>
+                    ) : <span className="text-fg-muted">-</span>}
+                    {(cl.contacts?.length ?? 0) > 1 && (
+                      <span className="ml-1 text-label text-fg-muted">+{cl.contacts.length - 1} more</span>
                     )}
-                    {warned && (
-                      <Badge tone="warning" className="gap-1">
-                        <AlertTriangle size={11} aria-hidden="true" /> Credit Hold
-                      </Badge>
-                    )}
-                    {!blocked && !warned && <span className="text-fg-muted">-</span>}
                   </td>
                   <td className={cn(TD, 'text-label text-fg-label')}>
-                    {c.assigned_salesperson_id ? (EMPLOYEES.find(e => e.id === c.assigned_salesperson_id)?.name ?? '-') : '-'}
+                    {cl.assigned_to ? (EMPLOYEES.find(e => e.id === cl.assigned_to)?.name ?? `#${cl.assigned_to}`) : '-'}
                   </td>
                   <td className={cn(TD, 'whitespace-nowrap text-fg-label')}>
-                    {c.totalInquiries}
-                    {c.pending > 0 && (
-                      <Badge tone="warning" className="ml-1.5">{c.pending} pending</Badge>
+                    {r.totalInquiries}
+                    {r.pending > 0 && (
+                      <Badge tone="warning" className="ml-1.5">{r.pending} pending</Badge>
                     )}
                   </td>
-                  <td className={cn(TD, 'text-fg-muted')}>{c.lastContact || '-'}</td>
+                  <td className={cn(TD, 'text-fg-muted')}>{r.lastContact || '-'}</td>
                   <td className={TD}>
                     <Tooltip content="Edit Customer">
-                      <Button size="sm" className="w-7 px-0" icon={<Edit3 size={12} aria-hidden="true" />}
-                        aria-label={`Edit customer ${c.name}`} onClick={() => setEditingCustomer(c)} />
+                      <Button size="sm" icon={<Edit3 size={12} aria-hidden="true" />}
+                        aria-label={`Edit customer ${cl.name}`} onClick={() => setEditingCustomer(cl)}>Edit</Button>
                     </Tooltip>
                   </td>
                 </tr>
@@ -181,7 +154,7 @@ export default function Customers({ inquiries, customers, onUpdateCustomer, onFl
             })}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={11} className="p-0">
+                <td colSpan={10} className="p-0">
                   <EmptyState title="No customers yet." />
                 </td>
               </tr>
@@ -191,9 +164,13 @@ export default function Customers({ inquiries, customers, onUpdateCustomer, onFl
       </div>
 
       {editingCustomer && (
-        <CustomerEditModal
-          customer={editingCustomer}
-          onSave={(name, patch) => { onUpdateCustomer(name, patch).then(() => onFlash(`Updated customer ${name}`), () => {}) }}
+        <ClientEditModal
+          client={editingCustomer}
+          onSave={async patch => {
+            await onUpdateCustomer(editingCustomer.cli_id, patch)
+            onFlash(`Updated customer ${patch.name ?? editingCustomer.name}`)
+            setEditingCustomer(null)
+          }}
           onClose={() => setEditingCustomer(null)}
         />
       )}

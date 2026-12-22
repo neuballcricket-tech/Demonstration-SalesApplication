@@ -85,7 +85,7 @@ export function renderRoutes(ctx: RoutesContext) {
   const {
     inquiries, tasks, followups, missingItems, quotes, navigateTo, customers, linerList, refreshData, addQuote,
     setQuoteStatus, flash, quotePrefillCustomer, setQuotePrefillCustomer, shipments, bookings, advanceShipmentLeg,
-    recordShipmentPOD, completeInquiryById, advanceWorkflow, updateCustomer, addFollowup, handlePatchInquiry,
+    recordShipmentPOD, completeInquiryById, advanceWorkflow, updateClient, updateCustomer, addFollowup, handlePatchInquiry,
     handleDeleteInquiry, activityLog, addTask, completeTask, linersLoaded, pendingConfirmationBookings,
     pendingConfirmationLoading, pendingConfirmationError, refreshPendingConfirmation, clientList, confirmBooking,
     markRaAssigned, revertBookingRequest, attachReleaseOrder, releaseBooking, acknowledgeProcurement, createBooking,
@@ -178,7 +178,7 @@ export function renderRoutes(ctx: RoutesContext) {
           />
         )
       case 'customers':
-        return <Customers inquiries={inquiries} customers={customers} onUpdateCustomer={updateCustomer} onFlash={flash} />
+        return <Customers inquiries={inquiries} clientList={clientList} onUpdateCustomer={updateClient} onFlash={flash} />
       case 'kyc':
         return <KYCForm customers={customers} onFlash={flash} />
       case 'schedules':
@@ -274,6 +274,7 @@ export function renderRoutes(ctx: RoutesContext) {
         return (
           <RecordRate
             linerList={linerList}
+            clientList={clientList}
             openUploadId={Number(searchParams.get('upload')) || undefined}
             onFlash={flash}
             onGoBack={() => navigateTo('workspace')}
