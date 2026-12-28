@@ -36,6 +36,11 @@ describe('requirement tables', () => {
     expect(codes.filter(c => !FEATURE_CODES.has(c))).toEqual([])
   })
 
+  it('list owner assignment as a key action for those who hold the right', () => {
+    expect(ACTION_NEEDS['customer:assign-sales']).toBe('customer.assign_sales:A')
+    expect(ACTION_NEEDS['customer:assign-cs']).toBe('customer.assign_cs:E')
+  })
+
   it('give a Sales Executive the RFQ page but not Record Rate or Booking List', () => {
     expect(allows(SE_LIKE, PAGE_NEEDS['rfq-new'])).toBe(true)
     expect(allows(SE_LIKE, PAGE_NEEDS['record-rate'])).toBe(false)

@@ -5,6 +5,11 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Customer, Inquiry } from '../../types'
 import Customers from './Customers'
 
+const api = vi.hoisted(() => ({
+  apiListAssignments: vi.fn().mockResolvedValue([]), apiGetEmployeesDb: vi.fn().mockResolvedValue([]),
+}))
+vi.mock('../../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../api')>()), ...api }))
+
 type User = ReturnType<typeof userEvent.setup>
 
 const customer = (over: Partial<Customer>): Customer => ({
@@ -27,12 +32,13 @@ const INQUIRIES = [
   { id: 'INQ-2', customer_name: 'Hamburg Imports GmbH', status: 'completed', created_at: '2026-11-25', channel: 'Phone' },
 ] as Inquiry[]
 
-function renderPage(customers = CUSTOMERS, canEdit = true) {
+function renderPage(customers = CUSTOMERS, canEdit = true, rights = { sales: true, cs: true }) {
   const onUpdateCustomer = vi.fn().mockResolvedValue(undefined)
   const onFlash = vi.fn()
   render(
     <I18nProvider locale="en-GB">
-      <Customers inquiries={INQUIRIES} customers={customers} onUpdateCustomer={onUpdateCustomer} onFlash={onFlash} canEdit={canEdit} />
+      <Customers inquiries={INQUIRIES} customers={customers} onUpdateCustomer={onUpdateCustomer} onFlash={onFlash} canEdit={canEdit}
+        canAssignSales={rights.sales} canAssignCs={rights.cs} />
     </I18nProvider>,
   )
   return { user: userEvent.setup({ delay: null }), onUpdateCustomer, onFlash }
@@ -217,5 +223,24 @@ describe('Customers editing', () => {
     renderPage(CUSTOMERS, false)
     expect(screen.getAllByRole('row').length).toBeGreaterThan(1)
     expect(screen.queryAllByRole('button', { name: /^Edit customer/ })).toEqual([])
+  })
+})
+
+describe('Customer owners', () => {
+  it('opens the Owners window for the row, even for someone who may not edit or assign', async () => {
+    const { user } = renderPage(CUSTOMERS, false, { sales: false, cs: false })
+    await user.click(screen.getByRole('button', { name: 'Owners of Hamburg Imports GmbH' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Owners · Hamburg Imports GmbH' })
+    await waitFor(() => expect(api.apiListAssignments).toHaveBeenCalledWith(3))
+    expect(await within(dialog).findByText('No sales owner yet.')).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: /^Add/ })).not.toBeInTheDocument()
+  })
+
+  it('passes the assignment rights into the window', async () => {
+    const { user } = renderPage(CUSTOMERS, true, { sales: false, cs: true })
+    await user.click(screen.getByRole('button', { name: 'Owners of Acme Exports Ltd' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Owners · Acme Exports Ltd' })
+    expect(await within(dialog).findByRole('button', { name: 'Add CS owner' })).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: 'Add sales owner' })).not.toBeInTheDocument()
   })
 })

@@ -38,6 +38,8 @@ export type ActionId =
   | 'customer:create'
   | 'customer:edit-flags'
   | 'customer:edit-tier'
+  | 'customer:assign-sales'
+  | 'customer:assign-cs'
   | 'kyc:send'
   | 'kyc:verify'
   | 'booking:create'

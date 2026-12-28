@@ -175,6 +175,50 @@ export function apiGetClientKycStatus(cli_id: number): Promise<boolean> {
 // ---------------------------------------------------------------------------
 
 /** Update KYC stage for a client in the kyc_request table. */
-export function apiUpdateKycStage(cliId: number, stage: string): Promise<Record<string, unknown>> {
+// Must match the backend KYCStage enum (client_kyc_types.py); anything else is refused with 422
+export type KycStage = 'kyc_uninitiated' | 'kyc_pending' | 'documents_submitted' | 'kyc_completed'
+
+export function apiUpdateKycStage(cliId: number, stage: KycStage): Promise<Record<string, unknown>> {
   return patch<Record<string, unknown>>(`/kyc/kyc-requests/clients/${cliId}/stage?stage=${encodeURIComponent(stage)}`)
+}
+
+// ── Customer owners (RBAC Phase 4) ───────────────────────────────────────────
+
+export type AssignmentKind = 'sales' | 'cs'
+
+/** One owner of a customer, current or past (valid_to set and passed). */
+export interface AssignmentRow {
+  assign_id: number
+  cli_id: number
+  emp_id: number
+  name: string | null
+  kind: AssignmentKind
+  is_primary: boolean
+  valid_from: string
+  valid_to: string | null
+  /** null for rows the system made (automatic or backfill) */
+  assigned_by: number | null
+  reason: string | null
+}
+
+export interface AssignmentNew {
+  emp_id: number
+  kind: AssignmentKind
+  is_primary?: boolean
+  /** ISO time in the future: the end of a cover */
+  valid_to?: string
+  reason?: string
+}
+
+export function apiListAssignments(cliId: number): Promise<AssignmentRow[]> {
+  return get<AssignmentRow[]>(`/clients/clients/${cliId}/assignments`)
+}
+
+/** 422 when the person is not active in the matching department; 409 when they already own that kind. */
+export function apiAddAssignment(cliId: number, data: AssignmentNew): Promise<AssignmentRow> {
+  return post<AssignmentRow>(`/clients/clients/${cliId}/assignments`, data)
+}
+
+export function apiEndAssignment(cliId: number, assignId: number): Promise<AssignmentRow> {
+  return patch<AssignmentRow>(`/clients/clients/${cliId}/assignments/${assignId}/end`, {})
 }

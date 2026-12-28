@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
-import { Users, ShieldAlert, AlertTriangle, Edit3 } from 'lucide-react'
+import { Users, ShieldAlert, AlertTriangle, Edit3, UserCog } from 'lucide-react'
 import { EMPLOYEES, type Inquiry, type Customer, type CustomerTier, type CustomerType } from '../../types'
 import CustomerEditModal from '../shared/CustomerEditModal'
+import CustomerOwnersModal from '../shared/CustomerOwnersModal'
 import { Badge, Button, EmptyState, Tooltip, type BadgeProps } from '../ui'
 import { cn } from '../../lib/cn'
 
@@ -22,6 +23,10 @@ interface CustomersProps {
   onFlash: (msg: string) => void
   /** Whether the user may edit customers (customer.edit E): the Edit button is left out otherwise */
   canEdit: boolean
+  /** customer.assign_sales A: may add or end sales owners in the Owners window */
+  canAssignSales: boolean
+  /** customer.assign_cs E: may add or end CS owners in the Owners window */
+  canAssignCs: boolean
 }
 
 interface CustomerRow extends Customer {
@@ -45,8 +50,9 @@ const TD = 'px-2 py-3 align-middle'
 // Order tiers Key Account → Regular → Walk-in when sorting.
 const TIER_ORDER: Record<CustomerTier, number> = { 'Key Account': 0, 'Regular': 1, 'Walk-in': 2 }
 
-export default function Customers({ inquiries, customers, onUpdateCustomer, onFlash, canEdit }: CustomersProps) {
+export default function Customers({ inquiries, customers, onUpdateCustomer, onFlash, canEdit, canAssignSales, canAssignCs }: CustomersProps) {
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null)
+  const [ownersOf, setOwnersOf] = useState<Customer | null>(null)
   const rows = useMemo<CustomerRow[]>(() => {
     // Aggregate inquiry stats per customer name (case-insensitive).
     const stats = new Map<string, { totalInquiries: number; pending: number; completed: number; channels: Set<string>; lastContact: string }>()
@@ -172,7 +178,13 @@ export default function Customers({ inquiries, customers, onUpdateCustomer, onFl
                     )}
                   </td>
                   <td className={cn(TD, 'text-fg-muted')}>{c.lastContact || '-'}</td>
-                  <td className={TD}>
+                  <td className={cn(TD, 'whitespace-nowrap')}>
+                    {/^\d+$/.test(c.id) && (
+                      <Tooltip content="Owners">
+                        <Button size="sm" className="mr-1 w-7 px-0" icon={<UserCog size={12} aria-hidden="true" />}
+                          aria-label={`Owners of ${c.name}`} onClick={() => setOwnersOf(c)} />
+                      </Tooltip>
+                    )}
                     {canEdit && (
                       <Tooltip content="Edit Customer">
                         <Button size="sm" className="w-7 px-0" icon={<Edit3 size={12} aria-hidden="true" />}
@@ -199,6 +211,17 @@ export default function Customers({ inquiries, customers, onUpdateCustomer, onFl
           customer={editingCustomer}
           onSave={(name, patch) => { onUpdateCustomer(name, patch).then(() => onFlash(`Updated customer ${name}`), () => {}) }}
           onClose={() => setEditingCustomer(null)}
+        />
+      )}
+
+      {ownersOf && (
+        <CustomerOwnersModal
+          cliId={Number(ownersOf.id)}
+          customerName={ownersOf.name}
+          canAssignSales={canAssignSales}
+          canAssignCs={canAssignCs}
+          onClose={() => setOwnersOf(null)}
+          onFlash={onFlash}
         />
       )}
     </div>

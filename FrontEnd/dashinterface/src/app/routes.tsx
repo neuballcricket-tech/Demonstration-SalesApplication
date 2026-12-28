@@ -181,7 +181,8 @@ export function renderRoutes(ctx: RoutesContext) {
           />
         )
       case 'customers':
-        return <Customers inquiries={inquiries} customers={customers} onUpdateCustomer={updateCustomer} onFlash={flash} canEdit={can('customer.edit', 'E')} />
+        return <Customers inquiries={inquiries} customers={customers} onUpdateCustomer={updateCustomer} onFlash={flash} canEdit={can('customer.edit', 'E')}
+          canAssignSales={can('customer.assign_sales', 'A')} canAssignCs={can('customer.assign_cs', 'E')} />
       case 'kyc':
         return <KYCForm customers={customers} onFlash={flash} />
       case 'schedules':

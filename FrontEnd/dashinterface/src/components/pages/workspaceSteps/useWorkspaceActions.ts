@@ -303,7 +303,7 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
           // Mark KYC completed in backend
           if (kycCliId) {
             try {
-              await apiUpdateKycStage(kycCliId, 'kyc_approved')
+              await apiUpdateKycStage(kycCliId, 'kyc_completed')
             } catch (err) {
               console.error('[Workspace] update KYC stage failed:', err)
               onFlash(`Could not verify KYC for ${kycCustomerName}: ${errorText(err)}`)
@@ -332,7 +332,7 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
           // Reject - reset to uninitiated so CS's pending queue picks it up again
           if (kycCliId) {
             try {
-              await apiUpdateKycStage(kycCliId, 'kyc_rejected')
+              await apiUpdateKycStage(kycCliId, 'kyc_uninitiated')
             } catch (err) {
               console.error('[Workspace] update KYC stage (reject) failed:', err)
               onFlash(`Could not return KYC for ${kycCustomerName} to CS: ${errorText(err)}`)

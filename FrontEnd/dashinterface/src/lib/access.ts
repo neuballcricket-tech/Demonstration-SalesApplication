@@ -57,6 +57,7 @@ export const ACTION_NEEDS: Record<ActionId, string> = {
   'quote:confirm': 'quotation.send:E', 'quote:reject': 'quotation.send:E',
   'shipment:advance-leg': 'tracking.manual:E', 'shipment:record-pod': 'tracking.manual:E',
   'customer:create': 'customer.request:E', 'customer:edit-flags': 'customer.credit:A', 'customer:edit-tier': 'customer.credit:A',
+  'customer:assign-sales': 'customer.assign_sales:A', 'customer:assign-cs': 'customer.assign_cs:E',
   'kyc:send': 'customer.kyc_submit:E', 'kyc:verify': 'customer.kyc_approve:A',
   'booking:create': 'booking.convert:E', 'booking:confirm': 'booking.procurement_review:E', 'booking:release': 'release_order.send:E',
   'booking:view': 'job.view:V',
