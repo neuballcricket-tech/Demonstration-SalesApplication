@@ -15,7 +15,7 @@ import {
 } from '../api'
 import {
   Dashboard, ChatAssistant, InquiryList, RateList, Followups, Customers, Quotations, Shipments, KYCForm,
-  Workspace, BookingList, NewInquiry, RfqNew, RecordRate, RateCheck, Schedules, TrackAndTrace, Profile,
+  Workspace, BookingList, NewInquiry, RfqNew, RecordRate, RateCheck, Schedules, TrackAndTrace, Profile, RateAccess,
 } from './pages'
 import { AccessRefused, PageNotFound, NoRateCheck } from './fallbacks'
 import type { Flash, RateCheckContext } from './types'
@@ -310,6 +310,8 @@ export function renderRoutes(ctx: RoutesContext) {
         ) : <NoRateCheck />
       case 'profile':
         return <Profile onLogout={() => setConfirmingSignOut(true)} />
+      case 'rate-access':
+        return <RateAccess onFlash={flash} />
     }
   }
 

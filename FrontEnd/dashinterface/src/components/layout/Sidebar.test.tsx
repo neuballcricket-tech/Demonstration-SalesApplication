@@ -5,7 +5,7 @@ import { useLocation } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { renderWithRouter } from '../../test/router'
 import type { Features } from '../../lib/access'
-import { ALL_FEATURES, CS_LIKE, FIN_LIKE, PR_LIKE, SE_LIKE } from '../../test/personas'
+import { ALL_FEATURES, CS_LIKE, FIN_LIKE, PR_LIKE, SE_LIKE, grant } from '../../test/personas'
 import { PAGE_IDS, pagePath } from '../../types'
 import Sidebar from './Sidebar'
 
@@ -42,7 +42,8 @@ const address = () => screen.getByRole('status', { name: 'Address' })
 
 describe('Sidebar navigation', () => {
   it.each<[string, Features, string[]]>([
-    ['every feature', ALL_FEATURES, ['Command Center', 'Workspace', 'Inquiry List', 'New RFQ', 'Rate List', 'Booking List', 'Customers', 'Schedules', 'Track & Trace']],
+    ['every feature', ALL_FEATURES, ['Command Center', 'Workspace', 'Inquiry List', 'New RFQ', 'Rate List', 'Booking List', 'Customers', 'Schedules', 'Track & Trace', 'Rate Access']],
+    ['one who may assign rate types', grant({ 'admin.rate_access': 2 }), ['Workspace', 'Rate Access']],
     ['Customer Service', CS_LIKE, ['Command Center', 'Workspace', 'Inquiry List', 'New RFQ', 'Rate List', 'Booking List', 'Customers', 'Schedules', 'Track & Trace']],
     ['a Sales Executive', SE_LIKE, ['Command Center', 'Workspace', 'Inquiry List', 'New RFQ', 'Rate List', 'Customers', 'Schedules', 'Track & Trace']],
     ['Procurement', PR_LIKE, ['Command Center', 'Workspace', 'Inquiry List', 'Rate List', 'Booking List', 'Customers', 'Schedules', 'Track & Trace']],

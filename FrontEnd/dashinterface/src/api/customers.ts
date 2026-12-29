@@ -84,6 +84,8 @@ export interface KycPendingClient {
   vat_no?: string | null
   tin?: string | null
   credit_limit?: number | null
+  /** Fields the server hid from this user (null above), e.g. credit_limit without the Finance right */
+  masked_fields?: string[]
   addr_street_ln?: string | null
   addr_city?: string | null
   addr_country?: string | null
@@ -127,6 +129,8 @@ export interface KycRequestRecord {
   vat_no?: string | null
   tin?: string | null
   credit_limit?: number | null
+  /** Fields the server hid from this user (null above), e.g. credit_limit without the Finance right */
+  masked_fields?: string[]
   addr_street_ln?: string | null
   addr_city?: string | null
   addr_country?: string | null

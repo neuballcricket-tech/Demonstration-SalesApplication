@@ -6,7 +6,7 @@ import {
   UserPlus, PackagePlus, MessageSquarePlus,
   ListPlus, FileSpreadsheet, Search, ShieldAlert, CreditCard,
   ArrowUpDown, Zap, Anchor, PackageCheck, AlertTriangle, Inbox, DollarSign, Calendar,
-  PanelLeftClose, PanelLeftOpen, Radar,
+  PanelLeftClose, PanelLeftOpen, Radar, KeyRound,
 } from 'lucide-react'
 import { PAGE_IDS, PAGE_LABELS, pagePath, type ActionId, type PageId } from '../../types'
 import { ACTION_NEEDS, COMMAND_NEEDS, NAV_PAGES, PAGE_NEEDS, allows, type Features } from '../../lib/access'
@@ -39,6 +39,7 @@ const NAV_ITEMS: { id: PageId; label: string; icon: typeof MessageSquare }[] = [
   { id: 'kyc', label: 'KYC Form', icon: ShieldCheck },
   { id: 'schedules', label: 'Schedules', icon: Calendar },
   { id: 'tracking', label: 'Track & Trace', icon: Radar },
+  { id: 'rate-access', label: 'Rate Access', icon: KeyRound },
 ]
 
 export default function Sidebar({ current, features, collapsed, onToggleCollapse, onSignOut }: SidebarProps) {

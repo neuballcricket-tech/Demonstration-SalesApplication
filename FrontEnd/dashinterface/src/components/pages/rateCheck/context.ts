@@ -88,6 +88,8 @@ export type RateCheckRenderContext = {
   setLinkedSchedule: Dispatch<SetStateAction<SelectablePivotRow | null>>
   enrichedData: AggregateScheduleRatesResponse | null
   enrichedLoading: boolean
+  /** The person holds no rate types, or the server refused the rates: say how to get them (RBAC Phase 5) */
+  noRateTypes: boolean
   incomingSchedules: IncomingScheduleDetail[]
   incomingRemark: string | null
   aggregateData: AggregateScheduleRatesResponse | null

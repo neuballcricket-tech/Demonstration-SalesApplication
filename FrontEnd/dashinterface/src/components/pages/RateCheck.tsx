@@ -11,6 +11,7 @@ import { useRole } from '../../RoleContext'
 import { apiFetchAllRates, apiGetTradeLanes, apiGetEmployeesDb, apiGetAuthEmployees, apiCreateVesselRate, apiCreateFakRate, apiCreateSpecialRate, apiCreateRateRequest, apiPatchRateRequestProc, apiAddRateRequestOption, apiGetIncomingRateRequests, apiGetAggregateScheduleRates, apiGetCombinedRates, combinedToAggregateResponse, mergeCombinedResponses, BACKEND_ACTOR_ID } from '../../api'
 import { Button, Tooltip, uniqueItems, type Option } from '../ui'
 import { formatMoney, sortWithinCurrency } from '../../lib/money'
+import { ANY_RATE_TYPE, allows, rateSourcesFor } from '../../lib/access'
 import { MR_TAB_LABELS, allInLabel, findLiner, toRateOption, type ManualRateEntry, type ManualRateOption, type ManualRateSave } from './rateCheck/manualRate'
 import { ROUTE_RATES_KEY, parseAggKey, pivotEnrichedData, toggleGroup, toggleRow, type SelectablePivotRow, type SelectablePivotResult } from './rateCheck/pivot'
 import { InquiryDetailsPanel } from './rateCheck/components'
@@ -41,7 +42,12 @@ export default function RateCheck({
   inquiry, container, customers, variant, linerList,
   onAdvanceWorkflow, onLogActivity, onFlash, onGoBack, onGoToQuotations,
 }: RateCheckProps) {
-  const { activeEmployee, activeRole } = useRole()
+  const { activeEmployee, activeRole, features } = useRole()
+  // The rate types this person holds (RBAC Phase 5): the server sends only those, NAC only for customers they may see
+  const rateSources = useMemo(() => rateSourcesFor(features), [features])
+  const hasRateTypes = allows(features, ANY_RATE_TYPE)
+  const [ratesRefused, setRatesRefused] = useState(false)
+  const noRateTypes = !hasRateTypes || ratesRefused
   const isProcurement = variant === 'procurement'
 
   const {
@@ -99,10 +105,6 @@ export default function RateCheck({
           ? [{ qty: inquiry.container_qty, type: inquiry.container_type ?? '20GP' }]
           : []
   const containerLabel = allContainers.map(c => `${c.qty}x ${c.type}`).join(', ')
-
-  // NAC visibility for cs-sales variant
-  const canSeeNac = isProcurement || activeRole === 'Procurement' || activeRole === 'Admin' || (custData?.assigned_salesperson_id === activeEmployee.id)
-  const visibleRates = canSeeNac ? dbRates : dbRates.filter(r => r.source_type !== 'NAC')
 
   // Enriched pivot for CS/Sales tabular view
   const [incomingRows, setIncomingRows] = useState<IncomingRateRequest[]>([])
@@ -189,8 +191,9 @@ export default function RateCheck({
 
   // Auto-fetch DB rates on mount - fan-out fetch then filter client-side by route / container
   useEffect(() => {
+    if (rateSources.length === 0) { setDbRates([]); setDbSearched(true); return }
     setDbLoading(true)
-    apiFetchAllRates()
+    apiFetchAllRates(rateSources)
       .then(rates => {
         const o = (inquiry.origin || '').toLowerCase()
         // Match ANY destination / container type from the inquiry
@@ -220,13 +223,17 @@ export default function RateCheck({
         setDbRates(sortWithinCurrency(filtered, r => ({ amount: r.rate, currency: r.currency })))
         setDbSearched(true)
       })
-      .catch(() => { setDbRates([]); setDbSearched(true) })
+      .catch(err => {
+        if ((err as { status?: number }).status === 403) setRatesRefused(true)
+        setDbRates([]); setDbSearched(true)
+      })
       .finally(() => setDbLoading(false))
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-fetch combined schedule+rates for CS/Sales — one call per unique destination, then merge
   useEffect(() => {
     if (isProcurement) return
+    if (!hasRateTypes) { setEnrichedData({}); return }
     setEnrichedLoading(true)
     Promise.all(
       uniqueDests.map(destination =>
@@ -236,7 +243,11 @@ export default function RateCheck({
       .then(responses => mergeCombinedResponses(responses))
       .then(combinedToAggregateResponse)
       .then(data => { console.log('[RateCheck] enrichedData keys:', Object.keys(data), 'sample schedule_id:', Object.values(data)[0]?.schedule?.schedule_id); setEnrichedData(data) })
-      .catch(err => { console.error('[RateCheck] combined rates fetch failed:', err); setEnrichedData({}) })
+      .catch(err => {
+        console.error('[RateCheck] combined rates fetch failed:', err)
+        if ((err as { status?: number }).status === 403) setRatesRefused(true)
+        setEnrichedData({})
+      })
       .finally(() => setEnrichedLoading(false))
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -276,7 +287,7 @@ export default function RateCheck({
             setIncomingSchedules(match.schedule_details ?? [])
             setIncomingRemark(match.remark)
             // Fetch aggregate schedule + rates (schedule_ids optional - route_rates always returned)
-            if (inquiry.cli_id) {
+            if (inquiry.cli_id && hasRateTypes) {
               setAggregateLoading(true)
               apiGetAggregateScheduleRates({ cli_id: inquiry.cli_id, schedule_ids: match.schedules ?? undefined, request_id: match.request_id })
                 .then(agg => {
@@ -285,7 +296,10 @@ export default function RateCheck({
                   // Auto-expand all schedule cards
                   setOpenScheduleCards(new Set(Object.keys(agg).filter(k => k !== ROUTE_RATES_KEY)))
                 })
-                .catch(err => console.error('[RateCheck] aggregate rates fetch failed:', err))
+                .catch(err => {
+                  console.error('[RateCheck] aggregate rates fetch failed:', err)
+                  if ((err as { status?: number }).status === 403) setRatesRefused(true)
+                })
                 .finally(() => setAggregateLoading(false))
             }
           } else {
@@ -623,7 +637,7 @@ export default function RateCheck({
     }
 
     // Combined: DB selections + manual entries + aggregate selections (procurement) or DB only (cs-sales)
-    const selected = hasDbSelections ? (isProcurement ? dbRates : visibleRates).filter(r => selectedIds.has(r.id)) : []
+    const selected = hasDbSelections ? dbRates.filter(r => selectedIds.has(r.id)) : []
     const dbSummary = selected.map(r => `${r.liner_name || 'N/A'} ${r.source_type} ${formatMoney(r.rate ?? 0, r.currency)} (${r.container_type || 'N/A'})`).join('; ')
     const manualSummary = manualEntries.map(e => summariseEntry(e)).join(' || ')
 
@@ -833,8 +847,7 @@ export default function RateCheck({
     onGoBack()
   })
 
-  // Resolve which rates list to display
-  const displayRates = isProcurement ? dbRates : visibleRates
+  const displayRates = dbRates
 
   // Helper: list surcharge type names for "inclusive of ..." label
   const surchargeTypeNames = (e: ManualRateEntry) =>
@@ -917,7 +930,7 @@ export default function RateCheck({
     mrCancelChargeCurrency, setMrCancelChargeCurrency, mrCommodityType, setMrCommodityType, mrCommodityName,
     setMrCommodityName, mrSurcharges, setMrSurcharges, manualEntries, submitting, linkedSchedule,
     setLinkedSchedule, enrichedData, enrichedLoading, incomingSchedules, incomingRemark, aggregateData,
-    aggregateLoading, selectedAggregateRateIds, selectedScheduleIds, formNote, setFormNote, dest: destLabel, custData,
+    aggregateLoading, selectedAggregateRateIds, selectedScheduleIds, formNote, setFormNote, dest: destLabel, custData, noRateTypes,
     canAddEntry, hasManualEntries, hasDbSelections, hasAggregateSelections, hasScheduleSelections, containerLabel,
     enrichedPivot, aggregatePivot, handleToggleGroup, handleToggleRow, handleToggleSchedule,
     handleAttachManualRate, canReview, addEntryToBrief, removeEntry, handleSubmit, handleEscalate, displayRates,

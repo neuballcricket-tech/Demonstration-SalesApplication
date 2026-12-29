@@ -4,7 +4,7 @@ import { I18nProvider } from 'react-aria-components'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { RoleContext, type RoleContextValue } from '../../RoleContext'
 import { can, type Features, type Level } from '../../lib/access'
-import { ALL_FEATURES, CS_LIKE, FIN_LIKE, PR_LIKE } from '../../test/personas'
+import { ALL_FEATURES, CS_LIKE, FIN_LIKE, PR_LIKE, grant } from '../../test/personas'
 import type { LinerRecord, UnifiedRate } from '../../types'
 import RateList from './RateList'
 
@@ -84,7 +84,7 @@ describe('RateList filters', () => {
     expect(ids()).toEqual(['901'])
     expect(screen.getByRole('columnheader', { name: 'Vessel' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Spot Rates' })).toBeInTheDocument()
-    await pick(user, /By Rate Type$/, 'All Types')
+    await pick(user, /By Rate Type$/, 'All my rate types')
     expect(screen.queryByRole('columnheader', { name: 'Vessel' })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /By Liner$/ }))
@@ -128,13 +128,29 @@ describe('RateList filters', () => {
     expect(within(dialog).getAllByText('EUR 2,100.00').length).toBeGreaterThan(0)
   })
 
-  it('limits CS and Sales to FAK, Tariff and Spot rates with no edit action', async () => {
-    const { user } = renderList('CS', CS_LIKE)
-    expect(await screen.findByText('Showing 2 of 3')).toBeInTheDocument()
-    expect(ids()).toEqual(['901', '4'])
+  it('asks only for the rate types the person holds, with no extra hiding by role, and no edit action', async () => {
+    api.apiFetchAllRates.mockResolvedValue([RATES[0], RATES[2]])
+    const { user } = renderList('CS', { ...CS_LIKE, ...grant({ 'rate.fak': 1, 'rate.nac': 1 }) })
+    expect(await screen.findByText('Showing 2 of 2')).toBeInTheDocument()
+    expect(api.apiFetchAllRates).toHaveBeenCalledWith(['FAK', 'NAC'])
+    expect(ids()).toEqual(['902', '4'])
     expect(screen.queryByRole('button', { name: 'Edit Rate' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /By Rate Type$/ }))
-    expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['All Types', 'FAK', 'Tariff Rate', 'Spot'])
+    expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['All my rate types', 'FAK', 'NAC'])
+  })
+
+  it('says the same when the server refuses the rate types the person had (403)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    api.apiFetchAllRates.mockRejectedValue(Object.assign(new Error('No access'), { status: 403 }))
+    renderList('CS', { ...CS_LIKE, ...grant({ 'rate.fak': 1 }) })
+    expect(await screen.findByText('No rate types yet')).toBeInTheDocument()
+  })
+
+  it('tells a person with no rate types to ask for them, without asking the server', async () => {
+    renderList('CS', CS_LIKE)
+    expect(await screen.findByText('No rate types yet')).toBeInTheDocument()
+    expect(screen.getByText('Ask your manager to give you access on the Rate Access page.')).toBeInTheDocument()
+    expect(api.apiFetchAllRates).not.toHaveBeenCalled()
   })
 })
 
@@ -266,7 +282,7 @@ describe('RateList changes', () => {
   const rowOf = (id: string) => screen.getByRole('row', { name: new RegExp(id) })
 
   it('offers Add Note and Edit Rate only to those who may change rates', async () => {
-    renderList('Finance', FIN_LIKE)
+    renderList('Finance', { ...FIN_LIKE, ...grant({ 'rate.fak': 1, 'rate.nac': 1, 'rate.vbv': 1 }) })
     await screen.findAllByRole('button', { name: 'View Details' })
     expect(screen.queryByRole('button', { name: 'Add Note' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Edit Rate' })).not.toBeInTheDocument()

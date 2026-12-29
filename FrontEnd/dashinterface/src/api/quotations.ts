@@ -57,6 +57,8 @@ export interface QuotationOptionRow {
   margin: number | null
   is_percentage: boolean | null
   final_amt: number | null
+  /** Fields the server hid from this user (null above): margin, is_percentage, amt */
+  masked_fields?: string[]
   // Joined inquiry/client fields
   client_name: string | null
   origin: string | null
@@ -166,6 +168,8 @@ export interface SentQuotationRow {
   margin: number | null
   is_percentage: boolean | null
   final_amt: number | null
+  /** Fields the server hid from this user (null above): margin, is_percentage, amt */
+  masked_fields?: string[]
   option_currency: string | null
   option_inq_id: number | null
   // -- rate_request_option (LEFT JOIN, all nullable) --

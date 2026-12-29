@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ACTION_NEEDS, COMMAND_NEEDS, PAGE_NEEDS, allows, can, hasAnyAccess } from './access'
+import { ACTION_NEEDS, ANY_RATE_TYPE, COMMAND_NEEDS, NAV_PAGES, PAGE_NEEDS, allows, can, hasAnyAccess, rateSourcesFor } from './access'
 import { FEATURE_CODES, FIN_LIKE, SE_LIKE, grant } from '../test/personas'
 
 describe('can', () => {
@@ -50,5 +50,30 @@ describe('requirement tables', () => {
   it('give Finance Customers, KYC and Schedules but not the Command Center or Inquiry List', () => {
     for (const page of ['customers', 'kyc', 'schedules'] as const) expect(allows(FIN_LIKE, PAGE_NEEDS[page])).toBe(true)
     for (const page of ['chat', 'inquiry-list'] as const) expect(allows(FIN_LIKE, PAGE_NEEDS[page])).toBe(false)
+  })
+
+  it('offer Rate Access, in the menu, only to those who may assign rate types', () => {
+    expect(PAGE_NEEDS['rate-access']).toBe('admin.rate_access:E')
+    expect(NAV_PAGES).toContain('rate-access')
+    expect(allows(grant({ 'admin.rate_access': 2 }), PAGE_NEEDS['rate-access'])).toBe(true)
+    expect(allows(SE_LIKE, PAGE_NEEDS['rate-access'])).toBe(false)
+  })
+
+  it('keep Rate List open to those with rate types, and to those still waiting for some', () => {
+    expect(allows(grant({ 'rate.fak': 1 }), PAGE_NEEDS['rate-list'])).toBe(true)
+    expect(allows(grant({ 'rate.contract': 1 }), PAGE_NEEDS['rate-list'])).toBe(true)
+    expect(allows(grant({ 'tracking.view': 1 }), PAGE_NEEDS['rate-list'])).toBe(false)
+  })
+})
+
+describe('rate types', () => {
+  it('need any one of the seven rate types', () => {
+    expect(ANY_RATE_TYPE.split('|').sort()).toEqual(
+      ['rate.adhoc:V', 'rate.contracted:V', 'rate.fak:V', 'rate.nac:V', 'rate.special:V', 'rate.tariff:V', 'rate.vbv:V'])
+  })
+
+  it('give the Rate List types the person holds, and none without any', () => {
+    expect(rateSourcesFor(grant({ 'rate.tariff': 1, 'rate.vbv': 1, 'rate.nac': 2 }))).toEqual(['Spot', 'Tariff Rate', 'NAC'])
+    expect(rateSourcesFor(grant({ 'rate.contract': 1, 'rate.spot': 2 }))).toEqual([])
   })
 })

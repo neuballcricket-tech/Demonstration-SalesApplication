@@ -6,7 +6,7 @@
  * written the same way as the backend's unit_tests/route_policy_expected.py. Levels: V view, E edit, A approve, F full.
  */
 import type { Me } from '../api/auth'
-import type { ActionId, PageId } from '../types'
+import type { ActionId, PageId, RateSourceType } from '../types'
 
 export type Level = 'V' | 'E' | 'A' | 'F'
 export type Features = Me['features']
@@ -30,10 +30,27 @@ export function hasAnyAccess(features: Features): boolean {
   return Object.values(features).some(grant => grant.level >= 1)
 }
 
+/** The rate types a person may be given, each a feature of its own (RBAC Phase 5). Everyone outside Procurement starts with none. */
+export const RATE_TYPE_FEATURES = ['rate.tariff', 'rate.contracted', 'rate.fak', 'rate.special', 'rate.vbv', 'rate.adhoc', 'rate.nac'] as const
+export const ANY_RATE_TYPE = RATE_TYPE_FEATURES.map(f => `${f}:V`).join('|')
+
+/** The Rate List's types (in its own order) and the feature each needs. Ad hoc rates are not listed there. */
+const SOURCE_FEATURE: [RateSourceType, string][] = [
+  ['Contracted', 'rate.contracted'], ['FAK', 'rate.fak'], ['Spot', 'rate.vbv'], ['Tariff Rate', 'rate.tariff'], ['NAC', 'rate.nac'],
+  ['Special', 'rate.special'],
+]
+
+/** The Rate List types the person may see. */
+export function rateSourcesFor(features: Features): RateSourceType[] {
+  return SOURCE_FEATURE.filter(([, feature]) => can(features, feature, 'V')).map(([source]) => source)
+}
+
 export const PAGE_NEEDS: Record<PageId, string> = {
   dashboard: 'signed-in', workspace: 'signed-in', profile: 'signed-in',
   chat: 'rate.assistant:V', 'new-inquiry': 'inquiry.capture:E', 'rfq-new': 'inquiry.capture:E',
-  'record-rate': 'rate.manage:E', 'rate-check': 'rate.spot:V', 'inquiry-list': 'inquiry.view:V', 'rate-list': 'rate.contract:V',
+  'record-rate': 'rate.manage:E', 'rate-check': 'rate.spot:V', 'inquiry-list': 'inquiry.view:V',
+  // rate.contract keeps the page for those still waiting for rate types: they see how to ask for them
+  'rate-list': `rate.contract:V|${ANY_RATE_TYPE}`, 'rate-access': 'admin.rate_access:E',
   'booking-list': 'booking.procurement_review:E|release_order.send:E', followups: 'inquiry.view:V',
   customers: 'customer.profile:V', kyc: 'customer.kyc_submit:V', schedules: 'tracking.view:V', tracking: 'tracking.view:V',
   quotations: 'hidden', shipments: 'hidden',   // unfinished pages: no role reaches them today either
@@ -48,7 +65,7 @@ export const LOAD_NEEDS = {
 } as const
 
 /** The pages the side menu offers, in order, to those who may open them. */
-export const NAV_PAGES: PageId[] = ['chat', 'workspace', 'inquiry-list', 'rfq-new', 'rate-list', 'booking-list', 'customers', 'schedules', 'tracking']
+export const NAV_PAGES: PageId[] = ['chat', 'workspace', 'inquiry-list', 'rfq-new', 'rate-list', 'booking-list', 'customers', 'schedules', 'tracking', 'rate-access']
 
 export const ACTION_NEEDS: Record<ActionId, string> = {
   'inquiry:create': 'inquiry.capture:E', 'inquiry:complete': 'inquiry.capture:E', 'inquiry:view': 'inquiry.view:V',

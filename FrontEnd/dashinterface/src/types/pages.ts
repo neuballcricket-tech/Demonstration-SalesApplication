@@ -18,6 +18,7 @@ export type PageId =
   | 'schedules'
   | 'tracking'
   | 'profile'
+  | 'rate-access'
 
 export const PAGE_LABELS: Record<PageId, string> = {
   dashboard: 'Dashboard',
@@ -38,6 +39,7 @@ export const PAGE_LABELS: Record<PageId, string> = {
   schedules: 'Schedules',
   tracking: 'Track & Trace',
   profile: 'Profile',
+  'rate-access': 'Rate Access',
 }
 
 /** Every page. Each one is a route at `/<page id>`. */

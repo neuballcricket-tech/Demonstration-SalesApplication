@@ -1,5 +1,5 @@
 import { useMemo, useState, useEffect, useRef, Fragment, type ReactNode } from 'react'
-import { Eye, Pencil, MessageSquarePlus, RefreshCw, Loader2, Save, Send, DollarSign } from 'lucide-react'
+import { Eye, Pencil, MessageSquarePlus, RefreshCw, Loader2, Save, Send, DollarSign, KeyRound } from 'lucide-react'
 import {
   RATE_SOURCE_COLORS, linerDisplay,
   type UnifiedRate, type RateSourceType,
@@ -13,9 +13,7 @@ import {
 } from '../ui'
 import { cn } from '../../lib/cn'
 import { formatMoney } from '../../lib/money'
-
-// Rate types visible to CS and Sales (read-only, no record access)
-const CS_SALES_ALLOWED: RateSourceType[] = ['FAK', 'Tariff Rate', 'Spot']
+import { rateSourcesFor } from '../../lib/access'
 
 // ---------------------------------------------------------------------------
 // Filter types
@@ -24,10 +22,6 @@ const CS_SALES_ALLOWED: RateSourceType[] = ['FAK', 'Tariff Rate', 'Spot']
 type SourceFilter = 'all' | RateSourceType
 type LinerFilter  = 'all' | string
 type LaneFilter   = 'all' | string
-
-const SOURCE_OPTIONS: RateSourceType[] = [
-  'Contracted', 'FAK', 'Spot', 'Tariff Rate', 'NAC', 'Special',
-]
 
 /** Select options keyed by value: the backend can repeat a liner or lane name, and a Select needs unique values. */
 const uniqueOptions = (options: Option[]): Option[] => {
@@ -276,8 +270,12 @@ interface RateListProps {
 }
 
 export default function RateList({ onFlash, linerList }: RateListProps) {
-  const { activeRole, can } = useRole()
-  const isRestrictedRole = activeRole === 'CS' || activeRole === 'Sales'
+  const { can, features } = useRole()
+  // The rate types this person holds (RBAC Phase 5); the server sends no other
+  const sources = useMemo(() => rateSourcesFor(features), [features])
+  // The server refused every type asked for: they were taken away since sign-in
+  const [refused, setRefused] = useState(false)
+  const noRateTypes = sources.length === 0 || refused
   // What the server checks on a change (a note too): NAC rates need the NAC right, the others rate.manage
   const mayChange = (r: UnifiedRate) => can(r.source_type === 'NAC' ? 'rate.nac' : 'rate.manage', 'E')
 
@@ -321,8 +319,9 @@ export default function RateList({ onFlash, linerList }: RateListProps) {
   }
 
   const loadRates = () => {
+    if (sources.length === 0) return
     setLoading(true)
-    apiFetchAllRates()
+    apiFetchAllRates(sources)
       .then(data => {
         // Deduplicate by id - backend JOINs can produce repeated rows
         const seen = new Set<string>()
@@ -334,7 +333,11 @@ export default function RateList({ onFlash, linerList }: RateListProps) {
         setRates(deduped)
         setLoaded(true)
       })
-      .catch(err => { console.error('[RateList] apiFetchAllRates failed:', err); setLoaded(true) })
+      .catch(err => {
+        console.error('[RateList] apiFetchAllRates failed:', err)
+        if ((err as { status?: number }).status === 403) setRefused(true)
+        setLoaded(true)
+      })
       .finally(() => setLoading(false))
   }
 
@@ -413,12 +416,11 @@ export default function RateList({ onFlash, linerList }: RateListProps) {
   useEffect(() => {
     apiGetTradeLanes().then(setTradeLanes).catch(() => {})
     loadRates()
-  }, [])
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once on mount; the rate types come with the sign-in
 
   // ---- Filtering ----
   const filtered = useMemo(() => {
     return rates.filter(r => {
-      if (isRestrictedRole && !CS_SALES_ALLOWED.includes(r.source_type)) return false
       if (sourceFilter !== 'all' && r.source_type !== sourceFilter) return false
       if (linerFilter !== 'all' && (r.liner_name ?? '') !== linerFilter) return false
       if (laneFilter !== 'all' && (r.trade_lane ?? '') !== laneFilter) return false
@@ -427,9 +429,9 @@ export default function RateList({ onFlash, linerList }: RateListProps) {
       if (containerFilter && !(r.container_type ?? '').toLowerCase().includes(containerFilter.toLowerCase())) return false
       return true
     })
-  }, [rates, sourceFilter, linerFilter, laneFilter, originFilter, destFilter, containerFilter, isRestrictedRole])
+  }, [rates, sourceFilter, linerFilter, laneFilter, originFilter, destFilter, containerFilter])
 
-  const sourceOptions: Option[] = [{ value: 'all', label: 'All Types' }, ...(isRestrictedRole ? CS_SALES_ALLOWED : SOURCE_OPTIONS).map(s => ({ value: s, label: s }))]
+  const sourceOptions: Option[] = [{ value: 'all', label: 'All my rate types' }, ...sources.map(s => ({ value: s, label: s }))]
   const linerOptions = useMemo(() => uniqueOptions([{ value: 'all', label: 'All' }, ...liners.map(l => ({ value: l.name, label: linerDisplay(l) }))]), [liners])
   const laneOptions = useMemo(() => uniqueOptions([{ value: 'all', label: 'All' }, ...tradeLanes.map(tl => ({ value: tl.trln_name, label: tl.trln_name }))]), [tradeLanes])
 
@@ -448,17 +450,25 @@ export default function RateList({ onFlash, linerList }: RateListProps) {
         <span className="ml-2 text-label text-fg-muted">
           View, filter and manage all freight rates across all rate tables
         </span>
-        <Button
-          variant="primary"
-          className="ml-auto"
-          icon={<RefreshCw size={14} aria-hidden="true" />}
-          isPending={loading}
-          onClick={() => { setLoaded(false); loadRates() }}
-        >
-          Refresh
-        </Button>
+        {!noRateTypes && (
+          <Button
+            variant="primary"
+            className="ml-auto"
+            icon={<RefreshCw size={14} aria-hidden="true" />}
+            isPending={loading}
+            onClick={() => { setLoaded(false); loadRates() }}
+          >
+            Refresh
+          </Button>
+        )}
       </div>
 
+      {noRateTypes ? (
+        <div className="rounded-card border border-line-soft bg-surface p-4">
+          <EmptyState icon={<KeyRound size={24} aria-hidden="true" />} title="No rate types yet"
+            description="Ask your manager to give you access on the Rate Access page." />
+        </div>
+      ) : <>
       {/* Filters */}
       <div className="mb-4 rounded-card border border-line-soft bg-surface p-4">
         <div className="grid grid-cols-6 gap-3">
@@ -547,6 +557,7 @@ export default function RateList({ onFlash, linerList }: RateListProps) {
           </table>
         </div>
       </div>
+      </>}
 
       {/* View modal */}
       {viewing && (

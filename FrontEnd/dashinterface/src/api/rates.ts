@@ -82,17 +82,30 @@ function buildUnified(
   }
 }
 
-export async function apiFetchAllRates(): Promise<UnifiedRate[]> {
+/**
+ * Every rate of the given types, each list fetched in parallel. Only the types the person holds are asked for (RBAC
+ * Phase 5): any other list would be refused, and each refusal is logged on the server as a denial. Rejects with
+ * status 403 when every list asked for is refused (the person's rate types were taken away since they signed in).
+ */
+export async function apiFetchAllRates(sources: readonly RateSourceType[]): Promise<UnifiedRate[]> {
+  const want = new Set(sources)
+  let refused = 0
+  const list = <T>(source: RateSourceType, path: string): Promise<T[]> =>
+    want.has(source)
+      ? get<T[]>(path).catch((err: { status?: number }): T[] => { if (err?.status === 403) refused++; return [] })
+      : Promise.resolve([])
   const [liners, lanes, tariffs, nacs, contracted, vessels, faks, specials] = await Promise.all([
     get<LinerRecord[]>('/liners').catch((): LinerRecord[] => []),
     apiGetTradeLanes().catch((): TradeLaneRecord[] => []),
-    get<TariffRaw[]>('/rates/tariff-rates').catch((): TariffRaw[]    => []),
-    get<NacRaw[]>('/rates/nac-rates').catch(():       NacRaw[]       => []),
-    get<ContractedRaw[]>('/rates/contracted-rates').catch((): ContractedRaw[] => []),
-    get<VesselRaw[]>('/rates/vessel-rates').catch(():  VesselRaw[]   => []),
-    get<FakRaw[]>('/rates/fak-rates').catch(():        FakRaw[]      => []),
-    get<SpecialRaw[]>('/rates/special-rates').catch((): SpecialRaw[] => []),
+    list<TariffRaw>('Tariff Rate', '/rates/tariff-rates'),
+    list<NacRaw>('NAC', '/rates/nac-rates'),
+    list<ContractedRaw>('Contracted', '/rates/contracted-rates'),
+    list<VesselRaw>('Spot', '/rates/vessel-rates'),
+    list<FakRaw>('FAK', '/rates/fak-rates'),
+    list<SpecialRaw>('Special', '/rates/special-rates'),
   ])
+
+  if (want.size > 0 && refused === want.size) throw Object.assign(new Error('No access to these rate types'), { status: 403 })
 
   const linerMap = new Map(liners.map(l => [l.lin_id,   l.name]))
   const laneMap  = new Map(lanes.map(l  => [l.trln_id,  l.trln_name]))

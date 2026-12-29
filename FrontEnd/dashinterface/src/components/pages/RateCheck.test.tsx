@@ -4,6 +4,8 @@ import { I18nProvider } from 'react-aria-components'
 import { useState, type ComponentProps } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { RoleContext, type RoleContextValue } from '../../RoleContext'
+import { can, type Features, type Level } from '../../lib/access'
+import { ALL_FEATURES, grant } from '../../test/personas'
 import type { AggregateRate, AggregateScheduleRatesResponse, Inquiry, LinerRecord } from '../../types'
 import RateCheck, { SelectablePivotRateTable } from './RateCheck'
 
@@ -72,16 +74,19 @@ const inquiry = {
   container_type: '20GP', container_qty: 5, request: 'Port-to-Port', channel: 'Email',
 } as unknown as Inquiry
 
-const role = {
+const roleWith = (features: Features) => ({
   activeEmployee: { id: 9, name: 'IT-AD', role: 'Admin' },
   activeRole: 'Admin',
+  features,
+  can: (feature: string, level: Level) => can(features, feature, level),
   hasPermission: () => true,
   canAccessPage: () => true,
-} as unknown as RoleContextValue
+} as unknown as RoleContextValue)
+const role = roleWith(ALL_FEATURES)
 
-function renderRateCheck(variant: 'procurement' | 'cs-sales', inq: Inquiry = inquiry, liners: LinerRecord[] = []) {
+function renderRateCheck(variant: 'procurement' | 'cs-sales', inq: Inquiry = inquiry, liners: LinerRecord[] = [], who: RoleContextValue = role) {
   const props = { onAdvanceWorkflow: vi.fn(), onLogActivity: vi.fn(), onFlash: vi.fn(), onGoBack: vi.fn(), onGoToQuotations: vi.fn() }
-  render(<RoleContext.Provider value={role}><RateCheck inquiry={inq} customers={[]} variant={variant} linerList={liners} {...props} /></RoleContext.Provider>)
+  render(<RoleContext.Provider value={who}><RateCheck inquiry={inq} customers={[]} variant={variant} linerList={liners} {...props} /></RoleContext.Provider>)
   return { ...props, user: userEvent.setup() }
 }
 
@@ -351,6 +356,44 @@ describe('RateCheck submit and escalation', () => {
     expect(body.selected_schedules.map((s: { vessel_name: string }) => s.vessel_name)).toEqual(['TEST-AUDIT-FIX Vessel B'])
     expect(onAdvanceWorkflow).toHaveBeenCalledWith('INQ-4', 'procurement-request')
     expect(onFlash).toHaveBeenCalledWith('INQ-4 → Escalated to Procurement (1 schedules)')
+  })
+
+  it('asks the rate lists only for the rate types the person holds', async () => {
+    renderRateCheck('cs-sales', inquiry, [], roleWith(grant({ 'rate.fak': 1, 'rate.nac': 1 })))
+    await waitFor(() => expect(api.apiFetchAllRates).toHaveBeenCalledWith(['FAK', 'NAC']))
+    expect(api.apiGetCombinedRates).toHaveBeenCalled()
+  })
+
+  it('with no rate types, tells the person to ask for them, asks the server for no rates, and can still escalate', async () => {
+    const { user } = renderRateCheck('cs-sales', inquiry, [], roleWith(grant({ 'inquiry.capture': 2, 'rate.spot': 1 })))
+    expect(await screen.findByText('No rate types yet')).toBeInTheDocument()
+    expect(screen.getByText('Ask your manager to give you access on the Rate Access page.')).toBeInTheDocument()
+    expect(screen.queryByText('No rates found')).not.toBeInTheDocument()
+    expect(api.apiGetCombinedRates).not.toHaveBeenCalled()
+    expect(api.apiFetchAllRates).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: /Review & Send/ }))
+    expect(screen.getByRole('button', { name: 'Escalate to Procurement' })).toBeInTheDocument()
+  })
+
+  it('in the procurement view with no rate types, asks for no aggregate rates and says how to get them', async () => {
+    renderRateCheck('procurement', inquiry, [], roleWith(grant({ 'rate.spot': 1, 'inquiry.view': 1 })))
+    expect(await screen.findByText('No rate types yet')).toBeInTheDocument()
+    await waitFor(() => expect(api.apiGetIncomingRateRequests).toHaveBeenCalled())
+    expect(api.apiGetAggregateScheduleRates).not.toHaveBeenCalled()
+  })
+
+  it('in the procurement view, a refused aggregate lookup (403) says the same', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    api.apiGetAggregateScheduleRates.mockRejectedValue(Object.assign(new Error('No access'), { status: 403 }))
+    renderRateCheck('procurement')
+    expect(await screen.findByText('No rate types yet')).toBeInTheDocument()
+  })
+
+  it('when the server refuses the rates (403), says the same as having no rate types', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    api.apiGetCombinedRates.mockRejectedValue(Object.assign(new Error('No access'), { status: 403 }))
+    renderRateCheck('cs-sales')
+    expect(await screen.findByText('No rate types yet')).toBeInTheDocument()
   })
 
   it('with no rates found, the review escalates to Procurement from its footer button', async () => {

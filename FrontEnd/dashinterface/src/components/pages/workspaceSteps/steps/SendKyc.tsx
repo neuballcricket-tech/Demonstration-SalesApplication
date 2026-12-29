@@ -5,6 +5,8 @@ import type { WorkspaceItem } from "../types"
 import { Button, Checkbox, DatePicker, Field, Input, Select, type Option } from "../../../ui"
 import { cn } from "../../../../lib/cn"
 import { StepHeader, SectionHead, RegistryValue } from "../shared/components"
+import { HiddenValue } from "../../../shared/HiddenValue"
+import { isMasked } from "../../../../lib/masked"
 import type { StepContext } from "./context"
 
 const KYC_CLIENT_TYPE_OPTIONS: Option[] = ['Shipper', 'Buyer', 'Agent', 'Trader'].map(v => ({ value: v, label: v }))
@@ -39,6 +41,7 @@ export function renderSendKycStep(stepCtx: StepContext, actionModal: WorkspaceIt
               {kycClient.vat_no && <RegistryValue label="VAT No." strong>{kycClient.vat_no}</RegistryValue>}
               {kycClient.tin && <RegistryValue label="TIN" strong>{kycClient.tin}</RegistryValue>}
               {kycClient.credit_limit != null && <RegistryValue label="Credit Limit" strong>{kycClient.credit_limit.toLocaleString()}</RegistryValue>}
+              {isMasked(kycClient, 'credit_limit') && <RegistryValue label="Credit Limit"><HiddenValue hint="Only Finance can see or change this." /></RegistryValue>}
               {address && <RegistryValue label="Address" className="col-span-full">{address}</RegistryValue>}
             </div>
           </div>
