@@ -94,7 +94,7 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, h
   const originCode = niOrigin.trim().toUpperCase()
   const matchesOrigin = (destination: string) => originCode !== '' && destination.trim().toUpperCase() === originCode
   const hasMatchingDestination = containers.some(container => matchesOrigin(container.destination))
-  const canSave = Boolean(niCustomer.trim() && originCode && containers.every(container => container.destination.trim()) && !hasMatchingDestination)
+  const canSave = Boolean(niCustomer.trim() && niContactPerson.trim() && originCode && containers.every(container => container.destination.trim()) && !hasMatchingDestination)
 
   const formatLinerLabel = (name: string) => {
     const l = linerList.find(x => x.name === name)
@@ -247,7 +247,7 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, h
                   {...ids}
                   value={niCustomer}
                   onChange={val => { setNiCustomer(val); setNiContactPerson('') }}
-                  items={clientList.map(cl => ({ label: cl.name, sublabel: cl.city ?? undefined }))}
+                  items={clientList.map(cl => ({ label: cl.name, sublabel: cl.addr_city ?? undefined }))}
                   placeholder="Type or select customer name"
                   autoFocus
                 />
@@ -257,7 +257,7 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, h
           </Field>
 
           {/* Contact Person + Designation (designation hidden when matchedCp) */}
-          <Field label="Contact Person" className={cn('relative', matchedCp && 'col-span-full')}>
+          <Field label="Contact Person" required className={cn('relative', matchedCp && 'col-span-full')}>
             {ids => (
               <>
                 <SearchCombobox

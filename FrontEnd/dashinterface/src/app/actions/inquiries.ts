@@ -2,7 +2,7 @@ import type { Dispatch, SetStateAction } from 'react'
 import { nowStamp, type Inquiry, type Customer, type WorkflowStage, type ClientRecord } from '../../types'
 import {
   apiCreateInquiry, apiCreateInquiryOldNew, apiCreateInquiryOldOld,
-  apiUpdateClient, apiAdvanceWorkflow, type KycPendingClient,
+  apiUpdateClient, type ClientPatch, apiAdvanceWorkflow, type KycPendingClient,
 } from '../../api'
 import { uuid } from '../mappers'
 import type { Flash } from '../types'
@@ -106,7 +106,16 @@ export function createInquiryActions(deps: InquiryActionDeps) {
       // instead of creating a duplicate one.
       if (!data.cli_id && created.cli_id) {
         setClientList(prev => prev.some(c => c.cli_id === created.cli_id) ? prev : [...prev, {
-          cli_id: created.cli_id, name: data.customer_name, vat_no: null, credit_limit: null, kyc_completed: false, city: null,
+          cli_id: created.cli_id, name: data.customer_name, vat_no: null, tin: null,
+          credit_limit: null, kyc_completed: false,
+          addr_street_ln: null, addr_city: null, addr_country: null,
+          assigned_to: null, updated_by: null, updated_at: null, emp_id: null,
+          client_type: null, contacts: [],
+          document_submission_deadline: null, country_code: null, postal_code: null,
+          inttra_company_id: null,
+          sea_imports: false, sea_exports: false, trade_lanes: false, forwarding: false,
+          cross_trade: false, air_imports: false, air_exports: false,
+          general_cargo: false, dangerous_goods: false, perishable_goods: false,
         }])
         setCustomers(prev => {
           if (prev.some(c => c.name.toLowerCase() === data.customer_name.toLowerCase())) return prev
@@ -139,21 +148,37 @@ export function createInquiryActions(deps: InquiryActionDeps) {
     })
   }
 
-  // Of the edited fields only the location has a backend client field (addr_city), saved with
-  // PATCH /clients/clients/{cli_id}; the rest stay in this session. Resolves once saved; on failure
-  // the edit is undone, the error shown, and the promise rejects. The dialog closes on Save, so a
-  // newer edit can land while this save runs: the undo touches only the fields that still hold the
-  // values this edit set.
+  const updateClient = async (cliId: number, patch: ClientPatch) => {
+    await apiUpdateClient(cliId, patch)
+    setClientList(prev => prev.map(c => c.cli_id === cliId ? { ...c, ...patch } : c))
+    setCustomers(prev => prev.map(c => c.id === String(cliId) ? {
+      ...c,
+      name: patch.name ?? c.name,
+      location: patch.addr_city === undefined ? c.location : patch.addr_city ?? '',
+      kyc_status: patch.kyc_completed === undefined ? c.kyc_status : patch.kyc_completed ? 'approved' : 'not_started',
+    } : c))
+    if (patch.name !== undefined) {
+      const name = patch.name
+      setInquiries(prev => prev.map(i => i.cli_id === cliId ? { ...i, customer_name: name } : i))
+    }
+  }
+
+  // Persist editable client fields to the backend via PATCH /clients/clients/{cli_id}.
+  // Frontend-only fields (tier, payment_terms, margin, blacklisted, credit_hold) stay in session.
+  // On failure the edit is undone, the error shown, and the promise rejects.
   const updateCustomer = (customerName: string, patch: Partial<Omit<Customer, 'id'>>): Promise<void> => {
     const before = customers.find(c => c.name === customerName)
     if (!before) return Promise.resolve()
     setCustomers(prev => prev.map(c =>
       c.name === customerName ? { ...c, ...patch } : c
     ))
-    const location = patch.location?.trim()
     const cliId = Number(before.id)
-    if (!location || location === before.location || !Number.isInteger(cliId) || cliId <= 0) return Promise.resolve()
-    return apiUpdateClient(cliId, { addr_city: location }).then(() => {}, (err: Error) => {
+    if (!Number.isInteger(cliId) || cliId <= 0) return Promise.resolve()
+    const backendPatch: import('../../api').ClientPatch = {}
+    const location = patch.location?.trim()
+    if (location && location !== before.location) backendPatch.addr_city = location
+    if (!Object.keys(backendPatch).length) return Promise.resolve()
+    return updateClient(cliId, backendPatch).then(() => {}, (err: Error) => {
       const changed = (Object.keys(patch) as Array<keyof typeof patch>).filter(key => patch[key] !== before[key])
       setCustomers(prev => prev.map(c => {
         if (c.name !== customerName) return c
@@ -186,7 +211,7 @@ export function createInquiryActions(deps: InquiryActionDeps) {
       return inq
     }))
   }
-  return { addInquiry, updateCustomer, updateCustomerKyc, autoAdvanceForCustomer }
+  return { addInquiry, updateClient, updateCustomer, updateCustomerKyc, autoAdvanceForCustomer }
 }
 
 export type InquiryActions = ReturnType<typeof createInquiryActions>

@@ -37,7 +37,7 @@ export const ANY_RATE_TYPE = RATE_TYPE_FEATURES.map(f => `${f}:V`).join('|')
 /** The Rate List's types (in its own order) and the feature each needs. Ad hoc rates are not listed there. */
 const SOURCE_FEATURE: [RateSourceType, string][] = [
   ['Contracted', 'rate.contracted'], ['FAK', 'rate.fak'], ['Spot', 'rate.vbv'], ['Tariff Rate', 'rate.tariff'], ['NAC', 'rate.nac'],
-  ['Special', 'rate.special'],
+  ['Special', 'rate.special'], ['Adhoc', 'rate.adhoc'],
 ]
 
 /** The Rate List types the person may see. */

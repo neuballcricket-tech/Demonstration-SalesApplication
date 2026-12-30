@@ -8,7 +8,18 @@ import RfqNew from './RfqNew'
 const api = vi.hoisted(() => ({ apiCreateRfq: vi.fn(), apiPreviewRfq: vi.fn() }))
 vi.mock('../../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../api')>()), ...api }))
 
-const CLIENTS = [{ cli_id: 11, name: 'Hayleys PLC', city: 'Colombo' }, { cli_id: 12, name: 'Brandix', city: null }] as ClientRecord[]
+const makeClient = (overrides: Partial<ClientRecord> & Pick<ClientRecord, 'cli_id' | 'name'>): ClientRecord => ({
+  vat_no: null, tin: null, credit_limit: null, kyc_completed: false,
+  addr_street_ln: null, addr_city: null, addr_country: null,
+  assigned_to: null, updated_by: null, updated_at: null, emp_id: null,
+  client_type: null, contacts: [],
+  document_submission_deadline: null, country_code: null, postal_code: null, inttra_company_id: null,
+  sea_imports: false, sea_exports: false, trade_lanes: false, forwarding: false,
+  cross_trade: false, air_imports: false, air_exports: false,
+  general_cargo: false, dangerous_goods: false, perishable_goods: false,
+  ...overrides,
+})
+const CLIENTS = [makeClient({ cli_id: 11, name: 'Hayleys PLC', addr_city: 'Colombo' }), makeClient({ cli_id: 12, name: 'Brandix' })]
 const PREVIEW = {
   destination: 'DEHAM', unknown_count: 1, skipped: [{ row: 9, reason: 'blank' }],
   rows: [

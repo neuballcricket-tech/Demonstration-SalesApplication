@@ -185,6 +185,7 @@ const COLUMNS_BY_TYPE: Record<SourceFilter, ColDef[]> = {
   'Tariff Rate': [colId, colServiceScope, colLiner, colTradeLane, colContainer, colRate, colCurrency, colValidFrom, colValidTo],
   NAC:           [colId, colServiceScope, colClient, colEmployee, colOrigin, colDestination, colTradeLane, colRate, colCurrency, colValidFrom, colValidTo],
   Special:       [colId, colServiceScope, colCommodityName, colCommodityType, colRate, colCurrency, colValidFrom, colValidTo],
+  Adhoc:         [colId, colLiner, colRoute, colContainer, colRate, colCurrency, colVessel, colDepartureDate, colValidFrom, colValidTo],
 }
 
 /** Icon-only row action with an aria-label and Tooltip. */
@@ -393,7 +394,7 @@ export default function RateList({ onFlash, linerList }: RateListProps) {
     payload.valid_to = editForm.valid_to || null
     payload.remark = editForm.remark || null
     // type-specific
-    if (['Contracted', 'FAK', 'Spot', 'Tariff Rate'].includes(t)) {
+    if (['Contracted', 'FAK', 'Spot', 'Tariff Rate', 'Adhoc'].includes(t)) {
       payload.container_type = editForm.container_type || null
     }
     if (t === 'Spot') {

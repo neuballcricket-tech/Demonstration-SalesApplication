@@ -191,7 +191,7 @@ export interface RouteRatesEntry {
 export type AggregateScheduleRatesResponse = Record<string, AggregateScheduleEntry>
 
 // ==================== UNIFIED RATE (from all DB rate tables) ====================
-export type RateSourceType = 'Contracted' | 'FAK' | 'Spot' | 'Tariff Rate' | 'NAC' | 'Special'
+export type RateSourceType = 'Contracted' | 'FAK' | 'Spot' | 'Tariff Rate' | 'NAC' | 'Special' | 'Adhoc'
 
 export type ServiceScope = 'Import' | 'Export' | 'Within'
 
@@ -228,4 +228,5 @@ export const RATE_SOURCE_COLORS: Record<RateSourceType, string> = {
   'Tariff Rate': '#0891b2',
   NAC: '#059669',
   Special: '#64748b',
+  Adhoc: '#d97706',
 }

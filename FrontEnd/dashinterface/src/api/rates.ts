@@ -94,7 +94,7 @@ export async function apiFetchAllRates(sources: readonly RateSourceType[]): Prom
     want.has(source)
       ? get<T[]>(path).catch((err: { status?: number }): T[] => { if (err?.status === 403) refused++; return [] })
       : Promise.resolve([])
-  const [liners, lanes, tariffs, nacs, contracted, vessels, faks, specials] = await Promise.all([
+  const [liners, lanes, tariffs, nacs, contracted, vessels, faks, specials, adhocSchedules] = await Promise.all([
     get<LinerRecord[]>('/liners').catch((): LinerRecord[] => []),
     apiGetTradeLanes().catch((): TradeLaneRecord[] => []),
     list<TariffRaw>('Tariff Rate', '/rates/tariff-rates'),
@@ -103,12 +103,39 @@ export async function apiFetchAllRates(sources: readonly RateSourceType[]): Prom
     list<VesselRaw>('Spot', '/rates/vessel-rates'),
     list<FakRaw>('FAK', '/rates/fak-rates'),
     list<SpecialRaw>('Special', '/rates/special-rates'),
+    list<ScheduleWithAdhocRatesResponse>('Adhoc', '/rates/adhoc-rates'),
   ])
 
   if (want.size > 0 && refused === want.size) throw Object.assign(new Error('No access to these rate types'), { status: 403 })
 
   const linerMap = new Map(liners.map(l => [l.lin_id,   l.name]))
   const laneMap  = new Map(lanes.map(l  => [l.trln_id,  l.trln_name]))
+
+  // Flatten adhoc rates: each schedule contains nested adhoc_rates[]
+  const adhocRates: UnifiedRate[] = adhocSchedules.flatMap(sched =>
+    sched.adhoc_rates.map(r => ({
+      id: `adhoc:${r.adhoc_id}`,
+      source_type: 'Adhoc' as const,
+      liner_name: sched.lin_id != null ? (linerMap.get(sched.lin_id) ?? null) : null,
+      trade_lane: null,
+      origin: sched.origin_unloc ?? null,
+      destination: sched.destination_unloc ?? null,
+      container_type: r.container_type ?? null,
+      rate: r.rate != null ? parseFloat(r.rate) : null,
+      currency: 'USD',
+      valid_from: r.valid_from ?? null,
+      valid_to: r.valid_to ?? null,
+      vessel_name: sched.vessel_name ?? null,
+      departure_date: sched.origin_departure_date ?? null,
+      is_sold: null,
+      service_scope: null,
+      client_name: null,
+      employee_name: null,
+      commodity_name: null,
+      commodity_type: null,
+      remark: r.remark ?? null,
+    })),
+  )
 
   return [
     ...tariffs.map(r    => buildUnified(`tariff:${r.tar_id}`,       'Tariff Rate',      r, linerMap, laneMap)),
@@ -117,6 +144,7 @@ export async function apiFetchAllRates(sources: readonly RateSourceType[]): Prom
     ...vessels.map(r     => buildUnified(`vessel:${r.srid}`,         'Spot',             r, linerMap, laneMap)),
     ...faks.map(r        => buildUnified(`fak:${r.fak_id}`,          'FAK',              r, linerMap, laneMap)),
     ...specials.map(r    => buildUnified(`special:${r.sprid}`,       'Special',          r, linerMap, laneMap)),
+    ...adhocRates,
   ]
 }
 
@@ -159,6 +187,12 @@ export async function apiUpdateRate(rateId: string, data: Record<string, unknown
       // SpecialRatePatch uses isSold (camelCase) - backend Pydantic inconsistency
       if ('is_sold' in payload) { payload.isSold = payload.is_sold; delete payload.is_sold }
       return patch(`/rates/special-rates/${id}`, payload)
+
+    case 'adhoc':
+      // Adhoc rates use remark directly (not note), and have no is_sold
+      if ('note' in payload) { payload.remark = payload.note; delete payload.note }
+      delete payload.is_sold
+      return patch(`/rates/adhoc-rates/${id}`, payload)
 
     default:
       throw new Error(`apiUpdateRate: unknown rate type "${type}"`)
@@ -614,6 +648,39 @@ export function apiCreateAdhocRate(
   return post<{ adhoc_id: number; schedule_id: number }>('/rates/adhoc-rates', body)
 }
 
+/** Response shape from POST /rates/adhoc-rates/check. */
+export interface AdhocRateCheckRow {
+  adhoc_id: number
+  schedule_id: number
+  rate: string
+  valid_from: string
+  valid_to: string
+  teus: number | null
+  remark: string | null
+  container_type: string | null
+  emp_id: number | null
+  updated_by: number | null
+  updated_at: string | null
+}
+
+/**
+ * Check whether any adhoc rates already exist for a schedule.
+ * Sends the schedule details the frontend already has; the backend matches
+ * by scac + vessel + voyage + origin + destination + ETD.
+ * Returns [] when no matching schedule or no rates exist.
+ */
+export function apiCheckAdhocRates(schedule: OceanSchedule & { linId?: number | null }): Promise<AdhocRateCheckRow[]> {
+  return post<AdhocRateCheckRow[]>('/rates/adhoc-rates/check', {
+    scac: schedule.scac,
+    lin_id: schedule.linId ?? null,
+    origin_unloc: schedule.originUnloc,
+    destination_unloc: schedule.destinationUnloc,
+    vessel_name: schedule.vesselName ?? null,
+    voyage_number: schedule.voyageNumber ?? null,
+    origin_departure_date: schedule.originDepartureDate ?? null,
+  })
+}
+
 /** Update an existing adhoc rate. Accepts any subset of rate, valid_from, valid_to, teus, remark. */
 export function apiPatchAdhocRate(adhocId: number, data: Partial<AdhocRateFields>): Promise<AdhocRateRow> {
   return patch<AdhocRateRow>(`/rates/adhoc-rates/${adhocId}`, data)
@@ -622,6 +689,39 @@ export function apiPatchAdhocRate(adhocId: number, data: Partial<AdhocRateFields
 /** Delete an adhoc rate. */
 export function apiDeleteAdhocRate(adhocId: number): Promise<void> {
   return del<void>(`/rates/adhoc-rates/${adhocId}`)
+}
+
+/** Response from GET /rates/adhoc-rates (all adhoc rates grouped by schedule). */
+export interface AdhocRateListItem {
+  adhoc_id: number
+  schedule_id: number
+  rate: string
+  valid_from: string
+  valid_to: string
+  teus: number | null
+  remark: string | null
+  container_type: string | null
+  emp_id: number | null
+  updated_by: number | null
+  updated_at: string | null
+}
+
+export interface ScheduleWithAdhocRatesResponse {
+  schedule_id: number
+  scac: string | null
+  lin_id: number | null
+  vessel_name: string | null
+  voyage_number: string | null
+  origin_unloc: string | null
+  destination_unloc: string | null
+  origin_departure_date: string | null
+  destination_arrival_date: string | null
+  adhoc_rates: AdhocRateListItem[]
+}
+
+/** Fetch all adhoc rates in the system, grouped by schedule. */
+export function apiFetchAllAdhocRates(): Promise<ScheduleWithAdhocRatesResponse[]> {
+  return get<ScheduleWithAdhocRatesResponse[]>('/rates/adhoc-rates')
 }
 
 /** Response from GET /rates/adhoc-rates/schedule/{schedule_id}. */

@@ -10,7 +10,7 @@ export function renderReviewView(ctx: RateCheckRenderContext) {
     hasDbSelections, hasAggregateSelections, handleSubmit, reviewAction,
   } = ctx
   return (
-          <div className="flex flex-col gap-4">
+          <div className="flex min-w-0 flex-col gap-4">
             <div className="rounded-card border border-info-line bg-info-bg px-3.5 py-2.5 text-control text-info-fg">
               {(hasDbSelections || hasAggregateSelections)
                 ? <>Review the rate brief below. Click <strong>{reviewAction.label}</strong> to send, or go back to make changes.</>
