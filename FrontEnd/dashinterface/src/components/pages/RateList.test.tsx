@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { I18nProvider } from 'react-aria-components'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { RoleContext, type RoleContextValue } from '../../RoleContext'
+import { can, type Features, type Level } from '../../lib/access'
+import { ALL_FEATURES, CS_LIKE, FIN_LIKE, PR_LIKE, grant } from '../../test/personas'
 import type { LinerRecord, UnifiedRate } from '../../types'
 import RateList from './RateList'
 
@@ -25,9 +27,11 @@ const RATES: UnifiedRate[] = [
   rate({ id: 'fak:4', liner_name: 'Hapag-Lloyd', rate: 875, trade_lane: 'Asia - Mediterranean' }),
 ]
 
-const roleFor = (activeRole: string) => ({
+const roleFor = (activeRole: string, features: Features = ALL_FEATURES) => ({
   activeEmployee: { id: 9, name: 'IT-AD', role: activeRole },
   activeRole,
+  features,
+  can: (feature: string, level: Level) => can(features, feature, level),
   hasPermission: () => true,
   canAccessPage: () => true,
 } as unknown as RoleContextValue)
@@ -39,11 +43,11 @@ const LINERS = [
   { lin_id: 4, name: 'Hapag-Lloyd', scac: null, is_on_intra: true, has_portal: false },
 ] as LinerRecord[]
 
-function renderList(activeRole = 'Admin') {
+function renderList(activeRole = 'Admin', features: Features = ALL_FEATURES) {
   const onFlash = vi.fn()
   render(
     <I18nProvider locale="en-GB">
-      <RoleContext.Provider value={roleFor(activeRole)}><RateList onFlash={onFlash} linerList={LINERS} /></RoleContext.Provider>
+      <RoleContext.Provider value={roleFor(activeRole, features)}><RateList onFlash={onFlash} linerList={LINERS} /></RoleContext.Provider>
     </I18nProvider>,
   )
   return { onFlash, user: userEvent.setup({ delay: null }) }
@@ -80,7 +84,7 @@ describe('RateList filters', () => {
     expect(ids()).toEqual(['901'])
     expect(screen.getByRole('columnheader', { name: 'Vessel' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Spot Rates' })).toBeInTheDocument()
-    await pick(user, /By Rate Type$/, 'All Types')
+    await pick(user, /By Rate Type$/, 'All my rate types')
     expect(screen.queryByRole('columnheader', { name: 'Vessel' })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /By Liner$/ }))
@@ -124,13 +128,29 @@ describe('RateList filters', () => {
     expect(within(dialog).getAllByText('EUR 2,100.00').length).toBeGreaterThan(0)
   })
 
-  it('limits CS and Sales to FAK, Tariff Rate, Spot and Adhoc rates with no edit action', async () => {
-    const { user } = renderList('CS')
-    expect(await screen.findByText('Showing 2 of 3')).toBeInTheDocument()
-    expect(ids()).toEqual(['901', '4'])
+  it('asks only for the rate types the person holds, with no extra hiding by role, and no edit action', async () => {
+    api.apiFetchAllRates.mockResolvedValue([RATES[0], RATES[2]])
+    const { user } = renderList('CS', { ...CS_LIKE, ...grant({ 'rate.fak': 1, 'rate.nac': 1 }) })
+    expect(await screen.findByText('Showing 2 of 2')).toBeInTheDocument()
+    expect(api.apiFetchAllRates).toHaveBeenCalledWith(['FAK', 'NAC'])
+    expect(ids()).toEqual(['902', '4'])
     expect(screen.queryByRole('button', { name: 'Edit Rate' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /By Rate Type$/ }))
-    expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['All Types', 'FAK', 'Tariff Rate', 'Spot', 'Adhoc'])
+    expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['All my rate types', 'FAK', 'NAC'])
+  })
+
+  it('says the same when the server refuses the rate types the person had (403)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    api.apiFetchAllRates.mockRejectedValue(Object.assign(new Error('No access'), { status: 403 }))
+    renderList('CS', { ...CS_LIKE, ...grant({ 'rate.fak': 1 }) })
+    expect(await screen.findByText('No rate types yet')).toBeInTheDocument()
+  })
+
+  it('tells a person with no rate types to ask for them, without asking the server', async () => {
+    renderList('CS', CS_LIKE)
+    expect(await screen.findByText('No rate types yet')).toBeInTheDocument()
+    expect(screen.getByText('Ask your manager to give you access on the Rate Access page.')).toBeInTheDocument()
+    expect(api.apiFetchAllRates).not.toHaveBeenCalled()
   })
 })
 
@@ -255,5 +275,29 @@ describe('RateList dialogs', () => {
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Close' })).toBeInTheDocument())
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+})
+
+describe('RateList changes', () => {
+  const rowOf = (id: string) => screen.getByRole('row', { name: new RegExp(id) })
+
+  it('offers Add Note and Edit Rate only to those who may change rates', async () => {
+    renderList('Finance', { ...FIN_LIKE, ...grant({ 'rate.fak': 1, 'rate.nac': 1, 'rate.vbv': 1 }) })
+    await screen.findAllByRole('button', { name: 'View Details' })
+    expect(screen.queryByRole('button', { name: 'Add Note' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Edit Rate' })).not.toBeInTheDocument()
+    // the details dialog shows the rate but offers no note to save
+    await userEvent.setup({ delay: null }).click(screen.getAllByRole('button', { name: 'View Details' })[0])
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save Note' })).not.toBeInTheDocument()
+  })
+
+  it('offers Procurement changes on its own rates but not on NAC rates, which need the NAC right', async () => {
+    renderList('Procurement', PR_LIKE)
+    await screen.findAllByRole('button', { name: 'View Details' })
+    expect(within(rowOf('901')).getByRole('button', { name: 'Edit Rate' })).toBeInTheDocument()
+    expect(within(rowOf('901')).getByRole('button', { name: 'Add Note' })).toBeInTheDocument()
+    expect(within(rowOf('902')).queryByRole('button', { name: 'Edit Rate' })).not.toBeInTheDocument()
+    expect(within(rowOf('902')).queryByRole('button', { name: 'Add Note' })).not.toBeInTheDocument()
   })
 })

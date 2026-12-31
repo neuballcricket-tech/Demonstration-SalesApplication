@@ -104,6 +104,8 @@ export interface ModalStepFormsProps {
   handleModalSubmit: () => void
   /** True while handleModalSubmit is waiting on the backend: the modal can't be dismissed (Esc, backdrop, Close, Cancel). */
   submitting: boolean
+  /** May decide a KYC review (kyc:verify). Without it the review opens read-only. */
+  canVerifyKyc: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -195,7 +197,7 @@ export default function ModalStepForms(props: ModalStepFormsProps) {
     jobRefNumber, setJobRefNumber,
     siIsNvocc, siField, hblField, mblField,
     linerList, activeEmployee,
-    handleModalSubmit, submitting,
+    handleModalSubmit, submitting, canVerifyKyc,
   } = props
 
 
@@ -213,6 +215,7 @@ export default function ModalStepForms(props: ModalStepFormsProps) {
   if (excludedKinds.includes(actionModal.actionKind)) return null
 
   const close = () => setActionModal(null)
+  const kycReadOnly = actionModal.actionKind === 'verify-kyc' && !canVerifyKyc
   const switchMethod = (m: 'email' | 'whatsapp') => { setSendMethod(m); setEmailConfirmed(false) }
   const submitDisabled =
     (actionModal.actionKind === 'send-to-customer' && sendMethod === 'email' && (!customerContactEmail.trim() || !customerContactEmail.includes('@') || !emailConfirmed)) ||
@@ -239,7 +242,7 @@ export default function ModalStepForms(props: ModalStepFormsProps) {
   onClose={close}
   title={actionModal.actionLabel}
   isDismissable={!submitting}
-  footer={
+  footer={kycReadOnly ? <Button onClick={close}>Close</Button> :
     <>
       <Button disabled={submitting} onClick={close}>Cancel</Button>
       <Button
@@ -341,6 +344,9 @@ export default function ModalStepForms(props: ModalStepFormsProps) {
               {docLabel('Form 20', kycReq.docs.form20)}
             </div>
           )}
+          {kycReadOnly ? (
+            <InfoNote>Only the Finance Head or Finance Manager can approve or return KYC.</InfoNote>
+          ) : <>
           {/* Decision */}
           <ChoiceGroup label="Decision" choices={[
             { key: 'approve', label: 'Verified', icon: ic(ShieldCheck), selected: formDecision === 'approve', selectedClass: SELECTED_SUCCESS, onSelect: () => setFormDecision('approve') },
@@ -349,6 +355,7 @@ export default function ModalStepForms(props: ModalStepFormsProps) {
           <Field label={formDecision === 'reject' ? 'Issues Found' : 'Verification Note (optional)'}>
             {ids => <Input {...ids} value={formNote} onChange={e => setFormNote(e.target.value)} placeholder={formDecision === 'reject' ? 'Describe the issues found...' : 'Optional verification notes...'} />}
           </Field>
+          </>}
         </div>
       )
     })()}

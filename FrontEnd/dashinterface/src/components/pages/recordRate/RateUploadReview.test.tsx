@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RateUploadReview as Review, UploadFlag, UploadReviewRow } from '../../../api'
 import { flag, MSC_ROWS, review, reviewRow, sheet } from '../../../test/rateUploadReview'
 import { RateUploadReview } from './RateUploadReview'
+import { RoleContext, type RoleContextValue } from '../../../RoleContext'
 import { LEGEND } from './reviewModel'
 
 const api = vi.hoisted(() => ({
@@ -60,10 +61,14 @@ async function renderReview(data: Review) {
   api.apiGetRateUploadReview.mockResolvedValue(data)
   const onFlash = vi.fn()
   const onDone = vi.fn()
+  // Signed in as employee 7 (synthetic)
+  const role = { activeEmployee: { id: 7, name: 'Pricing Test' } } as unknown as RoleContextValue
   render(
-    <MemoryRouter>
-      <RateUploadReview uploadId={7} carrierName="ONE" tradeLanes={LANES as never} onFlash={onFlash} onDone={onDone} />
-    </MemoryRouter>,
+    <RoleContext.Provider value={role}>
+      <MemoryRouter>
+        <RateUploadReview uploadId={7} carrierName="ONE" tradeLanes={LANES as never} onFlash={onFlash} onDone={onDone} />
+      </MemoryRouter>
+    </RoleContext.Provider>,
   )
   await screen.findByText(/^ONE · Tariff/)
   return { onFlash, onDone, user: userEvent.setup({ delay: null }) }
@@ -343,6 +348,28 @@ describe('RateUploadReview: approving and rejecting rates', () => {
 })
 
 describe('RateUploadReview: saving', () => {
+  const uploadedBy = (emp: number) => { const r = ready(); return { ...r, upload: { ...r.upload, uploaded_by: emp } } }
+
+  it('own upload: save is disabled with the hint', async () => {
+    const { user } = await renderReview(uploadedBy(7))
+    await user.click(btn('Save 2 rates to Rate List'))
+    const dialog = await screen.findByRole('dialog', { name: 'Save 2 ONE tariff rates?' })
+    expect(dialog).toHaveTextContent('Adds 1 rate')
+    expect(within(dialog).getByRole('button', { name: 'Save 2 rates' })).toBeDisabled()
+    expect(within(dialog).getByText('Someone else in Procurement must approve your upload.')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Back to review' })).toBeEnabled()
+  })
+
+  it("someone else's upload: save works", async () => {
+    api.apiApproveRateUpload.mockResolvedValue({ upload_id: 7, inserted: 1, updated: 1, unchanged: 0, trimmed: 0, excluded: 0, tar_ids: [] })
+    const { user } = await renderReview(uploadedBy(8))
+    await user.click(btn('Save 2 rates to Rate List'))
+    const dialog = await screen.findByRole('dialog', { name: 'Save 2 ONE tariff rates?' })
+    expect(within(dialog).queryByText('Someone else in Procurement must approve your upload.')).toBeNull()
+    await user.click(within(dialog).getByRole('button', { name: 'Save 2 rates' }))
+    expect(api.apiApproveRateUpload).toHaveBeenCalledWith(7)
+  })
+
   it('keeps Save off, saying what is left, until every sheet is done', async () => {
     await renderReview(workbook())
     expect(btn('7 rates still to check')).toBeDisabled()
@@ -398,8 +425,15 @@ describe('RateUploadReview: saving', () => {
   it('shows a pasted message without tabs', async () => {
     await renderReview(review({ rows: MSC_ROWS }))
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
-    expect(screen.getByText('From a pasted message')).toBeInTheDocument()
+    expect(screen.getByText('Pasted in Command Center')).toBeInTheDocument()      // no time known: no time shown
     expect(table('Pasted text')).toBeInTheDocument()
+  })
+
+  it('says when the message was pasted, in local time', async () => {
+    const at = new Date(2026, 11, 21, 17, 13)
+    await renderReview(review({ rows: MSC_ROWS, upload: { ...review().upload, created_at: at.toISOString() } }))
+    expect(screen.getByText('Pasted in Command Center · 21 Dec 17:13')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Download original/ })).not.toBeInTheDocument()
   })
 })
 

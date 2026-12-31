@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { OceanSchedule } from '../types'
 import { apiSwitchUser } from './auth'
 import {
-  apiApproveRateUpload, apiConfirmUploadFlags, apiCreateAdhocRate, apiCreatePort, apiCreateRateUpload, apiGetRateUploadReview, apiGetTradeLanes,
+  apiApproveRateUpload, apiConfirmUploadFlags, apiCreateAdhocRate, apiFetchAllRates, apiCreatePort, apiCreateRateUpload, apiGetRateUploadReview, apiGetTradeLanes,
   apiEditUploadRows, apiIngestTariffRates, apiPatchUploadRow, apiPatchUploadSheet, apiReviewUploadRows, apiSetUploadRowsDecision, apiUploadBulkTariffRates, apiValidatePort, apiValidateTariffRates,
 } from './rates'
 
@@ -229,5 +229,30 @@ describe('apiCreateAdhocRate', () => {
     const sent = JSON.parse(call(fetchMock).init.body as string).schedule
     expect(sent).toHaveProperty('scac', null)
     expect(sent).not.toHaveProperty('lin_id')
+  })
+})
+
+describe('apiFetchAllRates', () => {
+  const respond = (refused: string[]) => vi.fn(async (url: string) => {
+    const path = String(url).replace(/^.*?(\/rates\/|\/liners|\/trade)/, '$1')
+    if (refused.some(r => path.startsWith(r))) return new Response(JSON.stringify({ detail: { error: 'forbidden' } }), { status: 403 })
+    return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } })
+  })
+
+  it('asks only for the lists of the types given', async () => {
+    const fetchMock = respond([])
+    vi.stubGlobal('fetch', fetchMock)
+    await apiFetchAllRates(['FAK'])
+    const paths = fetchMock.mock.calls.map(c => String(c[0]))
+    expect(paths.some(p => p.includes('/rates/fak-rates'))).toBe(true)
+    expect(paths.some(p => p.includes('/rates/tariff-rates') || p.includes('/rates/nac-rates'))).toBe(false)
+  })
+
+  it('rejects with 403 when every list asked for is refused, and keeps the others when only some are', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('fetch', respond(['/rates/fak-rates', '/rates/nac-rates']))
+    await expect(apiFetchAllRates(['FAK', 'NAC'])).rejects.toMatchObject({ status: 403 })
+    vi.stubGlobal('fetch', respond(['/rates/nac-rates']))
+    await expect(apiFetchAllRates(['FAK', 'NAC'])).resolves.toEqual([])
   })
 })

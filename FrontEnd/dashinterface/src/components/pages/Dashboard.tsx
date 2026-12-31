@@ -15,6 +15,8 @@ interface DashboardProps {
   missingItems: MissingItem[]
   quotes: Quote[]
   onGoTo: (page: PageId) => void
+  /** Whether the user may open a page: a button leading where they may not go is left out */
+  canGoTo: (page: PageId) => boolean
 }
 
 const CARD = 'rounded-card border border-line-soft bg-surface p-4'
@@ -68,7 +70,7 @@ const SBU_COLORS: Record<SBU, string> = {
 const rateColor = (rate: number) =>
   rate >= 70 ? COLOR.success : rate >= 40 ? COLOR.warning : COLOR.danger
 
-export default function Dashboard({ inquiries, tasks, followups, missingItems, quotes, onGoTo }: DashboardProps) {
+export default function Dashboard({ inquiries, tasks, followups, missingItems, quotes, onGoTo, canGoTo }: DashboardProps) {
   const today = new Date().toISOString().slice(0, 10)
   const pending = inquiries.filter(i => i.status === 'pending').length
   const completedToday = inquiries.filter(
@@ -165,9 +167,11 @@ export default function Dashboard({ inquiries, tasks, followups, missingItems, q
             Operations snapshot, lifetime activity, and salesperson performance
           </span>
         </div>
-        <Button variant="primary" onClick={() => onGoTo('chat')}>
-          New Inquiry <ArrowRight size={12} aria-hidden="true" />
-        </Button>
+        {canGoTo('chat') && (
+          <Button variant="primary" onClick={() => onGoTo('chat')}>
+            New Inquiry <ArrowRight size={12} aria-hidden="true" />
+          </Button>
+        )}
       </div>
 
       {/* Top KPI cards - operational right-now snapshot, plus approval queue placeholder */}
@@ -339,9 +343,11 @@ export default function Dashboard({ inquiries, tasks, followups, missingItems, q
       <div className={CARD}>
         <div className="mb-3 flex items-center justify-between">
           <CardHead title="Recent Activity" sub="Latest 5 customer inquiries" />
-          <Button onClick={() => onGoTo('inquiry-list')}>
-            View all
-          </Button>
+          {canGoTo('inquiry-list') && (
+            <Button onClick={() => onGoTo('inquiry-list')}>
+              View all
+            </Button>
+          )}
         </div>
 
         <div className="overflow-x-auto">

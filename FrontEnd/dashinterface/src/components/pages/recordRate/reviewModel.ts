@@ -521,6 +521,15 @@ export const sheetTabId = (sheetId: number) => `rate-review-tab-${sheetId}`
 /** 'Colombo' (the sheet's own words), else the code, else '?'. */
 export const placeName = (text: string | null, code: string | null) => text ?? code ?? '?'
 
+/** Where pasted rates came from, with when in local time: 'Pasted in Command Center · 21 Dec 17:13'. */
+export function pastedLabel(createdAt: string): string {
+  const d = createdAt ? new Date(createdAt) : null
+  if (!d || Number.isNaN(d.getTime())) return 'Pasted in Command Center'
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mm = String(d.getMinutes()).padStart(2, '0')
+  return `Pasted in Command Center · ${d.getDate()} ${MONTHS[d.getMonth()]} ${hh}:${mm}`
+}
+
 /** Rates pasted into the chat rather than a carrier workbook. */
 export const isTextUpload = (review: RateUploadReview) =>
   review.upload.source_kind === 'text' || review.upload.filename === 'pasted-text.txt'

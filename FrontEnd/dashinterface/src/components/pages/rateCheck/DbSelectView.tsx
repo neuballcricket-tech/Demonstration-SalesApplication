@@ -1,5 +1,5 @@
-import { ChevronRight, FileDown, FileText, Plus } from 'lucide-react'
-import { Badge, Button, Field, Input, LoadingState } from '../../ui'
+import { ChevronRight, FileDown, FileText, KeyRound, Plus } from 'lucide-react'
+import { Badge, Button, EmptyState, Field, Input, LoadingState } from '../../ui'
 import { cn } from '../../../lib/cn'
 import { NOTICE_BOX, FALLBACK_GRID } from './constants'
 import { RateSectionDivider } from './components'
@@ -10,12 +10,19 @@ import type { RateCheckRenderContext } from './context'
 // The rate options screen: inquiry details on the left, schedule rates, notes and the footer on the right.
 export function renderDbSelect(ctx: RateCheckRenderContext) {
   const {
-    inquiry, onGoBack, isProcurement, setMode, dbSearched, submitting, enrichedData, enrichedLoading,
+    inquiry, onGoBack, isProcurement, setMode, dbSearched, submitting, enrichedData, enrichedLoading, noRateTypes,
     incomingSchedules, incomingRemark, aggregateData, aggregateLoading, selectedAggregateRateIds,
     selectedScheduleIds, formNote, setFormNote, dest, hasScheduleSelections, containerLabel, enrichedPivot,
     aggregatePivot, handleToggleGroup, handleToggleRow, handleToggleSchedule, handleAttachManualRate, canReview,
     handleEscalate, inquiryPanel,
   } = ctx
+  // Shown in both views when the person holds no rate types, or the server refused them
+  const noRateTypesBox = (
+    <div className="rounded-card border border-line-soft bg-surface">
+      <EmptyState icon={<KeyRound size={24} aria-hidden="true" />} title="No rate types yet"
+        description="Ask your manager to give you access on the Rate Access page." />
+    </div>
+  )
   // The Route Rates row is not a schedule
   const aggregateScheduleCount = aggregatePivot.rows.filter(r => typeof r.scheduleId === 'number').length
   return (
@@ -46,8 +53,11 @@ export function renderDbSelect(ctx: RateCheckRenderContext) {
                   {/* Loading */}
                   {enrichedLoading && <LoadingState label="Loading schedule rates..." />}
 
+                  {/* No rate types: nothing to show until someone gives them some */}
+                  {!enrichedLoading && noRateTypes && noRateTypesBox}
+
                   {/* No results */}
-                  {!enrichedLoading && enrichedData && enrichedPivot.rows.length === 0 && (
+                  {!enrichedLoading && !noRateTypes && enrichedData && enrichedPivot.rows.length === 0 && (
                     <div className="rounded-card border border-danger-line bg-danger-bg p-4 text-center">
                       <div className="mb-1 text-body font-bold text-danger">No rates found</div>
                       <div className="text-control text-fg-label">
@@ -89,8 +99,10 @@ export function renderDbSelect(ctx: RateCheckRenderContext) {
                   {/* Loading state */}
                   {aggregateLoading && <LoadingState label="Loading schedule rates..." />}
 
+                  {!aggregateLoading && noRateTypes && noRateTypesBox}
+
                   {/* No schedules */}
-                  {!aggregateLoading && !aggregateData && incomingSchedules.length === 0 && (
+                  {!aggregateLoading && !noRateTypes && !aggregateData && incomingSchedules.length === 0 && (
                     <div className={NOTICE_BOX}>No vessel schedules attached by CS.</div>
                   )}
 

@@ -14,7 +14,7 @@ export function renderActionModal(ctx: WorkspaceRenderContext) {
     setJobRefNumber, blDecision, setBlDecision, masterBlNumber, setMasterBlNumber, masterBlShipper,
     setMasterBlShipper, masterBlConsignee, setMasterBlConsignee, houseBlNumber, setHouseBlNumber, houseBlShipper,
     setHouseBlShipper, houseBlConsignee, setHouseBlConsignee, siField, siIsNvocc, mblField, hblField,
-    modalSubmitting, handleModalSubmit,
+    modalSubmitting, handleModalSubmit, canVerifyKyc,
   } = ctx
   return (
       <ModalStepForms
@@ -77,6 +77,7 @@ export function renderActionModal(ctx: WorkspaceRenderContext) {
         activeEmployee={activeEmployee}
         handleModalSubmit={handleModalSubmit}
         submitting={modalSubmitting}
+        canVerifyKyc={canVerifyKyc}
       />
   )
 }

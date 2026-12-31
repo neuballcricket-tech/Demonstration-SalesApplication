@@ -155,8 +155,10 @@ const GRID_TH = 'border-l border-white/20 px-1 py-1.5 text-center text-label fon
 const GRID_TD = 'border-b border-l border-line-soft px-1 py-1.5 align-middle text-label text-fg'
 const CARD = 'mb-5 flex flex-col gap-3.5 rounded-card border border-line-soft bg-surface p-4'
 
-function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage, onFlash }: {
+function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage, onFlash, canEditRates }: {
   onFlash: (msg: string) => void
+  /** May add, change or delete ad hoc rates (rate.manage E): the row's rate buttons are left out otherwise */
+  canEditRates: boolean
   rows: ScheduleRow[]
   rateTypes: string[]
   containerTypes: string[]
@@ -356,7 +358,7 @@ function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage, onFlash
                   <td className={cn(GRID_TD, 'text-center')}>
                     <AdhocRateSummary rates={[...row.existingRates, ...(savedAdhocData.get(row.scheduleId) ?? [])]} />
                   </td>
-                  <td className={cn(GRID_TD, 'whitespace-nowrap')}>{renderActions(row.scheduleId)}</td>
+                  <td className={cn(GRID_TD, 'whitespace-nowrap')}>{canEditRates && renderActions(row.scheduleId)}</td>
                   {rateTypes.map(rt =>
                     containerTypes.map((ct, ctIdx) => {
                       const cell = row.rates[rt]?.[ct]
@@ -447,6 +449,10 @@ interface SchedulesProps {
   linerList: LinerRecord[]
   /** False until App has loaded the liners (and when that failed), so the no-SCAC warning waits for real data. */
   linersLoaded: boolean
+  /** May save searched schedules (inquiry.capture E or rate.spot E) */
+  canSaveSchedules: boolean
+  /** May input, edit and delete adhoc rates (rate.manage E) */
+  canEditAdhocRates: boolean
 }
 
 /** Liner filter fallback: SCACs for liners stored without one, and the whole list when no liner has a SCAC. */
@@ -459,7 +465,7 @@ const COMMON_SCHEDULE_LINERS = [
   { name: 'Evergreen', scac: 'EGLV' },
 ]
 
-export default function Schedules({ onFlash, linerList, linersLoaded }: SchedulesProps) {
+export default function Schedules({ onFlash, linerList, linersLoaded, canSaveSchedules, canEditAdhocRates }: SchedulesProps) {
   const [activeTab, setActiveTab] = useState<'rates' | 'search'>('rates')
 
   // ====================================================================
@@ -649,7 +655,7 @@ export default function Schedules({ onFlash, linerList, linersLoaded }: Schedule
                 <Loader2 size={14} aria-hidden="true" className="animate-spin" /> Updating results...
               </div>
             )}
-            <PivotRateTable onFlash={onFlash} rows={pivot.rows} rateTypes={pivot.rateTypes} containerTypes={pivot.containerTypes} />
+            <PivotRateTable onFlash={onFlash} canEditRates={canEditAdhocRates} rows={pivot.rows} rateTypes={pivot.rateTypes} containerTypes={pivot.containerTypes} />
           </>
         )}
         {!searched && !loading && (
@@ -726,7 +732,7 @@ export default function Schedules({ onFlash, linerList, linersLoaded }: Schedule
                 <Loader2 size={14} aria-hidden="true" className="animate-spin" /> Updating results...
               </div>
             )}
-            <ScheduleSearchTable data={searchResults} linerList={linerList} onFlash={onFlash} />
+            <ScheduleSearchTable data={searchResults} linerList={linerList} onFlash={onFlash} canSave={canSaveSchedules} canEditRates={canEditAdhocRates} />
           </>
         )}
         {!searchSearched && !searchLoading && (

@@ -3,6 +3,8 @@ import type { QuotationOptionRow } from '../../../api'
 import type { LinerRecord } from '../../../types'
 import { formatMoney } from '../../../lib/money'
 import { Radio, RadioGroup } from '../../ui'
+import { HiddenValue } from '../../shared/HiddenValue'
+import { isMasked } from '../../../lib/masked'
 
 const rateTypes: Record<string, string> = {
   tariff_rates: 'Tariff',
@@ -70,7 +72,9 @@ export function QuotationResponseOptions({ options, liners, selected, onSelect }
                       day: '2-digit', month: 'short', year: 'numeric',
                     }) : '-'
                     const amount = option.final_amt ?? option.amt
-                    const rate = amount == null ? '-' : formatMoney(Number(amount), option.option_currency ?? 'USD')
+                    // the sell price always shows; only a quote with no sell price falls back to the buy price, which may be hidden
+                    const hidden = amount == null && isMasked(option, 'amt')
+                    const rate = hidden ? 'hidden' : amount == null ? '-' : formatMoney(Number(amount), option.option_currency ?? 'USD')
                     const checked = containerId != null && selected[containerId] === option_id
                     return (
                       <tr key={option_id ?? optionIndex} className={checked ? 'bg-primary-subtle' : undefined}>
@@ -83,7 +87,7 @@ export function QuotationResponseOptions({ options, liners, selected, onSelect }
                         <td>{sailing}</td>
                         <td>{etd}</td>
                         <td>{rate_type ? rateTypes[rate_type] ?? rate_type.replace(/_/g, ' ') : '-'}</td>
-                        <td><strong>{rate}</strong></td>
+                        <td>{hidden ? <HiddenValue /> : <strong>{rate}</strong>}</td>
                       </tr>
                     )
                   })}

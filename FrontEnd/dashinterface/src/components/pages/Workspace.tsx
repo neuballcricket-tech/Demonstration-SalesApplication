@@ -119,7 +119,7 @@ export default function Workspace({
   onRefreshWorkspaceData,
   addressStep, onStepChange,
 }: WorkspaceProps) {
-  const { activeRole, activeEmployee } = useRole()
+  const { activeRole, activeEmployee, hasPermission } = useRole()
 
   // Modal state for actions that need a form
   const [actionModal, setActionModal] = useState<WorkspaceItem | null>(null)
@@ -660,7 +660,7 @@ export default function Workspace({
     mblContainers, setMblContainers, hblCollapsed, toggleHblSection, mblSelectedHblIds, setMblSelectedHblIds,
     mblHblSearch, setMblHblSearch, paField, setPaField, setActiveStep, selectStep, mkReleaseOrderDraft, roleSteps,
     stepCounts, groupHasItems, effectiveStep, filteredItems, itemGroups, setSelectedItemId, selectedItem,
-    getItemKey, inlineActionModal, handleAction, modalSubmitting, handleModalSubmit, submitInlineItem, roleColor, leftPanelOpen,
+    getItemKey, inlineActionModal, handleAction, modalSubmitting, handleModalSubmit, canVerifyKyc: hasPermission('kyc:verify'), submitInlineItem, roleColor, leftPanelOpen,
     setLeftPanelOpen, stepRibbonOpen, setStepRibbonOpen,
     isReleaseQueueStep, pendingConfirmationLoading, pendingConfirmationError, onRefreshPendingConfirmation,
     hsCodes, packageTypes,

@@ -1,5 +1,4 @@
-import { apiRenewSignIn, backendSignIn } from './auth'
-import { BASE, formatBackendError, getSessionBearerToken } from './client'
+import { ACCESS_DENIED_MESSAGE, fetchWithSession, formatBackendError } from './client'
 
 // ---------------------------------------------------------------------------
 // AI assistant (/assistant). Every call needs the signed-in user's token: the backend decides
@@ -162,22 +161,8 @@ async function assistantError(method: string, path: string, res: Response): Prom
 }
 
 async function request(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown, timeoutMs = 30_000): Promise<Response> {
-  const send = async () => {
-    await backendSignIn()
-    const token = getSessionBearerToken()
-    const headers: Record<string, string> = {}
-    if (body !== undefined) headers['Content-Type'] = 'application/json'
-    if (token) headers.Authorization = `Bearer ${token}`
-    return fetch(`${BASE}${path}`, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
-    })
-  }
-  let res = await send()
-  // The token has expired: sign in again once and repeat the call
-  if (res.status === 401 && await apiRenewSignIn()) res = await send()
+  const res = await fetchWithSession(method, path, body, { timeoutMs })
+  if (res.status === 403) throw Object.assign(new Error(ACCESS_DENIED_MESSAGE), { status: 403 })
   if (!res.ok) await assistantError(method, path, res)
   return res
 }

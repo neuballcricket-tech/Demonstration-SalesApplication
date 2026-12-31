@@ -1,8 +1,11 @@
 import { useMemo, useState } from 'react'
-import { Users, Edit3, CheckCircle2, XCircle } from 'lucide-react'
+import { Users, Edit3, CheckCircle2, XCircle, UserCog } from 'lucide-react'
 import { EMPLOYEES, type Inquiry, type CustomerType, type ClientRecord } from '../../types'
 import type { ClientPatch } from '../../api'
 import ClientEditModal from './ClientEditModal'
+import CustomerOwnersModal from '../shared/CustomerOwnersModal'
+import { HiddenValue } from '../shared/HiddenValue'
+import { isMasked } from '../../lib/masked'
 import { Badge, Button, EmptyState, Tooltip, type BadgeProps } from '../ui'
 import { cn } from '../../lib/cn'
 
@@ -20,6 +23,12 @@ interface CustomersProps {
   clientList: ClientRecord[]
   onUpdateCustomer: (cliId: number, patch: ClientPatch) => Promise<void>
   onFlash: (msg: string) => void
+  /** Whether the user may edit customers (customer.edit E): the Edit button is left out otherwise */
+  canEdit: boolean
+  /** customer.assign_sales A: may add or end sales owners in the Owners window */
+  canAssignSales: boolean
+  /** customer.assign_cs E: may add or end CS owners in the Owners window */
+  canAssignCs: boolean
 }
 
 interface CustomerRow {
@@ -35,8 +44,9 @@ const CARD = 'rounded-card border border-line-soft bg-surface'
 const TH = 'border-0 border-b border-line px-2 py-2.5 text-left align-bottom text-label font-semibold tracking-label text-fg-label uppercase'
 const TD = 'px-2 py-3 align-middle'
 
-export default function Customers({ inquiries, clientList, onUpdateCustomer, onFlash }: CustomersProps) {
+export default function Customers({ inquiries, clientList, onUpdateCustomer, onFlash, canEdit, canAssignSales, canAssignCs }: CustomersProps) {
   const [editingCustomer, setEditingCustomer] = useState<ClientRecord | null>(null)
+  const [ownersOf, setOwnersOf] = useState<ClientRecord | null>(null)
   const rows = useMemo<CustomerRow[]>(() => {
     // Aggregate inquiry stats per customer name (case-insensitive).
     const stats = new Map<string, { totalInquiries: number; pending: number; completed: number; channels: Set<string>; lastContact: string }>()
@@ -116,7 +126,9 @@ export default function Customers({ inquiries, clientList, onUpdateCustomer, onF
                     }
                   </td>
                   <td className={cn(TD, 'whitespace-nowrap text-fg-label')}>
-                    {cl.credit_limit != null ? cl.credit_limit.toLocaleString() : '-'}
+                    {isMasked(cl, 'credit_limit')
+                      ? <HiddenValue hint="Only Finance can see or change this." />
+                      : cl.credit_limit != null ? cl.credit_limit.toLocaleString() : '-'}
                   </td>
                   <td className={cn(TD, 'text-fg-label')}>
                     {primaryContact ? (
@@ -143,11 +155,17 @@ export default function Customers({ inquiries, clientList, onUpdateCustomer, onF
                     )}
                   </td>
                   <td className={cn(TD, 'text-fg-muted')}>{r.lastContact || '-'}</td>
-                  <td className={TD}>
-                    <Tooltip content="Edit Customer">
-                      <Button size="sm" icon={<Edit3 size={12} aria-hidden="true" />}
-                        aria-label={`Edit customer ${cl.name}`} onClick={() => setEditingCustomer(cl)}>Edit</Button>
+                  <td className={cn(TD, 'whitespace-nowrap')}>
+                    <Tooltip content="Owners">
+                      <Button size="sm" className="mr-1 w-7 px-0" icon={<UserCog size={12} aria-hidden="true" />}
+                        aria-label={`Owners of ${cl.name}`} onClick={() => setOwnersOf(cl)} />
                     </Tooltip>
+                    {canEdit && (
+                      <Tooltip content="Edit Customer">
+                        <Button size="sm" icon={<Edit3 size={12} aria-hidden="true" />}
+                          aria-label={`Edit customer ${cl.name}`} onClick={() => setEditingCustomer(cl)}>Edit</Button>
+                      </Tooltip>
+                    )}
                   </td>
                 </tr>
               )
@@ -172,6 +190,17 @@ export default function Customers({ inquiries, clientList, onUpdateCustomer, onF
             setEditingCustomer(null)
           }}
           onClose={() => setEditingCustomer(null)}
+        />
+      )}
+
+      {ownersOf && (
+        <CustomerOwnersModal
+          cliId={ownersOf.cli_id}
+          customerName={ownersOf.name}
+          canAssignSales={canAssignSales}
+          canAssignCs={canAssignCs}
+          onClose={() => setOwnersOf(null)}
+          onFlash={onFlash}
         />
       )}
     </div>

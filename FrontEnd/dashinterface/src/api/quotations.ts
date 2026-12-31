@@ -1,4 +1,4 @@
-import { get, post, patch, del, BASE } from './client'
+import { get, post, patch, del, fetchWithSession } from './client'
 
 // ---------------------------------------------------------------------------
 // Quotations (backend /quotations/ resource)
@@ -57,6 +57,8 @@ export interface QuotationOptionRow {
   margin: number | null
   is_percentage: boolean | null
   final_amt: number | null
+  /** Fields the server hid from this user (null above): margin, is_percentage, amt */
+  masked_fields?: string[]
   // Joined inquiry/client fields
   client_name: string | null
   origin: string | null
@@ -166,6 +168,8 @@ export interface SentQuotationRow {
   margin: number | null
   is_percentage: boolean | null
   final_amt: number | null
+  /** Fields the server hid from this user (null above): margin, is_percentage, amt */
+  masked_fields?: string[]
   option_currency: string | null
   option_inq_id: number | null
   // -- rate_request_option (LEFT JOIN, all nullable) --
@@ -248,10 +252,7 @@ export async function apiUploadQuotationDocument(
   if (bodyHtml) form.append('body_html', bodyHtml)
   if (bodyJson) form.append('body_json', JSON.stringify(bodyJson))
 
-  const res = await fetch(`${BASE}/quotations/${quoteId}/document`, {
-    method: 'POST',
-    body: form,
-  })
+  const res = await fetchWithSession('POST', `/quotations/${quoteId}/document`, form)
   if (!res.ok) {
     const detail = await res.json().catch(() => null)
     console.error(`POST /quotations/${quoteId}/document failed ${res.status}:`, detail)

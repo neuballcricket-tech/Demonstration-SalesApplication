@@ -77,6 +77,15 @@ describe('Workspace', () => {
     expect(await screen.findByRole('dialog', { name: 'Review KYC' })).toBeInTheDocument()
   })
 
+  it('a user who may not approve KYC opens the review read-only', async () => {
+    const viewOnly = { ...role, hasPermission: (a: string) => a !== 'kyc:verify' } as unknown as RoleContextValue
+    const { user } = renderWorkspace({}, viewOnly)
+    await user.click(screen.getByRole('button', { name: /^TEST-AUDIT-FIX Client/ }))
+    await screen.findByRole('dialog', { name: 'Review KYC' })
+    expect(screen.getByText('Only the Finance Head or Finance Manager can approve or return KYC.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Verify & Push/ })).not.toBeInTheDocument()
+  })
+
   it('a double click or repeated Enter on submit sends one request, and the modal stays open until it settles', async () => {
     const req = deferred()
     api.apiUpdateKycStage.mockReturnValue(req.promise)
@@ -88,7 +97,7 @@ describe('Workspace', () => {
     submit.focus()
     await user.keyboard('{Enter}{Enter}')
     expect(api.apiUpdateKycStage).toHaveBeenCalledTimes(1)
-    expect(api.apiUpdateKycStage).toHaveBeenCalledWith(24, 'kyc_approved')
+    expect(api.apiUpdateKycStage).toHaveBeenCalledWith(24, 'kyc_completed')
     // Not dismissable while the request is in flight
     expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()

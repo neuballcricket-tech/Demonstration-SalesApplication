@@ -44,7 +44,7 @@ function setup(actionKind: string, over: Partial<ModalStepFormsProps> = {}, extr
     jobRefNumber: '', setJobRefNumber: vi.fn(),
     siIsNvocc: false, siField: () => '', hblField: () => '', mblField: () => '',
     customers: [], linerList: [], activeEmployee: { id: 1, name: 'IT-AD' },
-    handleModalSubmit: vi.fn(), submitting: false,
+    handleModalSubmit: vi.fn(), submitting: false, canVerifyKyc: true,
     ...over,
   }
   const view = render(<ModalStepForms {...props} />)
@@ -81,6 +81,22 @@ describe('ModalStepForms', () => {
     // Document checklist exposes the status as text, not only colour
     expect(screen.getByText('VAT Certificate').parentElement).toHaveTextContent('(missing)')
     expect(screen.getByText('BR Form').parentElement).toHaveTextContent('(submitted)')
+  })
+
+  it('verify-kyc without approval rights: the KYC is read-only, with a note and Close as the only action', async () => {
+    const { props, user } = setup('verify-kyc', { canVerifyKyc: false })
+    expect(screen.getByText('Document Checklist')).toBeInTheDocument()
+    expect(screen.getByText('PV-00123')).toBeInTheDocument()
+    expect(screen.getByText('Only the Finance Head or Finance Manager can approve or return KYC.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Verified' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Flag Issues' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Verify & Push/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
+    const closes = screen.getAllByRole('button', { name: 'Close' })
+    await user.click(closes[closes.length - 1])
+    expect(props.setActionModal).toHaveBeenLastCalledWith(null)
+    expect(props.handleModalSubmit).not.toHaveBeenCalled()
   })
 
   it('verify-kyc reject: danger submit with the reject copy and the issues field', async () => {

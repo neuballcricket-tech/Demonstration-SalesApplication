@@ -112,7 +112,7 @@ export function customerResponseAction(p: UseWorkspaceActionsParams, item: Works
     origin: string; destination: string; qty: number | null; container_type: string | null
     vessel: string | null; voyage: string | null
     amt: number | null; remark: string | null
-    margin: number | null; is_percentage: boolean | null
+    margin: number | null; is_percentage: boolean | null; masked_fields?: string[]
     final_amt: number | null; option_currency: string | null
     rate_type: string | null; schedule_id: number | null
     vessel_name: string | null; voyage_number: string | null

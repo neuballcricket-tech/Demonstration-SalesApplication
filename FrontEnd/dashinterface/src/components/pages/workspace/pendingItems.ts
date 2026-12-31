@@ -186,6 +186,7 @@ export function buildPendingItems({
           remark: r.remark,
           margin: r.margin,
           is_percentage: r.is_percentage,
+          masked_fields: r.masked_fields,
           rate_type: r.rate_type,
           schedule_id: r.schedule_id,
           vessel_name: r.vessel_name,

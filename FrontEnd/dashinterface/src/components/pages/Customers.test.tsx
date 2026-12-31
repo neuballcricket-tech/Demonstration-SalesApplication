@@ -5,6 +5,11 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Inquiry, ClientRecord } from '../../types'
 import Customers from './Customers'
 
+const api = vi.hoisted(() => ({
+  apiListAssignments: vi.fn().mockResolvedValue([]), apiGetEmployeesDb: vi.fn().mockResolvedValue([]),
+}))
+vi.mock('../../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../api')>()), ...api }))
+
 const makeClient = (overrides: Partial<ClientRecord> & Pick<ClientRecord, 'cli_id' | 'name'>): ClientRecord => ({
   vat_no: null, tin: null, credit_limit: null, kyc_completed: false,
   addr_street_ln: null, addr_city: null, addr_country: null,
@@ -32,12 +37,13 @@ const INQUIRIES = [
   { id: 'INQ-2', customer_name: 'Hamburg Imports GmbH', status: 'completed', created_at: '2026-11-25', channel: 'Phone' },
 ] as Inquiry[]
 
-function renderPage(clientList = CLIENTS) {
+function renderPage(clientList = CLIENTS, canEdit = true, rights = { sales: true, cs: true }) {
   const onUpdateCustomer = vi.fn().mockResolvedValue(undefined)
   const onFlash = vi.fn()
   render(
     <I18nProvider locale="en-GB">
-      <Customers inquiries={INQUIRIES} clientList={clientList} onUpdateCustomer={onUpdateCustomer} onFlash={onFlash} />
+      <Customers inquiries={INQUIRIES} clientList={clientList} onUpdateCustomer={onUpdateCustomer} onFlash={onFlash} canEdit={canEdit}
+        canAssignSales={rights.sales} canAssignCs={rights.cs} />
     </I18nProvider>,
   )
   return { user: userEvent.setup({ delay: null }), onUpdateCustomer, onFlash }
@@ -151,5 +157,40 @@ describe('Customer edit dialog', () => {
     expect(onFlash).not.toHaveBeenCalled()
     await user.click(dialog.getByRole('button', { name: 'Save Changes' }))
     expect(onFlash).toHaveBeenCalledOnce()
+  })
+})
+
+describe('Customers credit limit', () => {
+  it('shows Hidden, not a dash, for a credit limit the server hid', () => {
+    renderPage([makeClient({ cli_id: 3, name: 'Hamburg Imports GmbH', credit_limit: null, masked_fields: ['credit_limit'] })])
+    const creditCell = within(screen.getAllByRole('row')[1]).getAllByRole('cell')[4]
+    expect(creditCell).toHaveTextContent('Hidden')
+  })
+})
+
+describe('Customers editing', () => {
+  it('offers Edit Customer only to those who may edit customers', () => {
+    renderPage(CLIENTS, false)
+    expect(screen.getAllByRole('row').length).toBeGreaterThan(1)
+    expect(screen.queryAllByRole('button', { name: /^Edit customer/ })).toEqual([])
+  })
+})
+
+describe('Customer owners', () => {
+  it('opens the Owners window for the row, even for someone who may not edit or assign', async () => {
+    const { user } = renderPage(CLIENTS, false, { sales: false, cs: false })
+    await user.click(screen.getByRole('button', { name: 'Owners of Hamburg Imports GmbH' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Owners · Hamburg Imports GmbH' })
+    await waitFor(() => expect(api.apiListAssignments).toHaveBeenCalledWith(3))
+    expect(await within(dialog).findByText('No sales owner yet.')).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: /^Add/ })).not.toBeInTheDocument()
+  })
+
+  it('passes the assignment rights into the window', async () => {
+    const { user } = renderPage(CLIENTS, true, { sales: false, cs: true })
+    await user.click(screen.getByRole('button', { name: 'Owners of Acme Exports Ltd' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Owners · Acme Exports Ltd' })
+    expect(await within(dialog).findByRole('button', { name: 'Add CS owner' })).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: 'Add sales owner' })).not.toBeInTheDocument()
   })
 })

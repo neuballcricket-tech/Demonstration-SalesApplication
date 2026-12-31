@@ -6,6 +6,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { RoleContext, type RoleContextValue } from '../../RoleContext'
 import type { Inquiry } from '../../types'
 import InquiryList from './InquiryList'
+import { can, type Features, type Level } from '../../lib/access'
+import { ALL_FEATURES, PR_LIKE, SE_LIKE } from '../../test/personas'
 
 const LINERS = [
   { lin_id: 3, name: 'Maersk', scac: 'MAEU', is_on_intra: true, has_portal: false },
@@ -36,16 +38,19 @@ const INQUIRIES = [
   },
 ] as unknown as Inquiry[]
 
-const role = {
+const roleWith = (features: Features) => ({
   activeEmployee: { id: 9, name: 'IT-AD', role: 'Admin' },
   activeRole: 'Admin',
+  features,
+  can: (feature: string, level: Level) => can(features, feature, level),
   hasPermission: () => true,
   canAccessPage: () => true,
-} as unknown as RoleContextValue
+}) as unknown as RoleContextValue
+const role = roleWith(ALL_FEATURES)
 
 type Props = ComponentProps<typeof InquiryList>
 
-function renderList(over: Partial<Props> = {}) {
+function renderList(over: Partial<Props> = {}, ctx: RoleContextValue = role) {
   const props: Props = {
     inquiries: INQUIRIES, followups: [], customers: [], quotes: [], linerList: LINERS, hsCodes: [],
     onCompleteById: vi.fn(), onAdvanceWorkflow: vi.fn(), onUpdateCustomer: vi.fn().mockResolvedValue(undefined), onAddFollowup: vi.fn(),
@@ -54,7 +59,7 @@ function renderList(over: Partial<Props> = {}) {
   }
   render(
     <I18nProvider locale="en-GB">
-      <RoleContext.Provider value={role}><InquiryList {...props} /></RoleContext.Provider>
+      <RoleContext.Provider value={ctx}><InquiryList {...props} /></RoleContext.Provider>
     </I18nProvider>,
   )
   return { ...props, user: userEvent.setup({ delay: null }) }
@@ -135,6 +140,20 @@ describe('InquiryList row actions', () => {
     expect(within(row).getByText('Delete?')).toBeInTheDocument()
     await user.click(within(row).getByRole('button', { name: 'Cancel' }))
     expect(within(row).queryByText('Delete?')).not.toBeInTheDocument()
+  })
+
+  it('offers Edit and Delete only to those who may change inquiries', () => {
+    renderList({}, roleWith(PR_LIKE))
+    const row = screen.getByRole('row', { name: /Hamburg Imports/ })
+    expect(within(row).queryByRole('button', { name: /Edit Inquiry/ })).not.toBeInTheDocument()
+    expect(within(row).queryByRole('button', { name: /Delete Inquiry/ })).not.toBeInTheDocument()
+  })
+
+  it('shows Edit and Delete to a Sales Executive', () => {
+    renderList({}, roleWith(SE_LIKE))
+    const row = screen.getByRole('row', { name: /Hamburg Imports/ })
+    expect(within(row).getByRole('button', { name: 'Edit Inquiry' })).toBeEnabled()
+    expect(within(row).getByRole('button', { name: 'Delete Inquiry' })).toBeEnabled()
   })
 
   it('disables edit and delete for an inquiry that is not saved to the backend, and Mark Complete for completed ones', () => {

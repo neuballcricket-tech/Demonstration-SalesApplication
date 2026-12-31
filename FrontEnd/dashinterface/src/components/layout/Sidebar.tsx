@@ -5,13 +5,11 @@ import {
   Users, FileText, Ship, LogOut, ShieldCheck, HelpCircle,
   UserPlus, PackagePlus, MessageSquarePlus,
   ListPlus, FileSpreadsheet, Search, ShieldAlert, CreditCard,
-  ArrowUpDown, Zap, Lock, Anchor, PackageCheck, AlertTriangle, Inbox, DollarSign, Calendar,
-  PanelLeftClose, PanelLeftOpen, Radar,
+  ArrowUpDown, Zap, Anchor, PackageCheck, AlertTriangle, Inbox, DollarSign, Calendar,
+  PanelLeftClose, PanelLeftOpen, Radar, KeyRound, CheckSquare, Percent,
 } from 'lucide-react'
-import {
-  ROLE_PAGE_ACCESS, ROLE_QUICK_COMMANDS, ROLE_ACTIONS, ROLE_COLORS,
-  pagePath, type PageId, type UserRole,
-} from '../../types'
+import { PAGE_IDS, PAGE_LABELS, pagePath, type ActionId, type PageId } from '../../types'
+import { ACTION_NEEDS, COMMAND_NEEDS, NAV_PAGES, PAGE_NEEDS, allows, type Features } from '../../lib/access'
 import { cn } from '../../lib/cn'
 import { Badge, Button, Modal, Tooltip } from '../ui'
 import { COLOR } from '../ui/tokens'
@@ -19,10 +17,13 @@ import { COLOR } from '../ui/tokens'
 interface SidebarProps {
   /** The page of the current route; null on an address that is no page. */
   current: PageId | null
-  activeRole: UserRole
+  /** What the user may do (from /auth/me): the menu offers only the pages they may open. */
+  features: Features
   collapsed: boolean
   onToggleCollapse: () => void
   onSignOut: () => void
+  /** Numbers shown beside menu items, e.g. the approvals waiting for the user's decision. */
+  counts?: Partial<Record<PageId, number>>
 }
 
 const NAV_ITEMS: { id: PageId; label: string; icon: typeof MessageSquare }[] = [
@@ -37,24 +38,17 @@ const NAV_ITEMS: { id: PageId; label: string; icon: typeof MessageSquare }[] = [
   { id: 'shipments', label: 'Shipments', icon: Ship },
   { id: 'followups', label: 'Operations', icon: ClipboardList },
   { id: 'customers', label: 'Customers', icon: Users },
+  { id: 'approvals', label: 'Approvals', icon: CheckSquare },
+  { id: 'margin-limits', label: 'Margin Limits', icon: Percent },
   { id: 'kyc', label: 'KYC Form', icon: ShieldCheck },
   { id: 'schedules', label: 'Schedules', icon: Calendar },
   { id: 'tracking', label: 'Track & Trace', icon: Radar },
+  { id: 'rate-access', label: 'Rate Access', icon: KeyRound },
 ]
 
-const ROLE_NAV_VISIBLE: Partial<Record<UserRole, PageId[]>> = {
-  CS: ['chat', 'workspace', 'inquiry-list', 'rfq-new', 'rate-list', 'booking-list', 'customers', 'schedules', 'tracking'],
-  Sales: ['chat', 'workspace', 'inquiry-list', 'rfq-new', 'rate-list', 'customers', 'schedules', 'tracking'],
-  Procurement: ['chat', 'workspace', 'inquiry-list', 'rate-list', 'booking-list', 'schedules', 'tracking'],
-  Finance: ['chat', 'workspace', 'schedules', 'tracking'],
-}
-
-export default function Sidebar({ current, activeRole, collapsed, onToggleCollapse, onSignOut }: SidebarProps) {
+export default function Sidebar({ current, features, collapsed, onToggleCollapse, onSignOut, counts }: SidebarProps) {
   const [helpOpen, setHelpOpen] = useState(false)
-  const accessiblePages = ROLE_PAGE_ACCESS[activeRole]
-  const visibleNavItems = ROLE_NAV_VISIBLE[activeRole]
-    ? NAV_ITEMS.filter(item => ROLE_NAV_VISIBLE[activeRole]!.includes(item.id))
-    : NAV_ITEMS
+  const visibleNavItems = NAV_ITEMS.filter(item => NAV_PAGES.includes(item.id) && allows(features, PAGE_NEEDS[item.id]))
 
   return (
     <>
@@ -86,8 +80,8 @@ export default function Sidebar({ current, activeRole, collapsed, onToggleCollap
             label={item.label}
             collapsed={collapsed}
             active={current === item.id}
-            locked={!accessiblePages.includes(item.id)}
             to={pagePath(item.id)}
+            count={counts?.[item.id]}
           />
         ))}
 
@@ -288,22 +282,11 @@ export default function Sidebar({ current, activeRole, collapsed, onToggleCollap
           </HelpSection>
 
           {/* ===================== SECTION 4 ===================== */}
-          <HelpSection title="Roles &amp; Permissions">
+          <HelpSection title="Your Access">
             <p className="m-0 text-control leading-relaxed text-fg-label">
-              Each team member is assigned a role that determines which pages they can access, which quick commands they can use, and what actions they can perform. Use the role switcher in the top bar to preview different roles.
+              What your roles let you do here. If something you need is missing, ask your administrator.
             </p>
-
-            <div className="flex flex-col gap-3">
-              <HelpRoleCard role="CS" name="Customer Service (CS)">Front-line team handling customer communication, inquiries, and bookings.</HelpRoleCard>
-
-              <HelpRoleCard role="Sales" name="Sales">Manages quotations, pricing, and customer relationships. Drives revenue targets.</HelpRoleCard>
-
-              <HelpRoleCard role="Procurement" name="Procurement">Handles shipping line negotiations, rate sourcing, and booking confirmations with liners.</HelpRoleCard>
-
-              <HelpRoleCard role="Finance" name="Finance">Manages credit approvals, customer flags (blacklist/credit hold), KYC verification, and tier changes.</HelpRoleCard>
-
-              <HelpRoleCard role="Admin" name="Admin">Full access to all pages, commands, and actions. Use for testing or system administration.</HelpRoleCard>
-            </div>
+            <YourAccess features={features} />
           </HelpSection>
         </div>
       </Modal>
@@ -318,47 +301,45 @@ interface NavButtonProps {
   label: string
   collapsed: boolean
   active?: boolean
-  /** Not available to the role: stays focusable so its explanation can be reached, but does nothing. */
-  locked?: boolean
-  /** A page: the item is a link to it, unless locked. */
+  /** A page: the item is a link to it. */
   to?: string
   onClick?: () => void
+  /** A number shown beside the label, e.g. approvals waiting. */
+  count?: number
 }
 
-function NavButton({ icon: Icon, label, collapsed, active, locked, to, onClick }: NavButtonProps) {
-  const restriction = 'Restricted - requires different role'
+function NavButton({ icon: Icon, label, collapsed, active, to, onClick, count }: NavButtonProps) {
   const className = cn(
     'mb-0.5 flex w-full items-center rounded-control border border-transparent bg-transparent py-2 text-left font-sans text-control leading-normal font-medium text-fg-muted transition-colors select-none focus-visible:border-primary',
-    collapsed ? 'justify-center px-0' : 'gap-2 px-2.5',
-    active && 'bg-primary-subtle text-primary',
-    !active && !locked && 'hover:bg-surface-hover hover:text-fg',
+    collapsed ? 'relative justify-center px-0' : 'gap-2 px-2.5',
+    active ? 'bg-primary-subtle text-primary' : 'hover:bg-surface-hover hover:text-fg',
   )
   const content = (
     <>
-      <span className={cn('flex size-4 shrink-0 items-center justify-center', locked && 'opacity-35')}><Icon size={15} aria-hidden="true" /></span>
-      {!collapsed && <span className={cn(locked && 'opacity-35')}>{label}</span>}
-      {!collapsed && locked && <Lock size={10} aria-hidden="true" className="ml-auto opacity-35" />}
+      <span className="flex size-4 shrink-0 items-center justify-center"><Icon size={15} aria-hidden="true" /></span>
+      {!collapsed && <span>{label}</span>}
+      {!!count && count > 0 && (
+        <>
+          <span aria-hidden="true" data-testid="nav-count"
+            className={cn('rounded-full bg-primary px-1.5 text-label leading-4 font-bold text-white', collapsed ? 'absolute top-0.5 right-0.5' : 'ml-auto')}>
+            {count}
+          </span>
+          <span className="sr-only">, {count} waiting</span>
+        </>
+      )}
     </>
   )
-  const button = to && !locked ? (
-    <Link to={to} aria-label={collapsed ? label : undefined} aria-current={active ? 'page' : undefined} className={className}>
+  const button = to ? (
+    <Link to={to} aria-label={collapsed ? (count ? `${label}, ${count} waiting` : label) : undefined} aria-current={active ? 'page' : undefined} className={className}>
       {content}
     </Link>
   ) : (
-    <button
-      type="button"
-      aria-label={collapsed ? label : undefined}
-      aria-current={active ? 'page' : undefined}
-      aria-disabled={locked || undefined}
-      className={className}
-      onClick={locked ? undefined : onClick}
-    >
+    <button type="button" aria-label={collapsed ? label : undefined} aria-current={active ? 'page' : undefined} className={className} onClick={onClick}>
       {content}
     </button>
   )
-  if (!collapsed && !locked) return button
-  const tooltip = !locked ? label : collapsed ? `${label}: ${restriction}` : restriction
-  return <Tooltip content={tooltip} placement="right">{button}</Tooltip>
+  if (!collapsed) return button
+  return <Tooltip content={label} placement="right">{button}</Tooltip>
 }
 
 /* ---- Sub-components for help content ---- */
@@ -422,17 +403,15 @@ function HelpCode({ children }: { children: ReactNode }) {
   return <code className="rounded-control bg-primary-subtle px-1 font-mono text-label font-semibold whitespace-nowrap text-primary">{children}</code>
 }
 
-function HelpRoleCard({ role, name, children }: { role: UserRole; name: string; children: ReactNode }) {
+function YourAccess({ features }: { features: Features }) {
+  const pages = PAGE_IDS.filter(page => allows(features, PAGE_NEEDS[page])).map(page => PAGE_LABELS[page])
+  const commands = Object.keys(COMMAND_NEEDS).filter(c => allows(features, COMMAND_NEEDS[c])).map(c => `/${c.replace(/-/g, ' ')}`)
+  const actions = (Object.keys(ACTION_NEEDS) as ActionId[]).filter(a => allows(features, ACTION_NEEDS[a]))
   return (
-    <div className="rounded-card border border-line-soft bg-surface px-4 py-3">
-      <div className="mb-1 flex items-center gap-2">
-        <span className="size-2.5 shrink-0 rounded-full" style={{ background: ROLE_COLORS[role] }} />
-        <span className="text-control font-bold text-fg">{name}</span>
-      </div>
-      <div className="mb-2.5 text-control text-fg-label">{children}</div>
-      <HelpRoleTags label="Pages" tags={ROLE_PAGE_ACCESS[role]} className="bg-disabled font-medium text-fg-label" />
-      <HelpRoleTags label="Quick Commands" tags={ROLE_QUICK_COMMANDS[role].map(c => `/${c.replace(/-/g, ' ')}`)} className="bg-primary-subtle font-mono font-semibold text-primary" />
-      <HelpRoleTags label="Key Actions" tags={ROLE_ACTIONS[role]} className="bg-accent/10 font-mono font-medium text-accent" />
+    <div data-testid="your-access" className="rounded-card border border-line-soft bg-surface px-4 py-3">
+      <HelpRoleTags label="Pages" tags={pages} className="bg-disabled font-medium text-fg-label" />
+      <HelpRoleTags label="Quick Commands" tags={commands} className="bg-primary-subtle font-mono font-semibold text-primary" />
+      <HelpRoleTags label="Key Actions" tags={actions} className="bg-accent/10 font-mono font-medium text-accent" />
     </div>
   )
 }

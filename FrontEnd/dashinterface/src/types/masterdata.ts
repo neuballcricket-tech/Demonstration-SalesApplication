@@ -121,4 +121,6 @@ export interface ClientRecord {
   general_cargo: boolean
   dangerous_goods: boolean
   perishable_goods: boolean
+  /** Fields the server hid from this user (null above), e.g. credit_limit without the Finance right (RBAC Phase 5) */
+  masked_fields?: string[]
 }

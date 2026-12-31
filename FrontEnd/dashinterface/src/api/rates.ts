@@ -1,5 +1,5 @@
 import type { RateRecord, UnifiedRate, PortRecord, ServiceScope, RateSourceType, LinerRecord, TradeLaneRecord, OceanSchedule, AggregateRate, AggregateScheduleEntry, AggregateScheduleRatesResponse, AdhocAggregateRate, RouteRatesEntry } from '../types'
-import { BASE, get, post, patch, del, postFile, throwApiError, getSessionBearerToken } from './client'
+import { get, post, patch, del, postFile, throwApiError, fetchWithSession } from './client'
 
 // ---------------------------------------------------------------------------
 // Rate Search (AMS)
@@ -82,18 +82,31 @@ function buildUnified(
   }
 }
 
-export async function apiFetchAllRates(): Promise<UnifiedRate[]> {
+/**
+ * Every rate of the given types, each list fetched in parallel. Only the types the person holds are asked for (RBAC
+ * Phase 5): any other list would be refused, and each refusal is logged on the server as a denial. Rejects with
+ * status 403 when every list asked for is refused (the person's rate types were taken away since they signed in).
+ */
+export async function apiFetchAllRates(sources: readonly RateSourceType[]): Promise<UnifiedRate[]> {
+  const want = new Set(sources)
+  let refused = 0
+  const list = <T>(source: RateSourceType, path: string): Promise<T[]> =>
+    want.has(source)
+      ? get<T[]>(path).catch((err: { status?: number }): T[] => { if (err?.status === 403) refused++; return [] })
+      : Promise.resolve([])
   const [liners, lanes, tariffs, nacs, contracted, vessels, faks, specials, adhocSchedules] = await Promise.all([
     get<LinerRecord[]>('/liners').catch((): LinerRecord[] => []),
     apiGetTradeLanes().catch((): TradeLaneRecord[] => []),
-    get<TariffRaw[]>('/rates/tariff-rates').catch((): TariffRaw[]    => []),
-    get<NacRaw[]>('/rates/nac-rates').catch(():       NacRaw[]       => []),
-    get<ContractedRaw[]>('/rates/contracted-rates').catch((): ContractedRaw[] => []),
-    get<VesselRaw[]>('/rates/vessel-rates').catch(():  VesselRaw[]   => []),
-    get<FakRaw[]>('/rates/fak-rates').catch(():        FakRaw[]      => []),
-    get<SpecialRaw[]>('/rates/special-rates').catch((): SpecialRaw[] => []),
-    apiFetchAllAdhocRates().catch((): ScheduleWithAdhocRatesResponse[] => []),
+    list<TariffRaw>('Tariff Rate', '/rates/tariff-rates'),
+    list<NacRaw>('NAC', '/rates/nac-rates'),
+    list<ContractedRaw>('Contracted', '/rates/contracted-rates'),
+    list<VesselRaw>('Spot', '/rates/vessel-rates'),
+    list<FakRaw>('FAK', '/rates/fak-rates'),
+    list<SpecialRaw>('Special', '/rates/special-rates'),
+    list<ScheduleWithAdhocRatesResponse>('Adhoc', '/rates/adhoc-rates'),
   ])
+
+  if (want.size > 0 && refused === want.size) throw Object.assign(new Error('No access to these rate types'), { status: 403 })
 
   const linerMap = new Map(liners.map(l => [l.lin_id,   l.name]))
   const laneMap  = new Map(lanes.map(l  => [l.trln_id,  l.trln_name]))
@@ -318,6 +331,8 @@ export interface RateUploadStatus {
   approved_at: string | null
   /** While in review: rates approved or rejected out of those to decide. */
   review_progress?: { checked: number; total: number } | null
+  /** Who uploaded it: someone else must approve it (RBAC Phase 6). */
+  uploaded_by?: number | null
 }
 
 export interface UploadReviewRow {
@@ -468,9 +483,17 @@ export function apiDiscardRateUpload(uploadId: number): Promise<{ message: strin
 export function apiRetryRateUpload(uploadId: number): Promise<RateUploadStatus> {
   return post<RateUploadStatus>(`${UPLOADS}/${uploadId}/retry`, {})
 }
-/** Link to download the original workbook. */
-export function rateUploadFileUrl(uploadId: number): string {
-  return `${BASE}${UPLOADS}/${uploadId}/file`
+/** Downloads the original workbook. Goes through the session (a plain link cannot send the Bearer token). */
+export async function apiDownloadRateUploadFile(uploadId: number, filename: string): Promise<void> {
+  const path = `${UPLOADS}/${uploadId}/file`
+  const res = await fetchWithSession('GET', path, undefined, { timeoutMs: 60_000 })
+  if (!res.ok) await throwApiError('GET', path, res)
+  const url = URL.createObjectURL(await res.blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  URL.revokeObjectURL(url)
 }
 
 export function apiCreateContractedRate(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -537,17 +560,8 @@ export type PortValidationResult =
   | { status: 'not_found' }
 
 async function requestPort<T>(path: string, data?: PortNew, timeoutMs = 15_000): Promise<T> {
-  const headers = new Headers()
-  const token = getSessionBearerToken()
-  if (token) headers.set('Authorization', `Bearer ${token}`)
-  if (data) headers.set('Content-Type', 'application/json')
   const method = data ? 'POST' : 'GET'
-  const response = await fetch(`${BASE}${path}`, {
-    method,
-    headers,
-    body: data ? JSON.stringify(data) : undefined,
-    signal: AbortSignal.timeout(timeoutMs),
-  })
+  const response = await fetchWithSession(method, path, data, { timeoutMs })
   if (response.status === 503) throw new Error('The port service is unavailable. Please retry.')
   if (!response.ok) await throwApiError(method, path, response)
   return response.json()

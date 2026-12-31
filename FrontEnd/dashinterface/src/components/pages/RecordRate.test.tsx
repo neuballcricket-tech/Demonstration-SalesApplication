@@ -30,9 +30,9 @@ const makeClient = (overrides: Partial<ClientRecord> & Pick<ClientRecord, 'cli_i
   ...overrides,
 })
 
-async function renderRecordRate(clientList: ClientRecord[] = []) {
+async function renderRecordRate(clientList: ClientRecord[] = [], canRecordNac = true) {
   const onFlash = vi.fn()
-  const { container } = render(<MemoryRouter><RecordRate onFlash={onFlash} onGoBack={vi.fn()} linerList={LINERS} clientList={clientList} /></MemoryRouter>)
+  const { container } = render(<MemoryRouter><RecordRate onFlash={onFlash} onGoBack={vi.fn()} linerList={LINERS} clientList={clientList} canRecordNac={canRecordNac} /></MemoryRouter>)
   await act(async () => {}) // the reference lists are in
   return { onFlash, container, user: userEvent.setup({ delay: null, applyAccept: false }) }
 }
@@ -90,7 +90,7 @@ describe('RecordRate trade lanes', () => {
 
   it('says when the trade lanes are loading or could not be loaded', async () => {
     api.apiGetTradeLanes.mockReturnValue(new Promise(() => {}))
-    const { unmount } = render(<RecordRate onFlash={vi.fn()} onGoBack={vi.fn()} linerList={LINERS} clientList={[]} />)
+    const { unmount } = render(<RecordRate onFlash={vi.fn()} onGoBack={vi.fn()} linerList={LINERS} clientList={[]} canRecordNac />)
     expect(screen.getByRole('button', { name: /Trade Lane$/ })).toHaveTextContent('Loading trade lanes…')
     unmount()
 
@@ -150,7 +150,7 @@ describe('RecordRate trade lanes', () => {
 describe('RecordRate Excel upload', () => {
   const fileInput = (container: HTMLElement) => container.querySelector('input[type="file"]') as HTMLInputElement
   const openBulk = async (user: User) => {
-    await user.click(screen.getByRole('button', { name: 'Excel Upload' }))
+    await user.click(screen.getByRole('button', { name: 'AI Upload' }))
   }
   const pickCarrierFormat = async (user: User) => {
     await user.click(screen.getByRole('button', { name: /Sheet format$/ }))
@@ -233,7 +233,7 @@ describe('RecordRate Excel upload', () => {
     const { user, container } = await renderRecordRate()
     await openBulk(user)
     await user.upload(fileInput(container), new File(['x'], 'rates.xlsx'))
-    for (const name of ['Manual Entry', 'Excel Upload', 'Tariff Rate', 'Contracted', 'NAC']) {
+    for (const name of ['Manual Entry', 'AI Upload', 'Tariff Rate', 'Contracted', 'NAC']) {
       expect(screen.getByRole('button', { name })).toBeDisabled()
     }
     finish({
@@ -401,7 +401,7 @@ describe('RecordRate Excel upload', () => {
       .mockResolvedValue({ ...STATUS, status: 'review' })
     api.apiGetRateUploadReview.mockResolvedValue(REVIEW)
     const onFlash = vi.fn()
-    render(<RecordRate onFlash={onFlash} onGoBack={vi.fn()} linerList={LINERS} clientList={[]} openUploadId={7} />)
+    render(<RecordRate onFlash={onFlash} onGoBack={vi.fn()} linerList={LINERS} clientList={[]} canRecordNac openUploadId={7} />)
     expect(await screen.findByText('MSC · Tariff', {}, { timeout: 12000 })).toBeInTheDocument()
     expect(api.apiGetRateUpload).toHaveBeenCalledTimes(3)
     expect(onFlash).toHaveBeenCalledWith('Could not check the upload (Network Error). Still trying…')
@@ -410,7 +410,7 @@ describe('RecordRate Excel upload', () => {
   it('opens an upload straight on its review when linked from the chat', async () => {
     api.apiGetRateUpload.mockResolvedValue({ ...STATUS, status: 'review' })
     api.apiGetRateUploadReview.mockResolvedValue(REVIEW)
-    render(<RecordRate onFlash={vi.fn()} onGoBack={vi.fn()} linerList={LINERS} clientList={[]} openUploadId={7} />)
+    render(<RecordRate onFlash={vi.fn()} onGoBack={vi.fn()} linerList={LINERS} clientList={[]} canRecordNac openUploadId={7} />)
     expect(await screen.findByText('MSC · Tariff')).toBeInTheDocument()
     expect(api.apiGetRateUpload).toHaveBeenCalledWith(7)
   })
@@ -436,5 +436,13 @@ describe('RecordRate Applicable Customers', () => {
     expect(input).toHaveAttribute('placeholder', 'Type to add customers...')
     await user.click(screen.getByText('Applicable Customers'))
     expect(input).toHaveFocus()
+  })
+})
+
+describe('RecordRate NAC', () => {
+  it('offers the NAC rate type only to those who may record NAC rates', async () => {
+    await renderRecordRate([], false)
+    expect(screen.getByRole('button', { name: 'Tariff Rate' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'NAC' })).not.toBeInTheDocument()
   })
 })
