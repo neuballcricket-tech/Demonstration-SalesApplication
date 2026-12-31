@@ -58,7 +58,7 @@ describe('QuoteApprovalGate', () => {
     await user.click(screen.getByRole('button', { name: 'Ask for approval' }))
     expect(apiAskQuoteApproval).toHaveBeenCalledWith(5, 'note')
     expect(await screen.findByText('Waiting for approval')).toBeInTheDocument()
-    expect(screen.getByText(/a Sales Manager in your team or the Sales Head can approve/)).toBeInTheDocument()
+    expect(screen.getByText(/the Sales Manager of this customer's sales team or the Sales Head can approve/)).toBeInTheDocument()
     expect(changed).toHaveBeenCalled()
     expect(send()).toBeDisabled()
     window.removeEventListener(APPROVALS_CHANGED, changed)

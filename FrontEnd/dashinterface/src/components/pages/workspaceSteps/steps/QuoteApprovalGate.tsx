@@ -28,7 +28,7 @@ function needs(s: QuoteApprovalStatus): { title: string; detail: string; approve
     return {
       title: "This quote needs a Sales Manager's approval",
       detail: `Lowest margin is ${pct(s.lowest_margin_pct)}, below the ${pct(s.target_pct)} target. Ask before sending it to the customer.`,
-      approvers: 'a Sales Manager in your team or the Sales Head can approve.',
+      approvers: "the Sales Manager of this customer's sales team or the Sales Head can approve.",
     }
   }
   const title = "This quote needs the Sales Head's approval"
