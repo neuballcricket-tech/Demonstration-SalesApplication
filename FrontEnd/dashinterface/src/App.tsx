@@ -44,6 +44,7 @@ import { createBookingActions } from './app/actions/bookings'
 import { createInquiryActions } from './app/actions/inquiries'
 import { renderRoutes, type RoutesContext } from './app/routes'
 import type { RateCheckContext } from './app/types'
+import { useApprovalCount } from './lib/useApprovalCount'
 
 // The stage an inquiry is in while each kind of rate check is open on it
 const RATE_CHECK_STAGE: Record<RateCheckContext['variant'], WorkflowStage> = { 'cs-sales': 'rate-check', procurement: 'procurement-request' }
@@ -82,6 +83,7 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [loginMessage, setLoginMessage] = useState<string | null>(null)
   const features: Features = session?.features ?? {}
+  const approvalCount = useApprovalCount(features)
 
   // Runs a load only when the user may see its list; a skipped one is left empty and is not a failure.
   const loadIf = (f: Features, need: string, load: () => Promise<string[]>, empty: () => void): Promise<string[]> => {
@@ -570,7 +572,7 @@ export default function App() {
         />
 
         <div className="flex flex-1 overflow-hidden print:block">
-          <Sidebar current={currentPage} features={features} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(c => !c)} onSignOut={() => setConfirmingSignOut(true)} />
+          <Sidebar current={currentPage} features={features} counts={{ approvals: approvalCount }} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(c => !c)} onSignOut={() => setConfirmingSignOut(true)} />
           <main className={`min-w-0 flex-1 bg-canvas print:overflow-visible print:p-0 ${currentPage === 'workspace' ? 'overflow-hidden' : 'overflow-y-auto px-8.5 py-7'}`}>
             {/* Keyed so that leaving a page unmounts it at once, also while the next one is loading */}
             <Suspense key={currentPage} fallback={<LoadingState />}>

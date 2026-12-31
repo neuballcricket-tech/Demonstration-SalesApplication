@@ -45,12 +45,17 @@ export function rateSourcesFor(features: Features): RateSourceType[] {
   return SOURCE_FEATURE.filter(([, feature]) => can(features, feature, 'V')).map(([source]) => source)
 }
 
+/** Those who may decide a quote's margin approval (a Sales Manager for their team, the Sales Head for anyone). */
+export const DECIDE_QUOTES = 'quotation.approve_below_margin:A|quotation.approve_low_margin:A'
+
 export const PAGE_NEEDS: Record<PageId, string> = {
   dashboard: 'signed-in', workspace: 'signed-in', profile: 'signed-in',
   chat: 'rate.assistant:V', 'new-inquiry': 'inquiry.capture:E', 'rfq-new': 'inquiry.capture:E',
   'record-rate': 'rate.manage:E', 'rate-check': 'rate.spot:V', 'inquiry-list': 'inquiry.view:V',
   // rate.contract keeps the page for those still waiting for rate types: they see how to ask for them
   'rate-list': `rate.contract:V|${ANY_RATE_TYPE}`, 'rate-access': 'admin.rate_access:E',
+  // RBAC Phase 6: those who send quotes see their requests; those who approve margins see what waits for them
+  approvals: `quotation.send:E|${DECIDE_QUOTES}`, 'margin-limits': 'admin.margin_limits:V',
   'booking-list': 'booking.procurement_review:E|release_order.send:E', followups: 'inquiry.view:V',
   customers: 'customer.profile:V', kyc: 'customer.kyc_submit:V', schedules: 'tracking.view:V', tracking: 'tracking.view:V',
   quotations: 'hidden', shipments: 'hidden',   // unfinished pages: no role reaches them today either
@@ -65,7 +70,7 @@ export const LOAD_NEEDS = {
 } as const
 
 /** The pages the side menu offers, in order, to those who may open them. */
-export const NAV_PAGES: PageId[] = ['chat', 'workspace', 'inquiry-list', 'rfq-new', 'rate-list', 'booking-list', 'customers', 'schedules', 'tracking', 'rate-access']
+export const NAV_PAGES: PageId[] = ['chat', 'workspace', 'inquiry-list', 'rfq-new', 'rate-list', 'booking-list', 'customers', 'approvals', 'margin-limits', 'schedules', 'tracking', 'rate-access']
 
 export const ACTION_NEEDS: Record<ActionId, string> = {
   'inquiry:create': 'inquiry.capture:E', 'inquiry:complete': 'inquiry.capture:E', 'inquiry:view': 'inquiry.view:V',

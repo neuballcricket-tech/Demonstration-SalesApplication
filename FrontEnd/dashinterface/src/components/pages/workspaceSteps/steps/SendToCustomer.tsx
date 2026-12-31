@@ -11,6 +11,7 @@ import { cn } from "../../../../lib/cn"
 import { ContextCard } from "../shared/components"
 import { SELECTED_TOGGLE, SELECTED_SUCCESS } from "../shared/styles"
 import type { StepContext } from "./context"
+import { QuoteApprovalGate } from "./QuoteApprovalGate"
 
 export function renderSendToCustomerStep(stepCtx: StepContext, actionModal: WorkspaceItem): ReactNode {
   const {
@@ -60,7 +61,10 @@ export function renderSendToCustomerStep(stepCtx: StepContext, actionModal: Work
     (sendMethod === 'email' && (!customerContactEmail.trim() || !customerContactEmail.includes('@') || !emailConfirmed)) ||
     (sendMethod === 'whatsapp' && !waConfirmed)
 
+  // A quote below the margin limits waits for its approval: nothing goes to the customer until then (RBAC Phase 6)
   return (
+    <QuoteApprovalGate quoteId={resolvedQuoteId} onFlash={onFlash}>
+    {canSend => (
     <div className="flex flex-col gap-3">
       {ctx && <ContextCard ctx={ctx} />}
 
@@ -113,12 +117,12 @@ export function renderSendToCustomerStep(stepCtx: StepContext, actionModal: Work
               {resolvedQuoteId && (
                 <Button className={cn('w-full justify-start', pdfDownloaded && SELECTED_SUCCESS)}
                   icon={<FileText size={14} aria-hidden="true" />}
-                  isPending={pdfDownloading} onClick={handleDownloadPdf}>
+                  isPending={pdfDownloading} disabled={!canSend} onClick={handleDownloadPdf}>
                   {pdfDownloading ? 'Downloading...' : pdfDownloaded ? 'Downloaded - attach to email' : 'Download Quotation PDF'}
                 </Button>
               )}
               {/* Open Outlook compose with quotation text in body */}
-              <Button variant="primary" className="w-full justify-start" icon={<Mail size={14} aria-hidden="true" />} onClick={handleOpenOutlook}>
+              <Button variant="primary" className="w-full justify-start" icon={<Mail size={14} aria-hidden="true" />} disabled={!canSend} onClick={handleOpenOutlook}>
                 Open in Outlook
               </Button>
               <p className="m-0 px-0.5 text-label leading-snug text-fg-muted">
@@ -155,13 +159,13 @@ export function renderSendToCustomerStep(stepCtx: StepContext, actionModal: Work
               {resolvedQuoteId && (
                 <Button className={cn('w-full justify-start', pdfDownloaded && SELECTED_SUCCESS)}
                   icon={<FileText size={14} aria-hidden="true" />}
-                  isPending={pdfDownloading} onClick={handleDownloadPdf}>
+                  isPending={pdfDownloading} disabled={!canSend} onClick={handleDownloadPdf}>
                   {pdfDownloading ? 'Downloading...' : pdfDownloaded ? 'Downloaded - attach to WhatsApp' : 'Download Quotation PDF'}
                 </Button>
               )}
               {/* Open WhatsApp with pre-filled message */}
               <Button variant="primary" className="w-full justify-start" icon={<MessageCircle size={14} aria-hidden="true" />}
-                onClick={() => {
+                disabled={!canSend} onClick={() => {
                   const phone = customerContactPhone.replace(/[\s\-()]/g, '').replace(/^\+/, '')
                   const waUrl = `https://web.whatsapp.com/send?phone=${phone}&text=${encodeURIComponent(quotationText)}`
                   window.open(waUrl, '_blank')
@@ -196,12 +200,14 @@ export function renderSendToCustomerStep(stepCtx: StepContext, actionModal: Work
 
       {/* Submit */}
       <div className="flex justify-end gap-2.5 border-t border-line-soft pt-4">
-        <Button variant="primary" disabled={stcDisabled}
+        <Button variant="primary" disabled={stcDisabled || !canSend}
           icon={sendMethod === 'email' ? <Mail size={14} aria-hidden="true" /> : <MessageCircle size={14} aria-hidden="true" />}
           onClick={handleModalSubmit}>
           {sendMethod === 'email' ? 'Send via Email' : 'Confirm WhatsApp Sent'}
         </Button>
       </div>
     </div>
+    )}
+    </QuoteApprovalGate>
   )
 }

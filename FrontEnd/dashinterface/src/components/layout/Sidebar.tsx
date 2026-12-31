@@ -6,7 +6,7 @@ import {
   UserPlus, PackagePlus, MessageSquarePlus,
   ListPlus, FileSpreadsheet, Search, ShieldAlert, CreditCard,
   ArrowUpDown, Zap, Anchor, PackageCheck, AlertTriangle, Inbox, DollarSign, Calendar,
-  PanelLeftClose, PanelLeftOpen, Radar, KeyRound,
+  PanelLeftClose, PanelLeftOpen, Radar, KeyRound, CheckSquare, Percent,
 } from 'lucide-react'
 import { PAGE_IDS, PAGE_LABELS, pagePath, type ActionId, type PageId } from '../../types'
 import { ACTION_NEEDS, COMMAND_NEEDS, NAV_PAGES, PAGE_NEEDS, allows, type Features } from '../../lib/access'
@@ -22,6 +22,8 @@ interface SidebarProps {
   collapsed: boolean
   onToggleCollapse: () => void
   onSignOut: () => void
+  /** Numbers shown beside menu items, e.g. the approvals waiting for the user's decision. */
+  counts?: Partial<Record<PageId, number>>
 }
 
 const NAV_ITEMS: { id: PageId; label: string; icon: typeof MessageSquare }[] = [
@@ -36,13 +38,15 @@ const NAV_ITEMS: { id: PageId; label: string; icon: typeof MessageSquare }[] = [
   { id: 'shipments', label: 'Shipments', icon: Ship },
   { id: 'followups', label: 'Operations', icon: ClipboardList },
   { id: 'customers', label: 'Customers', icon: Users },
+  { id: 'approvals', label: 'Approvals', icon: CheckSquare },
+  { id: 'margin-limits', label: 'Margin Limits', icon: Percent },
   { id: 'kyc', label: 'KYC Form', icon: ShieldCheck },
   { id: 'schedules', label: 'Schedules', icon: Calendar },
   { id: 'tracking', label: 'Track & Trace', icon: Radar },
   { id: 'rate-access', label: 'Rate Access', icon: KeyRound },
 ]
 
-export default function Sidebar({ current, features, collapsed, onToggleCollapse, onSignOut }: SidebarProps) {
+export default function Sidebar({ current, features, collapsed, onToggleCollapse, onSignOut, counts }: SidebarProps) {
   const [helpOpen, setHelpOpen] = useState(false)
   const visibleNavItems = NAV_ITEMS.filter(item => NAV_PAGES.includes(item.id) && allows(features, PAGE_NEEDS[item.id]))
 
@@ -77,6 +81,7 @@ export default function Sidebar({ current, features, collapsed, onToggleCollapse
             collapsed={collapsed}
             active={current === item.id}
             to={pagePath(item.id)}
+            count={counts?.[item.id]}
           />
         ))}
 
@@ -299,22 +304,33 @@ interface NavButtonProps {
   /** A page: the item is a link to it. */
   to?: string
   onClick?: () => void
+  /** A number shown beside the label, e.g. approvals waiting. */
+  count?: number
 }
 
-function NavButton({ icon: Icon, label, collapsed, active, to, onClick }: NavButtonProps) {
+function NavButton({ icon: Icon, label, collapsed, active, to, onClick, count }: NavButtonProps) {
   const className = cn(
     'mb-0.5 flex w-full items-center rounded-control border border-transparent bg-transparent py-2 text-left font-sans text-control leading-normal font-medium text-fg-muted transition-colors select-none focus-visible:border-primary',
-    collapsed ? 'justify-center px-0' : 'gap-2 px-2.5',
+    collapsed ? 'relative justify-center px-0' : 'gap-2 px-2.5',
     active ? 'bg-primary-subtle text-primary' : 'hover:bg-surface-hover hover:text-fg',
   )
   const content = (
     <>
       <span className="flex size-4 shrink-0 items-center justify-center"><Icon size={15} aria-hidden="true" /></span>
       {!collapsed && <span>{label}</span>}
+      {!!count && count > 0 && (
+        <>
+          <span aria-hidden="true" data-testid="nav-count"
+            className={cn('rounded-full bg-primary px-1.5 text-label leading-4 font-bold text-white', collapsed ? 'absolute top-0.5 right-0.5' : 'ml-auto')}>
+            {count}
+          </span>
+          <span className="sr-only">, {count} waiting</span>
+        </>
+      )}
     </>
   )
   const button = to ? (
-    <Link to={to} aria-label={collapsed ? label : undefined} aria-current={active ? 'page' : undefined} className={className}>
+    <Link to={to} aria-label={collapsed ? (count ? `${label}, ${count} waiting` : label) : undefined} aria-current={active ? 'page' : undefined} className={className}>
       {content}
     </Link>
   ) : (

@@ -184,6 +184,11 @@ export async function request<T>(method: string, path: string, body?: unknown, o
   const res = await fetchWithSession(method, path, body, opts)
   if (res.status === 403) {
     console.error(`${method} ${path} failed 403`)
+    // A self-approval refusal is not missing access: the person needs a colleague to approve (RBAC Phase 6)
+    const detail = (await res.json().catch(() => null) as { detail?: { error?: string; message?: string } } | null)?.detail
+    if (detail?.error === 'self_approval' && detail.message) {
+      throw Object.assign(new Error(detail.message), { status: 403, code: 'self_approval' })
+    }
     throw Object.assign(new Error(ACCESS_DENIED_MESSAGE), { status: 403 })
   }
   if (!res.ok) await throwApiError(method, path, res)

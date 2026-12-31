@@ -206,4 +206,19 @@ describe('signed-in requests', () => {
     await expect(get('/x')).rejects.toMatchObject({ status: 403, message: ACCESS_DENIED_MESSAGE })
     expect(ACCESS_DENIED_MESSAGE).toBe("You don't have access to this. Ask your administrator if you need it.")
   })
+
+  // RBAC Phase 6: they have access, a colleague must approve (e.g. completing KYC they prepared)
+  it("403 self_approval keeps the server's message", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('fetch', vi.fn(async () => reply(403, { detail: { error: 'self_approval', message: 'Someone else must approve this.' } })))
+    await expect(patch('/kyc/kyc-requests/clients/6/stage?stage=kyc_completed')).rejects.toMatchObject({
+      status: 403, message: 'Someone else must approve this.',
+    })
+  })
+
+  it('403 for any other reason still shows the access message', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('fetch', vi.fn(async () => reply(403, { detail: { error: 'forbidden', message: 'Missing customer.kyc_approve:A' } })))
+    await expect(get('/x')).rejects.toMatchObject({ status: 403, message: ACCESS_DENIED_MESSAGE })
+  })
 })

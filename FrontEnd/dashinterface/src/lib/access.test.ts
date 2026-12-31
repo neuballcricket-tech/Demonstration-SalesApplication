@@ -59,6 +59,16 @@ describe('requirement tables', () => {
     expect(allows(SE_LIKE, PAGE_NEEDS['rate-access'])).toBe(false)
   })
 
+  it('offer Approvals to those who send quotes or decide approvals, and Margin Limits to Finance managers and Management', () => {
+    expect(NAV_PAGES).toEqual(expect.arrayContaining(['approvals', 'margin-limits']))
+    expect(allows(SE_LIKE, PAGE_NEEDS.approvals)).toBe(true)
+    expect(allows(grant({ 'quotation.approve_low_margin': 3 }), PAGE_NEEDS.approvals)).toBe(true)
+    expect(allows(FIN_LIKE, PAGE_NEEDS.approvals)).toBe(false)
+    expect(allows(grant({ 'admin.margin_limits': 2 }), PAGE_NEEDS['margin-limits'])).toBe(true)
+    expect(allows(grant({ 'admin.margin_limits': 1 }), PAGE_NEEDS['margin-limits'])).toBe(true)
+    expect(allows(SE_LIKE, PAGE_NEEDS['margin-limits'])).toBe(false)
+  })
+
   it('keep Rate List open to those with rate types, and to those still waiting for some', () => {
     expect(allows(grant({ 'rate.fak': 1 }), PAGE_NEEDS['rate-list'])).toBe(true)
     expect(allows(grant({ 'rate.contract': 1 }), PAGE_NEEDS['rate-list'])).toBe(true)

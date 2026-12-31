@@ -16,6 +16,7 @@ import {
 import {
   Dashboard, ChatAssistant, InquiryList, RateList, Followups, Customers, Quotations, Shipments, KYCForm,
   Workspace, BookingList, NewInquiry, RfqNew, RecordRate, RateCheck, Schedules, TrackAndTrace, Profile, RateAccess,
+  Approvals, MarginLimits,
 } from './pages'
 import { AccessRefused, PageNotFound, NoRateCheck } from './fallbacks'
 import type { Flash, RateCheckContext } from './types'
@@ -313,6 +314,10 @@ export function renderRoutes(ctx: RoutesContext) {
         return <Profile onLogout={() => setConfirmingSignOut(true)} />
       case 'rate-access':
         return <RateAccess onFlash={flash} />
+      case 'approvals':
+        return <Approvals onFlash={flash} />
+      case 'margin-limits':
+        return <MarginLimits onFlash={flash} />
     }
   }
 

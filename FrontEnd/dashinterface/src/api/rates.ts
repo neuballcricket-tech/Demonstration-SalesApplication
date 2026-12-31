@@ -331,6 +331,8 @@ export interface RateUploadStatus {
   approved_at: string | null
   /** While in review: rates approved or rejected out of those to decide. */
   review_progress?: { checked: number; total: number } | null
+  /** Who uploaded it: someone else must approve it (RBAC Phase 6). */
+  uploaded_by?: number | null
 }
 
 export interface UploadReviewRow {

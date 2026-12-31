@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, AlertTriangle, Check, Info } from 'lucide-react'
 import {
   apiApproveRateUpload, apiConfirmUploadFlags, apiDiscardRateUpload, apiEditUploadRows, apiGetRateUploadReview, apiPatchUploadRow,
@@ -7,6 +7,7 @@ import {
 } from '../../../api'
 import type { TradeLaneRecord } from '../../../types'
 import { cn } from '../../../lib/cn'
+import { RoleContext } from '../../../RoleContext'
 import { Button, DatePicker, ErrorState, Field, Input, LoadingState, Modal, NumberInput, Select } from '../../ui'
 import { ReviewLegend } from './ReviewLegend'
 import { ReviewTopBar } from './ReviewTopBar'
@@ -65,6 +66,7 @@ interface RateUploadReviewProps {
 /** Review of rates the AI read (a carrier workbook or a pasted message): sheet by sheet, ✓ or ✗ each rate, then save. */
 export function RateUploadReview({ uploadId, carrierName, tradeLanes, onFlash, onDone }: RateUploadReviewProps) {
   const [review, setReview] = useState<Review | null>(null)
+  const me = useContext(RoleContext)?.activeEmployee.id
   const [loadError, setLoadError] = useState('')
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
@@ -136,6 +138,8 @@ export function RateUploadReview({ uploadId, carrierName, tradeLanes, onFlash, o
   const sheet = sheets.find(s => s.sheet_id === selected) ?? sheets[0]
   const multi = sheets.length > 1
   const approved = review.rows.filter(r => r.review_state === 'approved')
+  // The uploader can't approve their own upload: the server refuses it, so Save stays off (RBAC Phase 6)
+  const ownUpload = me != null && review.upload.uploaded_by === me
 
   const verdict = (rowIds: number[], v: ReviewVerdict) => run(() => apiReviewUploadRows(uploadId, rowIds, v))
   const portPick = (r: UploadReviewRow, end: 'origin' | 'destination', code: string) =>
@@ -306,8 +310,9 @@ export function RateUploadReview({ uploadId, carrierName, tradeLanes, onFlash, o
       <Modal isOpen={saving} onClose={() => setSaving(false)} isDismissable={!busy}
         title={`Save ${plural(approved.length, `${carrierName} tariff rate`)}?`}
         footer={<>
+          {ownUpload && <span className="mr-auto text-label text-fg-muted">Someone else in Procurement must approve your upload.</span>}
           <Button onClick={() => setSaving(false)} disabled={busy}>Back to review</Button>
-          <Button variant="primary" isPending={busy} disabled={!saveState(review).ok} onClick={() => void save()}>Save {plural(approved.length, 'rate')}</Button>
+          <Button variant="primary" isPending={busy} disabled={!saveState(review).ok || ownUpload} onClick={() => void save()}>Save {plural(approved.length, 'rate')}</Button>
         </>}>
         <ul className="ml-4 list-disc text-control leading-relaxed text-fg">
           {preview.insert > 0 && <li>Adds {plural(preview.insert, 'rate')}</li>}

@@ -10,7 +10,7 @@ import { PAGE_IDS, pagePath } from '../../types'
 import Sidebar from './Sidebar'
 
 /** Takes the page from the route and keeps the collapsed flag, like App does. */
-function Shell({ features, startCollapsed, onSignOut }: { features: Features; startCollapsed: boolean; onSignOut: () => void }) {
+function Shell({ features, startCollapsed, onSignOut, counts }: { features: Features; startCollapsed: boolean; onSignOut: () => void; counts?: { approvals?: number } }) {
   const { pathname } = useLocation()
   const [collapsed, setCollapsed] = useState(startCollapsed)
   return (
@@ -21,15 +21,16 @@ function Shell({ features, startCollapsed, onSignOut }: { features: Features; st
         collapsed={collapsed}
         onToggleCollapse={() => setCollapsed(c => !c)}
         onSignOut={onSignOut}
+        counts={counts}
       />
       <output aria-label="Address">{pathname}</output>
     </>
   )
 }
 
-function renderSidebar(features: Features = ALL_FEATURES, startCollapsed = false) {
+function renderSidebar(features: Features = ALL_FEATURES, startCollapsed = false, counts?: { approvals?: number }) {
   const onSignOut = vi.fn()
-  renderWithRouter(<Shell features={features} startCollapsed={startCollapsed} onSignOut={onSignOut} />, { route: '/workspace' })
+  renderWithRouter(<Shell features={features} startCollapsed={startCollapsed} onSignOut={onSignOut} counts={counts} />, { route: '/workspace' })
   return { user: userEvent.setup(), onSignOut }
 }
 
@@ -42,10 +43,10 @@ const address = () => screen.getByRole('status', { name: 'Address' })
 
 describe('Sidebar navigation', () => {
   it.each<[string, Features, string[]]>([
-    ['every feature', ALL_FEATURES, ['Command Center', 'Workspace', 'Inquiry List', 'New RFQ', 'Rate List', 'Booking List', 'Customers', 'Schedules', 'Track & Trace', 'Rate Access']],
+    ['every feature', ALL_FEATURES, ['Command Center', 'Workspace', 'Inquiry List', 'New RFQ', 'Rate List', 'Booking List', 'Customers', 'Approvals', 'Margin Limits', 'Schedules', 'Track & Trace', 'Rate Access']],
     ['one who may assign rate types', grant({ 'admin.rate_access': 2 }), ['Workspace', 'Rate Access']],
-    ['Customer Service', CS_LIKE, ['Command Center', 'Workspace', 'Inquiry List', 'New RFQ', 'Rate List', 'Booking List', 'Customers', 'Schedules', 'Track & Trace']],
-    ['a Sales Executive', SE_LIKE, ['Command Center', 'Workspace', 'Inquiry List', 'New RFQ', 'Rate List', 'Customers', 'Schedules', 'Track & Trace']],
+    ['Customer Service', CS_LIKE, ['Command Center', 'Workspace', 'Inquiry List', 'New RFQ', 'Rate List', 'Booking List', 'Customers', 'Approvals', 'Schedules', 'Track & Trace']],
+    ['a Sales Executive', SE_LIKE, ['Command Center', 'Workspace', 'Inquiry List', 'New RFQ', 'Rate List', 'Customers', 'Approvals', 'Schedules', 'Track & Trace']],
     ['Procurement', PR_LIKE, ['Command Center', 'Workspace', 'Inquiry List', 'Rate List', 'Booking List', 'Customers', 'Schedules', 'Track & Trace']],
     ['Finance', FIN_LIKE, ['Workspace', 'Rate List', 'Customers', 'Schedules', 'Track & Trace']],
   ])('shows the pages %s may open', (_who, features, pages) => {
@@ -184,7 +185,7 @@ describe('Help & Guide', () => {
     const card = within(dialog).getByTestId('your-access')
     expect([...card.querySelectorAll('.flex-wrap > span')].map(t => t.textContent)).toEqual([
       'Dashboard', 'Command Center', 'Workspace', 'New Inquiry', 'New RFQ', 'Rate Check', 'Inquiry List', 'Rate List', 'Operations',
-      'Customers', 'KYC Form', 'Schedules', 'Track & Trace', 'Profile',
+      'Customers', 'KYC Form', 'Schedules', 'Track & Trace', 'Profile', 'Approvals',
       '/new customer', '/new inquiry', '/follow up', '/new task', '/quote', '/lookup', '/complete', '/new booking',
       'inquiry:create', 'inquiry:complete', 'inquiry:view', 'followup:create', 'followup:view', 'task:create', 'task:complete',
       'quote:create', 'quote:send', 'quote:confirm', 'quote:reject', 'customer:create',
@@ -205,5 +206,24 @@ describe('Sign Out', () => {
     const { user, onSignOut } = renderSidebar(ALL_FEATURES, true)
     await user.click(item('Sign Out'))
     expect(onSignOut).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('Sidebar approvals count', () => {
+  it('names the count on the collapsed menu too', () => {
+    renderSidebar(ALL_FEATURES, true, { approvals: 3 })
+    expect(within(nav()).getByRole('link', { name: 'Approvals, 3 waiting' })).toBeInTheDocument()
+  })
+
+  it('shows how many approvals are waiting next to Approvals', () => {
+    renderSidebar(ALL_FEATURES, false, { approvals: 2 })
+    const link = within(nav()).getByRole('link', { name: 'Approvals, 2 waiting' })
+    expect(within(link).getByTestId('nav-count')).toHaveTextContent('2')
+  })
+
+  it('shows no count when nothing is waiting', () => {
+    renderSidebar(ALL_FEATURES, false, { approvals: 0 })
+    expect(within(nav()).getByRole('link', { name: 'Approvals' })).toBeInTheDocument()
+    expect(within(nav()).queryByTestId('nav-count')).toBeNull()
   })
 })
