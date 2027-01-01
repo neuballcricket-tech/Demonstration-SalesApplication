@@ -91,7 +91,7 @@ export default function WorkflowStepper({ currentStage, onAdvance }: WorkflowSte
             onClick={() => onAdvance(nextStage.id)}
             style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11 }}
           >
-            Push to {stageRoleLabel(nextStage)} <ChevronRight size={12} />
+            Send to {stageRoleLabel(nextStage)} <ChevronRight size={12} />
           </button>
         ) : (
           <div className="wf-status-badge" style={{ background: 'rgba(217,119,6,0.06)', color: '#d97706' }}>

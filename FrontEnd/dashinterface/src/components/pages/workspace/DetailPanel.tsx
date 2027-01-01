@@ -23,7 +23,8 @@ export function renderDetailPanel(ctx: WorkspaceRenderContext) {
     setQuoteCopied, selectedRateOptionIds, setSelectedRateOptionIds, bestRateOptionId, setBestRateOptionId,
     paCopied, setPaCopied, sendMethod, setSendMethod, waConfirmed, setWaConfirmed, emailConfirmed,
     setEmailConfirmed, draftCollapsed, setDraftCollapsed, customerContactEmail, setCustomerContactEmail,
-    customerContactPhone, setCustomerContactPhone, optionOverrides, setOptionOverrides, customerDecision,
+    customerContactPhone, setCustomerContactPhone, optionOverrides, setOptionOverrides,
+    globalAdditionalCharges, setGlobalAdditionalCharges, customerDecision,
     setCustomerDecision, linerBooked, setLinerBooked, procBookingTab, setProcBookingTab, inttraField, setInttraField,
     inttraLoading, inttraError, backendValidation, validationLoading, lastQuotationId, quotationOptions, acceptedOptionIds,
     setAcceptedOptionIds, quotationOptionsLoading, bkShippingLine, setBkShippingLine, bkContainerType,
@@ -142,6 +143,8 @@ export function renderDetailPanel(ctx: WorkspaceRenderContext) {
               setBestRateOptionId={setBestRateOptionId}
               optionOverrides={optionOverrides}
               setOptionOverrides={setOptionOverrides}
+              globalAdditionalCharges={globalAdditionalCharges}
+              setGlobalAdditionalCharges={setGlobalAdditionalCharges}
               quotationContent={quotationContent}
               setQuotationContent={setQuotationContent}
               quoteCopied={quoteCopied}

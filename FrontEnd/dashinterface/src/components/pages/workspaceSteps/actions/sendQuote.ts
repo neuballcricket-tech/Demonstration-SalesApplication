@@ -39,7 +39,7 @@ export function sendToCustomerAction(p: UseWorkspaceActionsParams, item: Workspa
       const ovr: Record<number, QuotationOptionOverride> = {}
       for (const opt of stcRr.options) {
         if (!opt.rate) continue
-        ovr[opt.option_id] = { margin: defaultMargin, isPercentage: true, remark: opt.rate.note ?? opt.rate.special_remark ?? '' }
+        ovr[opt.option_id] = { margin: defaultMargin, isPercentage: true, remark: opt.rate.note ?? opt.rate.special_remark ?? '', enabledSurchargeIds: [], additionalCharges: [] }
       }
       setOptionOverrides(ovr)
     }

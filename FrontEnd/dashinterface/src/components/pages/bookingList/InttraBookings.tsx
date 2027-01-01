@@ -1,3 +1,5 @@
+import { usePagination } from '../../../hooks/usePagination'
+import Pagination from '../../shared/Pagination'
 import { useState, type ReactNode } from 'react'
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Eye, Globe, RefreshCw, Search, X } from 'lucide-react'
 import { apiFetchAllInttraBookings, apiSearchInttraBooking, type InttraBookingRecord } from '../../../api'
@@ -92,6 +94,8 @@ export function InttraBookings() {
 
   const [viewing, setViewing] = useState<InttraBookingRecord | null>(null)
   const [viewingSearch, setViewingSearch] = useState(false)
+
+  const pagination = usePagination(bookings)
 
   const fetchAll = async () => {
     if (loading) return
@@ -223,7 +227,7 @@ export function InttraBookings() {
                   </tr>
                 </thead>
                 <tbody>
-                  {bookings.map(ib => (
+                  {pagination.pageItems.map(ib => (
                     // Mouse shortcut for the row; keyboard users open the same view with the row's View details button.
                     <tr key={`${ib.bkg_id}-${ib.inttra_reference_number}`} className="is-clickable border-0 border-b border-line-soft hover:bg-surface-hover"
                       onClick={() => setViewing(ib)}>
@@ -253,6 +257,7 @@ export function InttraBookings() {
                   ))}
                 </tbody>
               </table>
+              <Pagination pagination={pagination} label="INTTRA bookings" />
             </div>
           )}
         </div>

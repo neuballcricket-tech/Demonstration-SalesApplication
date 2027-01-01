@@ -845,7 +845,7 @@ export default function RateCheck({
     const procTotalSelected = selectedAggregateRateIds.size + manualEntries.length
     if (isProcurement && procTotalSelected > 0) {
       return {
-        label: `Push to Sales (${procTotalSelected} rate${procTotalSelected !== 1 ? 's' : ''})`,
+        label: `Send to Sales (${procTotalSelected} rate${procTotalSelected !== 1 ? 's' : ''})`,
         icon: <Send size={14} aria-hidden="true" />,
       }
     }
@@ -868,7 +868,7 @@ export default function RateCheck({
       return { label: 'Escalate to Procurement', icon: <ChevronRight size={14} aria-hidden="true" /> }
     }
     // Procurement fallback
-    return { label: 'Push to Sales', icon: <Send size={14} aria-hidden="true" /> }
+    return { label: 'Send to Sales', icon: <Send size={14} aria-hidden="true" /> }
   }
 
   const reviewAction = getReviewAction()

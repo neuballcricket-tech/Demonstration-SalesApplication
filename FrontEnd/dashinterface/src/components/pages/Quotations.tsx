@@ -1,3 +1,5 @@
+import { usePagination } from '../../hooks/usePagination'
+import Pagination from '../shared/Pagination'
 import { useMemo, useState, type ReactNode } from 'react'
 import { FileText, Plus, ShieldCheck, Copy, ClipboardCheck, Trash2, CheckCircle2, Lock } from 'lucide-react'
 import {
@@ -106,6 +108,8 @@ export default function Quotations({
     })
   }, [quotes, statusFilter, customerFilter])
 
+  const pagination = usePagination(filtered, JSON.stringify([statusFilter, customerFilter]))
+
   const counts = useMemo(() => {
     const map: Partial<Record<QuoteStatus, number>> = {}
     for (const q of quotes) map[q.status] = (map[q.status] ?? 0) + 1
@@ -117,6 +121,8 @@ export default function Quotations({
     inquiries.filter(i => i.workflow_stage === 'quotation-prep'),
     [inquiries]
   )
+
+  const readyPagination = usePagination(readyToQuote)
 
   const empName = (id: number) => EMPLOYEES.find(e => e.id === id)?.name ?? `EMP-${id}`
 
@@ -157,7 +163,7 @@ export default function Quotations({
             <div className="text-label text-fg-muted">{readyToQuote.length} {readyToQuote.length === 1 ? 'inquiry' : 'inquiries'} awaiting quotation</div>
           </div>
           <div className="flex flex-col gap-2">
-            {readyToQuote.map(inq => {
+            {readyPagination.pageItems.map(inq => {
               const cust = findCustomer(inq.customer_name, customers)
               const cont = inq.containers?.[0]
               return (
@@ -190,6 +196,7 @@ export default function Quotations({
               )
             })}
           </div>
+          <Pagination pagination={readyPagination} label="Ready to quote" loadedCount={inquiries.length} />
         </div>
       )}
 
@@ -213,7 +220,7 @@ export default function Quotations({
         </div>
 
         <div className="flex flex-col gap-2.5">
-          {filtered.map(q => {
+          {pagination.pageItems.map(q => {
             const cust = findCustomer(q.customer_name, customers)
             const { sell, cost } = quoteTotals(q.lines, q.margin_pct)
             return (
@@ -331,6 +338,7 @@ export default function Quotations({
           })}
           {filtered.length === 0 && <EmptyState title="No quotes match these filters." />}
         </div>
+        <Pagination pagination={pagination} label="Quotes" loadedCount={quotes.length} />
       </div>
 
       {showBuilder && (

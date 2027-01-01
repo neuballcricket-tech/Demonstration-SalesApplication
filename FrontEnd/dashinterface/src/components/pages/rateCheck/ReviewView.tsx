@@ -18,7 +18,7 @@ export function renderReviewView(ctx: RateCheckRenderContext) {
                   ? <>You chose to <strong>skip procurement escalation</strong>. The inquiry will be sent directly to Sales for quotation.</>
                   : !isProcurement
                     ? <>No rates were selected. The inquiry will be <strong>escalated to Procurement</strong> for rate sourcing.</>
-                    : <>Review the rate brief below. Click <strong>Push to Sales</strong> to send, or go back to make changes.</>
+                    : <>Review the rate brief below. Click <strong>Send to Sales</strong> to send, or go back to make changes.</>
               }
             </div>
 

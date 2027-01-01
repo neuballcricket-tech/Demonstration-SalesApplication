@@ -7,7 +7,7 @@ import type {
 } from '../../../../types'
 import type { KycPendingClient, KycRequestRecord, QuotationOptionRow } from '../../../../api'
 import type {
-  WorkspaceItem, StepDef, BlContainerRow, MblContainerRow, QuotationOptionOverride,
+  WorkspaceItem, StepDef, BlContainerRow, MblContainerRow, QuotationOptionOverride, AdditionalCharge,
 } from '../types'
 
 // ---------------------------------------------------------------------------
@@ -36,6 +36,7 @@ export interface UseWorkspaceActionsParams {
   selectedRateOptionIds: Set<number>
   bestRateOptionId: number | null
   optionOverrides: Record<number, QuotationOptionOverride>
+  globalAdditionalCharges: AdditionalCharge[]
   sendMethod: 'email' | 'whatsapp'
   customerContactEmail: string
   customerContactPhone: string
@@ -159,6 +160,7 @@ export interface UseWorkspaceActionsParams {
   setSelectedRateOptionIds: React.Dispatch<React.SetStateAction<Set<number>>>
   setBestRateOptionId: React.Dispatch<React.SetStateAction<number | null>>
   setOptionOverrides: React.Dispatch<React.SetStateAction<Record<number, QuotationOptionOverride>>>
+  setGlobalAdditionalCharges: React.Dispatch<React.SetStateAction<AdditionalCharge[]>>
   setSendMethod: React.Dispatch<React.SetStateAction<'email' | 'whatsapp'>>
   setWaConfirmed: React.Dispatch<React.SetStateAction<boolean>>
   setEmailConfirmed: React.Dispatch<React.SetStateAction<boolean>>

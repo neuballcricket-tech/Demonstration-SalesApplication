@@ -1,3 +1,5 @@
+import { usePagination } from '../../hooks/usePagination'
+import Pagination from '../shared/Pagination'
 import { useMemo, useState, type ReactNode } from 'react'
 import { ClipboardList, CheckCircle2, AlertTriangle, ListPlus, History, Phone, Zap, Lock } from 'lucide-react'
 import {
@@ -95,6 +97,10 @@ export default function Followups({
     setTaskCustomer('')
     setTaskText('')
   }
+
+  const followupPagination = usePagination(followups)
+  const taskPagination = usePagination(tasks)
+  const missingPagination = usePagination(missingItems)
 
   const today = todayISO()
 
@@ -256,7 +262,7 @@ export default function Followups({
               </tr>
             </thead>
             <tbody>
-              {followups.map(f => (
+              {followupPagination.pageItems.map(f => (
                 <tr key={f.id} className={ROW}>
                   <td className={cn(TD, 'whitespace-nowrap text-fg-muted')}>{f.created_at}</td>
                   <td className={cn(TD, 'font-semibold text-fg')}>{f.customer_name}</td>
@@ -279,6 +285,7 @@ export default function Followups({
             </tbody>
           </table>
         </div>
+        <Pagination pagination={followupPagination} label="Follow-ups" />
       </div>
 
       {/* Section 2: Tasks */}
@@ -333,7 +340,7 @@ export default function Followups({
               </tr>
             </thead>
             <tbody>
-              {tasks.map(t => {
+              {taskPagination.pageItems.map(t => {
                 const isPending = t.status === 'pending'
                 const overdue = isPending && isOverdue(t.due_date)
                 const dueToday = isPending && t.due_date === today
@@ -370,6 +377,7 @@ export default function Followups({
             </tbody>
           </table>
         </div>
+        <Pagination pagination={taskPagination} label="Tasks" />
       </div>
 
       {/* Section 3: Missing Tasks */}
@@ -393,7 +401,7 @@ export default function Followups({
               </tr>
             </thead>
             <tbody>
-              {missingItems.map(m => {
+              {missingPagination.pageItems.map(m => {
                 const overdue = isOverdue(m.cutoff_date)
                 const dueToday = m.cutoff_date === today
                 return (
@@ -428,6 +436,7 @@ export default function Followups({
             </tbody>
           </table>
         </div>
+        <Pagination pagination={missingPagination} label="Missing items" />
       </div>
     </div>
   )

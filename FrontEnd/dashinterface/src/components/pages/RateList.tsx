@@ -1,3 +1,5 @@
+import { usePagination } from '../../hooks/usePagination'
+import Pagination from '../shared/Pagination'
 import { useMemo, useState, useEffect, useRef, Fragment, type ReactNode } from 'react'
 import { Eye, Pencil, MessageSquarePlus, RefreshCw, Loader2, Save, Send, DollarSign } from 'lucide-react'
 import {
@@ -428,6 +430,8 @@ export default function RateList({ onFlash, linerList }: RateListProps) {
     })
   }, [rates, sourceFilter, linerFilter, laneFilter, originFilter, destFilter, containerFilter, isRestrictedRole])
 
+  const pagination = usePagination(filtered, JSON.stringify([sourceFilter, linerFilter, laneFilter, originFilter, destFilter, containerFilter, isRestrictedRole]))
+
   const sourceOptions: Option[] = [{ value: 'all', label: 'All Types' }, ...(isRestrictedRole ? CS_SALES_ALLOWED : SOURCE_OPTIONS).map(s => ({ value: s, label: s }))]
   const linerOptions = useMemo(() => uniqueOptions([{ value: 'all', label: 'All' }, ...liners.map(l => ({ value: l.name, label: linerDisplay(l) }))]), [liners])
   const laneOptions = useMemo(() => uniqueOptions([{ value: 'all', label: 'All' }, ...tradeLanes.map(tl => ({ value: tl.trln_name, label: tl.trln_name }))]), [tradeLanes])
@@ -519,7 +523,7 @@ export default function RateList({ onFlash, linerList }: RateListProps) {
                   </td>
                 </tr>
               ) : (
-                filtered.map(r => (
+                pagination.pageItems.map(r => (
                   <tr key={r.id} className="border-0 border-b border-line-soft">
                     {columns.map(col => (
                       <Fragment key={col.key}>{col.render(r)}</Fragment>
@@ -543,6 +547,7 @@ export default function RateList({ onFlash, linerList }: RateListProps) {
             </tbody>
           </table>
         </div>
+        {!loading && loaded && <Pagination pagination={pagination} label="Rates" loadedCount={rates.length} />}
       </div>
 
       {/* View modal */}

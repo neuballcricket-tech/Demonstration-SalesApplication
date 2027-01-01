@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ArrowLeft, Plus, Save, X } from 'lucide-react'
+import { ArrowLeft, FileText, Plus, Save, X } from 'lucide-react'
 import {
   SBUS, INQUIRY_PRIORITIES, CONTAINER_TYPES, CONTAINER_TYPE_LABELS,
   emptyContainerLine, linerDisplay,
@@ -12,9 +12,9 @@ import TagInput from '../shared/TagInput'
 import PortCombobox from '../shared/PortCombobox'
 import SearchCombobox from '../shared/SearchCombobox'
 import HsCodeCombobox from '../shared/HsCodeCombobox'
-import { Button, ComboBox, DatePicker, Field, Input, NumberInput, Select, Tooltip, type ComboBoxItem, type Option } from '../ui'
+import { Button, ComboBox, DatePicker, Field, FileButton, Input, NumberInput, Select, Tooltip, type ComboBoxItem, type Option } from '../ui'
 import { cn } from '../../lib/cn'
-import { apiGetClientContacts, type HsCodeRecord } from '../../api'
+import { apiGetClientContacts, apiUploadContainerDocument, type HsCodeRecord } from '../../api'
 
 const CHANNELS = ['Email', 'WhatsApp', 'Phone', 'WeChat'] as const
 type Channel = typeof CHANNELS[number]
@@ -69,7 +69,7 @@ interface NewInquiryProps {
   onGoBack: () => void
 }
 
-export default function NewInquiry({ clientList, contactPersonList, linerList, hsCodes = [], activeEmployee, onCreateInquiry, onGoBack }: NewInquiryProps) {
+export default function NewInquiry({ clientList, contactPersonList, linerList, hsCodes = [], activeEmployee, onCreateInquiry, onFlash, onGoBack }: NewInquiryProps) {
   // HS-code-based commodity type items: label = description, value = description, sub-text = HS code
   const commodityItems: ComboBoxItem[] = useMemo(() => hsCodes.map(r => ({ value: r.description, label: r.description, description: r.hscode })), [hsCodes])
   // Inquiry-level state
@@ -91,6 +91,7 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, h
 
   // Multi-container state
   const [containers, setContainers] = useState<ContainerLine[]>([emptyContainerLine()])
+  const [containerFiles, setContainerFiles] = useState<File[][]>([[]])
   const originCode = niOrigin.trim().toUpperCase()
   const matchesOrigin = (destination: string) => originCode !== '' && destination.trim().toUpperCase() === originCode
   const hasMatchingDestination = containers.some(container => matchesOrigin(container.destination))
@@ -113,11 +114,13 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, h
       commodityName: first?.commodityName ?? '',
       destination: first?.destination ?? '',
     }])
+    setContainerFiles(prev => [...prev, []])
   }
 
   const removeContainer = (idx: number) => {
     if (containers.length <= 1) return
     setContainers(prev => prev.filter((_, i) => i !== idx))
+    setContainerFiles(prev => prev.filter((_, i) => i !== idx))
   }
 
   const resetForm = () => {
@@ -128,6 +131,7 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, h
     setNiRemark('')
     setNiContactPerson(''); setNiContactDesignation(''); setNiContactChannelId('')
     setContainers([emptyContainerLine()])
+    setContainerFiles([[]])
   }
 
   // Silently detect which backend case to use based on whether names match existing DB records.
@@ -174,7 +178,7 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, h
 
     setSaving(true)
     try {
-      await onCreateInquiry({
+      const created = await onCreateInquiry({
         customer_name: customerName,
         // Passing cli_id / cpid tells App.tsx which endpoint to route to (cases 2 and 3)
         ...(matchedCli ? { cli_id: matchedCli.cli_id } : {}),
@@ -204,6 +208,27 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, h
         containers,
         preferred_liners: niPreferredLiners.length > 0 ? niPreferredLiners : undefined,
       })
+
+      // Upload queued files to their containers (requires inq_id + cont_id from backend)
+      const hasFiles = containerFiles.some(files => files.length > 0)
+      if (hasFiles && created.inq_id) {
+        const uploadErrors: string[] = []
+        for (let i = 0; i < containerFiles.length; i++) {
+          const contId = created.containers?.[i]?.cont_id
+          if (!contId || !containerFiles[i].length) continue
+          for (const file of containerFiles[i]) {
+            try {
+              await apiUploadContainerDocument(created.inq_id, contId, file)
+            } catch (err) {
+              uploadErrors.push(`${file.name}: ${(err as Error).message}`)
+            }
+          }
+        }
+        if (uploadErrors.length) {
+          onFlash(`Inquiry saved, but ${uploadErrors.length} file(s) failed to upload: ${uploadErrors.join('; ')}`)
+        }
+      }
+
       resetForm()  // only after the backend has saved it
     } catch {
       // App already showed the error; keep the form so the user can fix and retry
@@ -211,6 +236,9 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, h
       setSaving(false)
     }
   }
+
+  const formatFileSize = (bytes: number) =>
+    bytes < 1024 ? `${bytes} B` : bytes < 1_048_576 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1_048_576).toFixed(1)} MB`
 
   const channelLabel = niChannel === 'Email' ? 'Email Address' : niChannel === 'WhatsApp' ? 'WhatsApp Number' : niChannel === 'Phone' ? 'Phone Number' : 'WeChat ID'
 
@@ -323,7 +351,7 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, h
             {ids => <NumberInput {...ids} value={niPreferredRate} onChange={e => setNiPreferredRate(e.target.value === '' ? '' : Number(e.target.value))} min={0} placeholder="e.g. 1200 USD" />}
           </Field>
           <Field label="Pref. Liners">
-            {ids => <TagInput id={ids.id} aria-labelledby={ids['aria-labelledby']} values={niPreferredLiners} onChange={setNiPreferredLiners} suggestions={linerList.map(l => l.name)} placeholder="Type to add liners..." formatLabel={formatLinerLabel} />}
+            {ids => <TagInput id={ids.id} aria-labelledby={ids['aria-labelledby']} values={niPreferredLiners} onChange={setNiPreferredLiners} suggestions={['All Main Liners', ...linerList.map(l => l.name)]} placeholder="Type to add liners..." formatLabel={formatLinerLabel} />}
           </Field>
 
           <Field label="Remarks" className="col-span-full">
@@ -401,6 +429,26 @@ export default function NewInquiry({ clientList, contactPersonList, linerList, h
             <Field label="Door Agent" className="col-span-full">
               {ids => <TagInput id={ids.id} aria-labelledby={ids['aria-labelledby']} values={c.doorAgents} onChange={doorAgents => updateContainer(idx, { doorAgents })} suggestions={linerList.map(l => l.name)} placeholder="Type to add door agents..." formatLabel={formatLinerLabel} />}
             </Field>
+
+            <SubHead>Documents</SubHead>
+            <div className="col-span-full flex flex-col gap-1.5">
+              <FileButton accept=".pdf,.xlsx,.xls,.csv,.png,.jpg,.jpeg,.doc,.docx" multiple
+                onSelect={files => setContainerFiles(prev => prev.map((f, i) => i === idx ? [...f, ...files] : f))}>
+                Attach Files
+              </FileButton>
+              {containerFiles[idx]?.map((file, fi) => (
+                <div key={fi} className="flex items-center gap-1.5 text-control">
+                  <FileText size={14} className="shrink-0 text-success" aria-hidden="true" />
+                  <span className="truncate text-fg">{file.name}</span>
+                  <span className="shrink-0 text-fg-muted">({formatFileSize(file.size)})</span>
+                  <button type="button" className="ml-auto shrink-0 rounded p-0.5 text-fg-muted hover:text-danger"
+                    aria-label={`Remove ${file.name}`}
+                    onClick={() => setContainerFiles(prev => prev.map((f, i) => i === idx ? f.filter((_, j) => j !== fi) : f))}>
+                    <X size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
           </Section>
         ))}
 

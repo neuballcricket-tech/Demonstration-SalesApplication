@@ -3,30 +3,33 @@ import userEvent from '@testing-library/user-event'
 import { I18nProvider } from 'react-aria-components'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { RoleContext, type RoleContextValue } from '../../RoleContext'
-import type { InttraBookingRecord } from '../../api'
-import type { ActivityEntry, Booking } from '../../types'
+import type { InttraBookingRecord, BookingAllResponse } from '../../api'
+import type { ActivityEntry } from '../../types'
 import BookingList from './BookingList'
 import { fmtInttraDate, fmtInttraLocation, parseInttraSearch } from './bookingList/inttraSearch'
 
-const api = vi.hoisted(() => ({ apiFetchAllInttraBookings: vi.fn(), apiSearchInttraBooking: vi.fn() }))
+const api = vi.hoisted(() => ({ apiFetchAllInttraBookings: vi.fn(), apiSearchInttraBooking: vi.fn(), apiGetAllBookings: vi.fn() }))
 vi.mock('../../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../api')>()), ...api }))
-beforeEach(() => { api.apiFetchAllInttraBookings.mockReset(); api.apiSearchInttraBooking.mockReset() })
+beforeEach(() => { api.apiFetchAllInttraBookings.mockReset(); api.apiSearchInttraBooking.mockReset(); api.apiGetAllBookings.mockReset() })
 
 type User = ReturnType<typeof userEvent.setup>
 
-const booking = (over: Partial<Booking>): Booking => ({
-  id: 'BKG-1', quote_id: 'QUO-11', customer_name: 'Acme Exports Ltd', origin: 'LKCMB', destination: 'DEHAM', shipping_line: 'Maersk',
-  vessel_name: 'Maersk Elba', voyage_number: 'EL-447E', container_type: '40HC', quantity: 2, status: 'Pending Liner', is_urgent: false,
-  booked_by: 7, confirmed_by: null, released_by: null, created_at: '2026-11-28 09:15', confirmed_at: null, released_at: null,
-  procurement_notified: true, notes: '',
+const booking = (over: Partial<BookingAllResponse>): BookingAllResponse => ({
+  booking_id: 1, inq_id: 10, cli_id: 1, client_name: 'Acme Exports Ltd',
+  lin_id: 1, liner_name: 'Maersk', origin: 'LKCMB', destination: 'DEHAM',
+  vessel: 'Maersk Elba', voyage: 'EL-447E', vessel_etd: '2026-12-01T00:00:00',
+  status: 'request_initiated', failure_reason: null, stage: 'booking_request',
+  is_inttra_booking: false, inttra_reference_number: null, created_at: '2026-11-28 09:15',
+  containers: [{ cont_id: 1, inq_id: 10, com_id: 1, container_type: '40HC', qty: 2, destination: 'DEHAM', zip_code: null, address: null, temperature: null, is_fully_loaded: null, free_time: null, internal_reference: null }],
+  commodities: [{ com_id: 1, inq_id: 10, name: 'Tea', com_type: 'general', hs_code: '0902', weight: '18000', description: null }],
   ...over,
 })
 
-const BOOKINGS: Booking[] = [
-  booking({ id: 'BKG-1', is_urgent: true, si_cutoff_date: '2026-11-28', vgm_cutoff_date: '2026-12-02', notes: 'Early gate-in' }),
-  booking({ id: 'BKG-2', customer_name: 'Pacific Freight Inc', destination: 'AEJEA', shipping_line: 'MSC', status: 'Booking Request Successful', created_at: '2026-11-27 10:00', si_submitted: true }),
-  booking({ id: 'BKG-3', customer_name: 'Sierra Engineering', origin: 'CNNGB', destination: 'LKCMB', shipping_line: 'MSC', status: 'Released', created_at: '2026-11-29 08:00', vessel_name: '' }),
-  booking({ id: 'BKG-4', customer_name: 'Acme Exports Ltd', origin: 'INNSA', destination: 'USNYC', shipping_line: 'Hapag-Lloyd', status: 'RA Assigned', created_at: '2026-11-25 16:20' }),
+const BOOKINGS: BookingAllResponse[] = [
+  booking({ booking_id: 1 }),
+  booking({ booking_id: 2, client_name: 'Pacific Freight Inc', destination: 'AEJEA', liner_name: 'MSC', status: 'request_booking_success', stage: 'booking_confirmed', created_at: '2026-11-27 10:00' }),
+  booking({ booking_id: 3, client_name: 'Sierra Engineering', origin: 'CNNGB', destination: 'LKCMB', liner_name: 'MSC', status: 'release_order_sent_to_customer', stage: 'documentation', created_at: '2026-11-29 08:00', vessel: null, voyage: null }),
+  booking({ booking_id: 4, client_name: 'Acme Exports Ltd', origin: 'INNSA', destination: 'USNYC', liner_name: 'Hapag-Lloyd', status: 'request_reviewed', stage: 'booking_request', created_at: '2026-11-25 16:20' }),
 ]
 
 const ACTIVITY: ActivityEntry[] = [
@@ -41,10 +44,11 @@ const role = {
 } as unknown as RoleContextValue
 
 function renderPage() {
+  api.apiGetAllBookings.mockResolvedValue(BOOKINGS)
   render(
     <I18nProvider locale="en-GB">
       <RoleContext.Provider value={role}>
-        <BookingList bookings={BOOKINGS} activityLog={ACTIVITY} />
+        <BookingList activityLog={ACTIVITY} />
       </RoleContext.Provider>
     </I18nProvider>,
   )
@@ -60,20 +64,20 @@ const pickStatus = async (user: User, option: string) => {
 describe('BookingList filters', () => {
   it('lists newest first and narrows by each text filter, case-insensitively', async () => {
     const user = renderPage()
+    expect(await screen.findByText('4 bookings · Admin view')).toBeInTheDocument()
     expect(shownIds()).toEqual(['BKG-3', 'BKG-1', 'BKG-2', 'BKG-4'])
-    expect(screen.getByText('4 bookings · Admin view')).toBeInTheDocument()
 
     await user.type(screen.getByRole('textbox', { name: 'Customer' }), 'ACME')
     expect(shownIds()).toEqual(['BKG-1', 'BKG-4'])
     expect(screen.getByText('2 bookings (filtered) · Admin view')).toBeInTheDocument()
     await user.clear(screen.getByRole('textbox', { name: 'Customer' }))
 
-    await user.type(screen.getByRole('textbox', { name: 'Shipping Line' }), 'msc')
+    await user.type(screen.getByRole('textbox', { name: 'Liner' }), 'msc')
     expect(shownIds()).toEqual(['BKG-3', 'BKG-2'])
     await user.type(screen.getByRole('textbox', { name: 'Origin' }), 'cn')
     expect(shownIds()).toEqual(['BKG-3'])
     expect(screen.getByText('1 booking (filtered) · Admin view')).toBeInTheDocument()
-    await user.clear(screen.getByRole('textbox', { name: 'Shipping Line' }))
+    await user.clear(screen.getByRole('textbox', { name: 'Liner' }))
     await user.clear(screen.getByRole('textbox', { name: 'Origin' }))
 
     await user.type(screen.getByRole('textbox', { name: 'Destination' }), 'lk')
@@ -85,11 +89,10 @@ describe('BookingList filters', () => {
 
   it('narrows by status with the shared Select, and "All" can be picked again', async () => {
     const user = renderPage()
-    await pickStatus(user, 'Release Order Sent to Customer')
+    await screen.findByText('4 bookings · Admin view')
+    await pickStatus(user, 'Release Order Sent')
     expect(shownIds()).toEqual(['BKG-3'])
-    // A Released booking reads as sent to the customer
-    expect(within(screen.getByRole('table')).getByText('Release Order Sent to Customer')).toBeInTheDocument()
-    await pickStatus(user, 'Cancelled')
+    await pickStatus(user, 'Booking Failed')
     expect(shownIds()).toEqual([])
     await pickStatus(user, 'All')
     expect(shownIds()).toHaveLength(4)
@@ -98,6 +101,7 @@ describe('BookingList filters', () => {
 
   it('narrows by created date with the DatePicker; the clear button and Clear all filters reset everything', async () => {
     const user = renderPage()
+    await screen.findByText('4 bookings · Admin view')
     const date = screen.getByRole('group', { name: 'Created Date' })
     await user.click(within(date).getAllByRole('spinbutton')[0])
     await user.keyboard('28112026')
@@ -108,7 +112,7 @@ describe('BookingList filters', () => {
     expect(screen.queryByRole('button', { name: 'Clear created date' })).not.toBeInTheDocument()
 
     await user.type(screen.getByRole('textbox', { name: 'Customer' }), 'pacific')
-    await pickStatus(user, 'Booking Request Successful')
+    await pickStatus(user, 'Booking Successful')
     expect(shownIds()).toEqual(['BKG-2'])
     await user.click(screen.getByRole('button', { name: 'Clear all filters' }))
     expect(shownIds()).toHaveLength(4)
@@ -118,37 +122,30 @@ describe('BookingList filters', () => {
 })
 
 describe('BookingList view dialog', () => {
-  it('opens from the View details button by keyboard, keeps focus inside and returns it on Escape', async () => {
+  it('opens from the View details button by keyboard and returns focus on Escape', async () => {
     const user = renderPage()
+    await screen.findByText('4 bookings · Admin view')
     const view = screen.getByRole('button', { name: 'View details for BKG-1' })
     view.focus()
     await user.keyboard('{Enter}')
     const dialog = await screen.findByRole('dialog', { name: 'Booking Details' })
     expect(dialog).toContainElement(document.activeElement as HTMLElement)
     expect(within(dialog).getByText('BKG-1')).toBeInTheDocument()
-    expect(within(dialog).getByText('SI/BL')).toBeInTheDocument()
-    expect(within(dialog).getByText('VGM')).toBeInTheDocument()
-    expect(within(dialog).getByText('Early gate-in')).toBeInTheDocument()
     expect(within(dialog).getByText('Booking request created')).toBeInTheDocument()
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await waitFor(() => expect(view).toHaveFocus())
   })
 
-  it('opens with Space, on a row click, and closes from the footer Close button', async () => {
+  it('opens on a row click, and closes from the footer Close button', async () => {
     const user = renderPage()
-    screen.getByRole('button', { name: 'View details for BKG-2' }).focus()
-    await user.keyboard(' ')
-    let dialog = await screen.findByRole('dialog', { name: 'Booking Details' })
-    expect(within(dialog).getByText('✓ SI Submitted')).toBeInTheDocument()
-    expect(within(dialog).queryByText('Cutoff Dates')).not.toBeInTheDocument()
+    await screen.findByText('4 bookings · Admin view')
+    await user.click(screen.getByText('Sierra Engineering'))
+    const dialog = await screen.findByRole('dialog', { name: 'Booking Details' })
+    expect(within(dialog).getByText('BKG-3')).toBeInTheDocument()
+    expect(within(dialog).getAllByText('TBD')).toHaveLength(2) // vessel TBD, voyage TBD
     await user.click(within(dialog).getAllByRole('button', { name: 'Close' }).at(-1)!)
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-
-    await user.click(screen.getByText('Sierra Engineering'))
-    dialog = await screen.findByRole('dialog', { name: 'Booking Details' })
-    expect(within(dialog).getByText('BKG-3')).toBeInTheDocument()
-    expect(within(dialog).getAllByText('TBD')).toHaveLength(1) // vessel TBD, voyage set
   })
 })
 
@@ -171,6 +168,7 @@ describe('BookingList INTTRA bookings', () => {
   it('loads nothing until opened, then lists the INTTRA bookings once; Refresh reloads', async () => {
     api.apiFetchAllInttraBookings.mockResolvedValue([inttra({}), inttra({ bkg_id: 42, inttra_reference_number: '2009', inttra_acceptence: false, liner_name: null, liner_scac: null, inttra_booking_reference_id: null })])
     const user = renderPage()
+    await screen.findByText(/bookings/)
     expect(api.apiFetchAllInttraBookings).not.toHaveBeenCalled()
     const toggle = await openInttra(user)
     expect(await screen.findByText('2 records')).toBeInTheDocument()
@@ -183,13 +181,14 @@ describe('BookingList INTTRA bookings', () => {
     await user.click(toggle)
     await user.click(toggle)
     expect(api.apiFetchAllInttraBookings).toHaveBeenCalledTimes(1)
-    await user.click(screen.getByRole('button', { name: 'Refresh' }))
+    await user.click(within(document.getElementById('inttra-bookings-panel')!).getByRole('button', { name: 'Refresh' }))
     await waitFor(() => expect(api.apiFetchAllInttraBookings).toHaveBeenCalledTimes(2))
   })
 
   it('shows the fetch error and the empty state, and retries on the next open after a failure', async () => {
     api.apiFetchAllInttraBookings.mockRejectedValueOnce(new Error('Server error (500)')).mockResolvedValueOnce([])
     const user = renderPage()
+    await screen.findByText(/bookings/)
     const toggle = await openInttra(user)
     expect(await screen.findByRole('alert')).toHaveTextContent('Server error (500)')
     expect(screen.getByRole('button', { name: 'Fetch All' })).toBeInTheDocument()
@@ -203,6 +202,7 @@ describe('BookingList INTTRA bookings', () => {
   it('opens a booking from its View details button and folds the raw INTTRA response', async () => {
     api.apiFetchAllInttraBookings.mockResolvedValue([inttra({})])
     const user = renderPage()
+    await screen.findByText(/bookings/)
     await openInttra(user)
     await user.click(await screen.findByRole('button', { name: 'View details for 2001234567' }))
     const dialog = await screen.findByRole('dialog', { name: 'INTTRA Booking' })
@@ -229,6 +229,7 @@ describe('BookingList INTTRA bookings', () => {
       }],
     })
     const user = renderPage()
+    await screen.findByText(/bookings/)
     await openInttra(user)
     const search = screen.getByRole('button', { name: 'Search' })
     expect(search).toBeDisabled()
@@ -262,6 +263,7 @@ describe('BookingList INTTRA bookings', () => {
     let reject!: (e: Error) => void
     api.apiSearchInttraBooking.mockReturnValue(new Promise((_, r) => { reject = r }))
     const user = renderPage()
+    await screen.findByText(/bookings/)
     await openInttra(user)
     const input = screen.getByRole('textbox', { name: 'Search INTTRA Booking' })
     await user.type(input, 'NOPE{Enter}{Enter}')

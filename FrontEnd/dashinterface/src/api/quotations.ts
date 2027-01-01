@@ -14,6 +14,13 @@ export interface QuotationRecord {
   is_follow_up: boolean
 }
 
+export interface QuotationAdditionalChargePayload {
+  item_name: string
+  amount: number
+  currency: string | null
+  remark: string | null
+}
+
 export interface QuotationOptionPayload {
   inq_id: number
   rate_id: number
@@ -28,6 +35,8 @@ export interface QuotationOptionPayload {
   margin: number
   is_percentage?: boolean
   final_amt: number
+  surcharge_ids?: number[]
+  additional_charges?: QuotationAdditionalChargePayload[]
 }
 
 /** Row returned by GET /quotations/{quote_id} - one row per option (LEFT JOIN). */
@@ -76,6 +85,7 @@ export function apiCreateQuotation(data: {
   options?: QuotationOptionPayload[]
   acceptance_deadline?: string
   is_follow_up?: boolean
+  additional_charges?: QuotationAdditionalChargePayload[]
 }): Promise<QuotationRecord> {
   return post<QuotationRecord>('/quotations/', data)
 }

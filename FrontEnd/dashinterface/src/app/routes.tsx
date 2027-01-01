@@ -164,7 +164,7 @@ export function renderRoutes(ctx: RoutesContext) {
       case 'rate-list':
         return <RateList onFlash={flash} linerList={linerList} />
       case 'booking-list':
-        return <BookingList bookings={bookings} activityLog={activityLog} />
+        return <BookingList activityLog={activityLog} />
       case 'followups':
         return (
           <Followups

@@ -16,6 +16,7 @@ interface ComparisonRow {
   dates: string
   validity: string
   terms?: string
+  remark?: string
 }
 
 function comparisonRows(ctx: RateCheckRenderContext) {
@@ -34,6 +35,7 @@ function comparisonRows(ctx: RateCheckRenderContext) {
       amount: r.rate == null ? '-' : formatMoney(r.rate, r.currency),
       route: route(r.origin, r.destination), service: [r.vessel_name, r.trade_lane].filter(Boolean).join(' · '),
       dates: dates(r.departure_date), validity: validity(r.valid_from, r.valid_to),
+      remark: r.remark || undefined,
     })
   }
 
@@ -50,6 +52,7 @@ function comparisonRows(ctx: RateCheckRenderContext) {
             service: [row.vesselName, row.voyageNumber].filter(Boolean).join(' / '),
             dates: dates(row.etd, row.eta), validity: validity(cell.validFrom, cell.validTo),
             terms: [cell.transit && 'Transit ' + cell.transit, cell.freeTime && 'Free time ' + cell.freeTime].filter(Boolean).join(' · '),
+            remark: cell.note || undefined,
           })
         }
       }
@@ -63,6 +66,7 @@ function comparisonRows(ctx: RateCheckRenderContext) {
       route: route(e.origin, e.destination), service: e.scheduleSummary || e.vesselName || e.tradeLane || '',
       dates: dates(e.vesselEtd, e.vesselEta), validity: validity(e.validFrom, e.validTo),
       terms: [e.isCancelled && 'Cancelled', e.isSold && 'Sold', e.freeTime && 'Free days ' + e.freeTime].filter(Boolean).join(' · '),
+      remark: e.note || e.specialRemark || undefined,
     }))
   }
   return rows.sort((a, b) => a.route.localeCompare(b.route) || a.container.localeCompare(b.container))
@@ -124,6 +128,7 @@ export function renderRateBrief(ctx: RateCheckRenderContext) {
                   <th scope="col" className="p-3 text-right">Rate</th>
                   <th scope="col" className="p-3">Route / Sailing</th>
                   <th scope="col" className="p-3">Validity / Terms</th>
+                  <th scope="col" className="p-3">Remark</th>
                 </tr>
               </thead>
               <tbody>
@@ -144,6 +149,7 @@ export function renderRateBrief(ctx: RateCheckRenderContext) {
                       <div className="whitespace-nowrap tabular-nums">{r.validity}</div>
                       <div className="text-label text-fg-muted">{r.terms}</div>
                     </td>
+                    <td className="p-3 text-label text-fg-muted">{r.remark}</td>
                   </tr>
                 ))}
               </tbody>

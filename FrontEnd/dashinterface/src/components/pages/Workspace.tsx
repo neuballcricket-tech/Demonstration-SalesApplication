@@ -178,6 +178,8 @@ export default function Workspace({
   const [quotationSending, setQuotationSending] = useState(false)
   // Per-option margin/remark overrides for the prepare-quotation step
   const [optionOverrides, setOptionOverrides] = useState<Record<number, import('./workspaceSteps/types').QuotationOptionOverride>>({})
+  // Global additional charges for the prepare-quotation step (quotation-level charges)
+  const [globalAdditionalCharges, setGlobalAdditionalCharges] = useState<import('./workspaceSteps/types').AdditionalCharge[]>([])
   // Customer response state (accept / reject)
   const [customerDecision, setCustomerDecision] = useState<'accepted' | 'rejected'>('accepted')
   // Liner booking confirmation state (Procurement Booking step)
@@ -509,7 +511,7 @@ export default function Workspace({
     roleSteps, actionModal, selectedItem, pendingVesselForBooking,
     formVessel, formVoyage, formNote, formDecision,
     lastQuotationId, quotationContent, selectedRateOptionIds, bestRateOptionId,
-    optionOverrides,
+    optionOverrides, globalAdditionalCharges,
     sendMethod, customerContactEmail, customerContactPhone,
     customerDecision, linerBooked, procBookingTab, inttraField, acceptedOptionIds,
     bkShippingLine, bkContainerType, bkQuantity, bkContainers,
@@ -539,7 +541,7 @@ export default function Workspace({
     setKycDocBrForm, setKycDocVatCert, setKycDocSvatCert, setKycDocTinCert, setKycDocForm20,
     setKycAddrLine1, setKycAddrLine2, setKycCountryCode, setKycPostalCode, setKycInttraCompanyId,
     setQuotationContent, setQuoteCopied, setSelectedRateOptionIds, setBestRateOptionId,
-    setOptionOverrides,
+    setOptionOverrides, setGlobalAdditionalCharges,
     setSendMethod, setWaConfirmed, setEmailConfirmed, setDraftCollapsed,
     setCustomerContactEmail, setCustomerContactPhone, setQuotationSending,
     setCustomerDecision, setLinerBooked, setInttraForm, setInttraLoading, setInttraError, setBackendValidation,
@@ -630,7 +632,7 @@ export default function Workspace({
     setQuoteCopied, selectedRateOptionIds, setSelectedRateOptionIds, bestRateOptionId, setBestRateOptionId,
     paCopied, setPaCopied, sendMethod, setSendMethod, waConfirmed, setWaConfirmed, emailConfirmed,
     setEmailConfirmed, draftCollapsed, setDraftCollapsed, customerContactEmail, setCustomerContactEmail,
-    customerContactPhone, setCustomerContactPhone, quotationSending, optionOverrides, setOptionOverrides,
+    customerContactPhone, setCustomerContactPhone, quotationSending, optionOverrides, setOptionOverrides, globalAdditionalCharges, setGlobalAdditionalCharges,
     customerDecision, setCustomerDecision, linerBooked, setLinerBooked, procBookingTab, setProcBookingTab,
     inttraField, setInttraField, inttraLoading, inttraError, backendValidation, validationLoading,
     lastQuotationId, quotationOptions,

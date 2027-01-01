@@ -593,3 +593,31 @@ export interface RfqPreviewResult {
 export function apiPreviewRfq(file: File): Promise<RfqPreviewResult> {
   return postFile<RfqPreviewResult>('/inquiries/rfq/preview', file)
 }
+
+// ---------------------------------------------------------------------------
+// Container Documents (S3)
+// ---------------------------------------------------------------------------
+
+export interface ContainerDocument {
+  doc_id: number
+  cont_id: number
+  file_name: string
+  s3_key: string
+  file_type: string | null
+  file_size: number | null
+  uploaded_by: number | null
+  uploaded_at: string
+  download_url: string | null
+}
+
+export function apiUploadContainerDocument(inqId: number, contId: number, file: File): Promise<ContainerDocument> {
+  return postFile<ContainerDocument>(`/inquiries/inquiries/${inqId}/containers/${contId}/documents`, file)
+}
+
+export function apiListContainerDocuments(inqId: number, contId: number): Promise<ContainerDocument[]> {
+  return get<ContainerDocument[]>(`/inquiries/inquiries/${inqId}/containers/${contId}/documents`)
+}
+
+export function apiDeleteContainerDocument(inqId: number, contId: number, docId: number): Promise<void> {
+  return del<void>(`/inquiries/inquiries/${inqId}/containers/${contId}/documents/${docId}`)
+}

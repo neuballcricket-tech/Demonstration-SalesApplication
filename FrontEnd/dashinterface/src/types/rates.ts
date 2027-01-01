@@ -22,6 +22,16 @@ export interface RateRecord {
 
 export type RateTableType = 'tariff_rates' | 'fak_rates' | 'special_rate' | 'vessel_by_vessel_rate' | 'contracted_rates' | 'nac' | 'adhoc_rates'
 
+/** Surcharge attached to a rate (returned by completed-for-quoting endpoint). */
+export interface RateSurcharge {
+  sur_id: number
+  rate_id: number
+  type: string        // "BAF", "THC", "PSS", "GRI", "CAF", "EFS", etc.
+  amt: string         // decimal string from backend e.g. "150.00"
+  currency: string
+  remark: string | null
+}
+
 /** Rate detail row - union of fields across all 6 rate tables. */
 export interface RateOptionDetail {
   rate_id: number
@@ -48,6 +58,8 @@ export interface RateOptionDetail {
   voyage?: string | null
   eta?: string | null
   etd?: string | null
+  // surcharges (populated by completed-for-quoting endpoint)
+  surcharges?: RateSurcharge[]
 }
 
 export interface CompletedRateOption {

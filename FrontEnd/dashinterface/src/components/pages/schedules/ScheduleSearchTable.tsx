@@ -1,3 +1,5 @@
+import { usePagination } from '../../../hooks/usePagination'
+import Pagination from '../../shared/Pagination'
 import { Fragment, useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, Save, Ship } from 'lucide-react'
 import { apiSaveSchedules } from '../../../api'
@@ -25,6 +27,8 @@ export default function ScheduleSearchTable({ data, linerList, onFlash }: {
     const da = a.originDepartureDate ?? '', db = b.originDepartureDate ?? ''
     return da.localeCompare(db)
   }), [data])
+
+  const pagination = usePagination(sorted, data)
 
   // Rows selected for saving to the DB, by sorted index
   const [selected, setSelected] = useState<Set<number>>(new Set())
@@ -118,7 +122,8 @@ export default function ScheduleSearchTable({ data, linerList, onFlash }: {
               {sorted.length === 0 && (
                 <tr><td colSpan={COLS.length + 1} className="p-0"><EmptyState title="No schedules found." /></td></tr>
               )}
-              {sorted.map((s, i) => {
+              {pagination.pageItems.map((s, pageIndex) => {
+                const i = pagination.startIndex + pageIndex
                 const legPorts = extractLegPorts(s.legs)
                 const hasLegs = (s.legs?.length ?? 0) > 0
                 return (
@@ -242,6 +247,7 @@ export default function ScheduleSearchTable({ data, linerList, onFlash }: {
             </tbody>
           </table>
         </div>
+        <Pagination pagination={pagination} label="Schedule search results" />
       </div>
 
       {dialogs}

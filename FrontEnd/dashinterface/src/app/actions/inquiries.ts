@@ -138,7 +138,11 @@ export function createInquiryActions(deps: InquiryActionDeps) {
         })
       }
       flash(`Inquiry created for ${data.customer_name}`)
-      return { ...tempInq, id: String(created.inq_id), inq_id: created.inq_id, cli_id: created.cli_id, cpid: created.cpid }
+      return {
+        ...tempInq,
+        id: String(created.inq_id), inq_id: created.inq_id, cli_id: created.cli_id, cpid: created.cpid,
+        containers: tempInq.containers?.map((c, i) => ({ ...c, cont_id: created.cont_ids?.[i] ?? c.cont_id })),
+      }
     }).catch(err => {
       console.error('Create inquiry failed:', err)
       // Remove the optimistic temp item so it doesn't linger as a duplicate

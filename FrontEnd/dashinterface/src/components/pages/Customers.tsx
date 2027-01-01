@@ -1,3 +1,5 @@
+import { usePagination } from '../../hooks/usePagination'
+import Pagination from '../shared/Pagination'
 import { useMemo, useState } from 'react'
 import { Users, Edit3, CheckCircle2, XCircle } from 'lucide-react'
 import { EMPLOYEES, type Inquiry, type CustomerType, type ClientRecord } from '../../types'
@@ -60,6 +62,7 @@ export default function Customers({ inquiries, clientList, onUpdateCustomer, onF
       })
       .sort((a, b) => a.lastContact > b.lastContact ? -1 : 1)
   }, [inquiries, clientList])
+  const pagination = usePagination(rows)
 
   return (
     <div className="mx-auto max-w-[1200px] p-6">
@@ -88,7 +91,7 @@ export default function Customers({ inquiries, clientList, onUpdateCustomer, onF
             </tr>
           </thead>
           <tbody>
-            {rows.map(r => {
+            {pagination.pageItems.map(r => {
               const cl = r.client
               const primaryContact = cl.contacts?.[0]
               const location = [cl.addr_city, cl.addr_country].filter(Boolean).join(', ')
@@ -161,6 +164,7 @@ export default function Customers({ inquiries, clientList, onUpdateCustomer, onF
             )}
           </tbody>
         </table>
+        <Pagination pagination={pagination} label="Customers" loadedCount={clientList.length} />
       </div>
 
       {editingCustomer && (

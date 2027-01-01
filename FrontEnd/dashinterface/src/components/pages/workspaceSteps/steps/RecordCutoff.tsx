@@ -100,7 +100,7 @@ export function renderRecordCutoffStep(stepCtx: StepContext, actionModal: Worksp
       {/* Submit button */}
       <div className="flex justify-end">
         <Button variant="primary" icon={<Ship size={14} aria-hidden="true" />} onClick={handleModalSubmit}>
-          Record Cutoff & Push
+          Record Cutoff & Send
         </Button>
       </div>
     </div>

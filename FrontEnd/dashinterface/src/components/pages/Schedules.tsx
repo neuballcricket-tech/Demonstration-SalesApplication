@@ -1,3 +1,5 @@
+import { usePagination } from '../../hooks/usePagination'
+import Pagination from '../shared/Pagination'
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { Search, Loader2, Globe, Ship, Filter, X, Plus, ArrowRight } from 'lucide-react'
 import { apiGetEnrichedScheduleRates, apiSearchSchedulesBulk } from '../../api'
@@ -211,6 +213,9 @@ function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage, onFlash
     })
   }, [rows, fCarrier, fCutoff, fOrigin, fDest])
 
+  const paginationKey = useMemo(() => ({ rows, fCarrier, fCutoff, fOrigin, fDest }), [rows, fCarrier, fCutoff, fOrigin, fDest])
+  const pagination = usePagination(filtered, paginationKey)
+
   const activeCount = [fCarrier, fCutoff, fOrigin, fDest].filter(s => s.size > 0).length
   const clearAll = () => { setFCarrier(new Set()); setFCutoff(new Set()); setFOrigin(new Set()); setFDest(new Set()); setOpenFilter(null) }
 
@@ -336,7 +341,7 @@ function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage, onFlash
               {filtered.length === 0 && (
                 <tr><td colSpan={totalCols} className="p-0"><EmptyState title="No schedules match the active filters." /></td></tr>
               )}
-              {filtered.map((row, rowIdx) => (
+              {pagination.pageItems.map((row, rowIdx) => (
                 <tr data-row={row.scheduleId} key={row.scheduleId} className={rowIdx % 2 ? 'bg-canvas' : undefined}>
                   <td className={cn(GRID_TD, 'border-l-0 font-semibold')}>{row.linerName || '-'}</td>
                   <td className={GRID_TD}>
@@ -389,6 +394,7 @@ function PivotRateTable({ rows, rateTypes, containerTypes, emptyMessage, onFlash
             </tbody>
           </table>
         </div>
+        <Pagination pagination={pagination} label="Schedule rates" loadedCount={rows.length} />
       </div>
       {dialogs}
     </div>

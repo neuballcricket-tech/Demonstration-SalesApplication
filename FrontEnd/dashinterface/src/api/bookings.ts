@@ -135,6 +135,64 @@ export function apiGetPendingConfirmationBookings(): Promise<PendingConfirmation
   return get<PendingConfirmationBooking[]>('/booking-requests/pending-confirmation', undefined, headers)
 }
 
+// ---------------------------------------------------------------------------
+// All Bookings (admin/master view)
+// ---------------------------------------------------------------------------
+
+export interface BookingAllContainer {
+  cont_id: number
+  inq_id: number
+  com_id: number | null
+  container_type: string
+  qty: number
+  destination: string
+  zip_code: string | null
+  address: string | null
+  temperature: string | null
+  is_fully_loaded: boolean | null
+  free_time: number | null
+  internal_reference: string | null
+}
+
+export interface BookingAllCommodity {
+  com_id: number
+  inq_id: number
+  name: string | null
+  com_type: string | null
+  hs_code: string | null
+  weight: string | null
+  description: string | null
+}
+
+export interface BookingAllResponse {
+  booking_id: number
+  inq_id: number
+  cli_id: number
+  client_name: string
+  lin_id: number | null
+  liner_name: string | null
+  origin: string
+  destination: string
+  vessel: string | null
+  voyage: string | null
+  vessel_etd: string | null
+  status: string
+  failure_reason: string | null
+  stage: string | null
+  is_inttra_booking: boolean
+  inttra_reference_number: string | null
+  created_at: string
+  containers: BookingAllContainer[]
+  commodities: BookingAllCommodity[]
+}
+
+/** Fetch all booking requests (admin view, capped at 1000). */
+export function apiGetAllBookings(): Promise<BookingAllResponse[]> {
+  const token = getSessionBearerToken()
+  const headers = token ? { Authorization: `Bearer ${token}` } : undefined
+  return get<BookingAllResponse[]>('/booking-requests/all', undefined, headers)
+}
+
 /** Shape of a release order record returned by GET /booking-requests/release-orders */
 export interface BackendReleaseOrderRecord {
   ro_id: number

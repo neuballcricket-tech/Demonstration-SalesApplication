@@ -62,7 +62,7 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
   const {
     customers, clientList, linerList, activeRole, activeEmployee, roleSteps, actionModal, selectedItem,
     formNote, formDecision, lastQuotationId, quotationContent, selectedRateOptionIds, bestRateOptionId,
-    optionOverrides, sendMethod, customerContactEmail, customerContactPhone, customerDecision,
+    optionOverrides, globalAdditionalCharges, sendMethod, customerContactEmail, customerContactPhone, customerDecision,
     acceptedOptionIds, kycBrNumber, kycParentOrg, kycDeadline, kycCliType, kycCurrency, kycWebsite,
     kycSvatNo, kycTaxExemptions, kycSeaImports, kycSeaExports, kycTradeLanes, kycForwarding, kycCrossTrade,
     kycAirImports, kycAirExports, kycGeneralCargo, kycDangerousGoods, kycPerishableGoods, kycDocBrForm,
@@ -284,14 +284,14 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
         onLogActivity({
           actor_role: activeRole,
           actor_id: activeEmployee.id,
-          action: `KYC documents checked for ${customerName}. KYC request submitted. Pushed to Finance for final verification.`,
+          action: `KYC documents checked for ${customerName}. KYC request submitted. Sent to Finance for final verification.`,
           ref_type: 'inquiry',
           ref_id: kycInquiry?.id ?? customer?.id ?? `CLI-${cli_id ?? ''}`,
           customer_name: customerName,
           pushed_to: 'Finance',
           notes: formNote || `KYC request created - BR: ${kycBrNumber}`,
         })
-        onFlash(`KYC request created for ${customerName} - pushed to Finance`, nextStepAction)
+        onFlash(`KYC request created for ${customerName} - sent to Finance`, nextStepAction)
         break
       }
       case 'verify-kyc': {
@@ -373,10 +373,18 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
 
           // Build quotation options from the selected rate request options
           const quotationOptions: QuotationOptionPayload[] = []
+          const globalTotal = (globalAdditionalCharges ?? []).reduce((s, c) => s + c.amount, 0)
+          // Everything goes into subtotal before margin
           const pqComputeFinal = (optId: number, baseRate: number) => {
             const ovr = optionOverrides[optId]
             if (!ovr) return baseRate
-            return ovr.isPercentage ? baseRate * (1 + ovr.margin / 100) : baseRate + ovr.margin
+            const opt = saveRr?.options.find(o => o.option_id === optId)
+            const surchargeTotal = (opt?.rate?.surcharges ?? [])
+              .filter(s => ovr.enabledSurchargeIds.includes(s.sur_id))
+              .reduce((sum, s) => sum + parseFloat(s.amt), 0)
+            const perOptionAdditional = (ovr.additionalCharges ?? []).reduce((s, c) => s + c.amount, 0)
+            const subtotal = baseRate + surchargeTotal + perOptionAdditional + globalTotal
+            return ovr.isPercentage ? subtotal * (1 + ovr.margin / 100) : subtotal + ovr.margin
           }
           if (saveRr) {
             for (const opt of saveRr.options) {
@@ -385,11 +393,16 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
                 onFlash('This rate option is missing its container. Recheck rates before saving the quotation.')
                 return
               }
-              const ovr = optionOverrides[opt.option_id] ?? { margin: 0, isPercentage: true, remark: '' }
+              const ovr = optionOverrides[opt.option_id] ?? { margin: 0, isPercentage: true, remark: '', enabledSurchargeIds: [], additionalCharges: [] }
               const baseAmt = opt.rate.rate ?? 0
+              const surchargeTotal = (opt.rate.surcharges ?? [])
+                .filter(s => ovr.enabledSurchargeIds.includes(s.sur_id))
+                .reduce((sum, s) => sum + parseFloat(s.amt), 0)
+              const perOptionAdditional = (ovr.additionalCharges ?? []).reduce((s, c) => s + c.amount, 0)
+              const subtotal = baseAmt + surchargeTotal + perOptionAdditional + globalTotal
               const finalAmt = ovr.isPercentage
-                ? baseAmt * (1 + ovr.margin / 100)
-                : baseAmt + ovr.margin
+                ? subtotal * (1 + ovr.margin / 100)
+                : subtotal + ovr.margin
               quotationOptions.push({
                 inq_id: inquiry.inq_id,
                 rate_id: opt.rate_id,
@@ -404,6 +417,10 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
                 margin: ovr.margin,
                 is_percentage: ovr.isPercentage,
                 final_amt: roundMoney(finalAmt, opt.rate.currency ?? 'USD'),
+                surcharge_ids: ovr.enabledSurchargeIds,
+                additional_charges: ovr.additionalCharges
+                  .filter(c => c.name && c.amount)
+                  .map(c => ({ item_name: c.name, amount: c.amount, currency: c.currency || null, remark: c.remark || null })),
               })
             }
           }
@@ -421,6 +438,9 @@ export function useWorkspaceActions(p: UseWorkspaceActionsParams) {
               sent_via: 'email',           // placeholder - updated to actual method in send step
               options: quotationOptions,
               acceptance_deadline: deadline,
+              additional_charges: (globalAdditionalCharges ?? [])
+                .filter(c => c.name && c.amount)
+                .map(c => ({ item_name: c.name, amount: c.amount, currency: c.currency || null, remark: c.remark || null })),
             })
           } catch (err) {
             console.error('[Workspace] create quotation failed:', err)

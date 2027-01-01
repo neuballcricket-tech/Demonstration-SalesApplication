@@ -57,9 +57,20 @@ export interface MblContainerRow {
   cbm: string
 }
 
+/** A single manually-entered additional charge line (per-option or global). */
+export interface AdditionalCharge {
+  id: string           // crypto.randomUUID() for stable React keys
+  name: string
+  amount: number
+  currency: string
+  remark: string
+}
+
 /** Per-option margin/remark overrides for the prepare-quotation step. */
 export interface QuotationOptionOverride {
   margin: number
   isPercentage: boolean
   remark: string
+  enabledSurchargeIds: number[]         // sur_id values the user has toggled ON
+  additionalCharges: AdditionalCharge[] // per-option additional charge lines
 }

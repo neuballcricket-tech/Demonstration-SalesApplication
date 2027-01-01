@@ -1,36 +1,50 @@
-import { useState, useMemo, type ReactNode } from 'react'
-import { PackageCheck, Eye, X } from 'lucide-react'
-import {
-  EMPLOYEES, daysUntil,
-  type Booking, type ActivityEntry,
-} from '../../types'
+import { usePagination } from '../../hooks/usePagination'
+import Pagination from '../shared/Pagination'
+import { useState, useEffect, useMemo, type ReactNode } from 'react'
+import { PackageCheck, Eye, X, RefreshCw } from 'lucide-react'
+import type { ActivityEntry } from '../../types'
 import { useRole } from '../../RoleContext'
-import { Badge, Button, DatePicker, EmptyState, Field, Input, Modal, Select, Tooltip, type Option } from '../ui'
+import { Badge, Button, DatePicker, EmptyState, Field, Input, LoadingState, Modal, Select, Tooltip, type Option } from '../ui'
 import { labelClass } from '../ui/controlStyles'
 import { cn } from '../../lib/cn'
-import { STATUS_TONE } from './bookingList/bookingStatus'
+import { STATUS_TONE, bookingStatusLabel } from './bookingList/bookingStatus'
 import { InttraBookings } from './bookingList/InttraBookings'
+import { apiGetAllBookings, type BookingAllResponse } from '../../api'
 
 interface BookingListProps {
-  bookings: Booking[]
   activityLog: ActivityEntry[]
 }
 
 const STATUS_FILTER_OPTIONS: Option[] = [
   { value: '', label: 'All' },
-  { value: 'Pending Liner', label: 'Pending Liner' },
-  { value: 'RA Assigned', label: 'RA Assigned' },
-  { value: 'Booking Request Successful', label: 'Booking Request Successful' },
-  { value: 'Release Order Received', label: 'Release Order Received' },
-  { value: 'Released', label: 'Release Order Sent to Customer' },
-  { value: 'Cancelled', label: 'Cancelled' },
+  { value: 'request_initiated', label: 'Pending Liner' },
+  { value: 'request_reviewed', label: 'RA Assigned' },
+  { value: 'request_booking_success', label: 'Booking Successful' },
+  { value: 'request_booking_failure', label: 'Booking Failed' },
+  { value: 'release_order_received', label: 'Release Order Received' },
+  { value: 'release_order_sent_to_customer', label: 'Release Order Sent' },
+]
+
+const STAGE_LABELS: Record<string, string> = {
+  rate_check_in_progress: 'Rate Check',
+  quotation_prep: 'Quotation Prep',
+  quotation_sent: 'Quotation Sent',
+  customer_response: 'Customer Response',
+  booking_request: 'Booking Request',
+  booking_confirmed: 'Booking Confirmed',
+  documentation: 'Documentation',
+  closed: 'Closed',
+}
+
+const STAGE_FILTER_OPTIONS: Option[] = [
+  { value: '', label: 'All' },
+  ...Object.entries(STAGE_LABELS).map(([value, label]) => ({ value, label })),
 ]
 
 const CARD = 'rounded-card border border-line-soft bg-surface'
 const TH = 'border-0 border-b border-line px-2 py-2.5 text-left align-bottom text-label font-semibold tracking-label text-fg-label uppercase'
 const TD = 'px-2 py-3 align-middle'
 const SECTION_HEAD = 'm-0 mb-2 text-label font-bold tracking-label text-fg-muted uppercase'
-const CUTOFF_CHIP = 'rounded-card border px-3 py-1.5 text-control'
 
 function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -41,14 +55,31 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-const empName = (id: number | null) => {
-  if (!id) return '-'
-  return EMPLOYEES.find(e => e.id === id)?.name ?? `EMP-${id}`
-}
+const containerSummary = (containers: BookingAllResponse['containers']) =>
+  containers.map(c => `${c.qty}x ${c.container_type}`).join(', ') || '-'
 
-export default function BookingList({ bookings, activityLog }: BookingListProps) {
+const stageLabel = (stage: string | null) =>
+  stage ? (STAGE_LABELS[stage] ?? stage) : '-'
+
+export default function BookingList({ activityLog }: BookingListProps) {
   const { activeRole } = useRole()
-  const [viewing, setViewing] = useState<Booking | null>(null)
+  const [viewing, setViewing] = useState<BookingAllResponse | null>(null)
+
+  // Data fetching
+  const [rows, setRows] = useState<BookingAllResponse[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const loadBookings = () => {
+    setLoading(true)
+    setError(null)
+    apiGetAllBookings()
+      .then(data => { setRows(data); setError(null) })
+      .catch(err => { console.error('[BookingList] apiGetAllBookings failed:', err); setError('Could not load bookings') })
+      .finally(() => setLoading(false))
+  }
+
+  useEffect(loadBookings, [])
 
   // Filters
   const [filterCustomer, setFilterCustomer] = useState('')
@@ -56,22 +87,27 @@ export default function BookingList({ bookings, activityLog }: BookingListProps)
   const [filterLiner, setFilterLiner] = useState('')
   const [filterOrigin, setFilterOrigin] = useState('')
   const [filterDestination, setFilterDestination] = useState('')
+  const [filterStage, setFilterStage] = useState('')
   const [filterDate, setFilterDate] = useState('')
 
   const filtered = useMemo(() => {
-    let list = [...bookings]
-    if (filterCustomer) list = list.filter(b => b.customer_name.toLowerCase().includes(filterCustomer.toLowerCase()))
+    let list = [...rows]
+    if (filterCustomer) list = list.filter(b => b.client_name.toLowerCase().includes(filterCustomer.toLowerCase()))
     if (filterStatus) list = list.filter(b => b.status === filterStatus)
-    if (filterLiner) list = list.filter(b => (b.shipping_line || '').toLowerCase().includes(filterLiner.toLowerCase()))
+    if (filterLiner) list = list.filter(b => (b.liner_name ?? '').toLowerCase().includes(filterLiner.toLowerCase()))
     if (filterOrigin) list = list.filter(b => b.origin.toLowerCase().includes(filterOrigin.toLowerCase()))
     if (filterDestination) list = list.filter(b => b.destination.toLowerCase().includes(filterDestination.toLowerCase()))
+    if (filterStage) list = list.filter(b => b.stage === filterStage)
     if (filterDate) list = list.filter(b => b.created_at.startsWith(filterDate))
-    // Sort: most recent first
+    // Sort: most recent first (endpoint already orders by booking_id DESC, but respect client sort)
     list.sort((a, b) => b.created_at.localeCompare(a.created_at))
     return list
-  }, [bookings, filterCustomer, filterStatus, filterLiner, filterOrigin, filterDestination, filterDate])
+  }, [rows, filterCustomer, filterStatus, filterLiner, filterOrigin, filterDestination, filterStage, filterDate])
 
-  const hasFilters = filterCustomer || filterStatus || filterLiner || filterOrigin || filterDestination || filterDate
+  const pagination = usePagination(filtered, JSON.stringify([filterCustomer, filterStatus, filterLiner, filterOrigin, filterDestination, filterStage, filterDate]))
+
+  const hasFilters = filterCustomer || filterStatus || filterLiner || filterOrigin || filterDestination || filterStage || filterDate
+  const clearFilters = () => { setFilterCustomer(''); setFilterStatus(''); setFilterLiner(''); setFilterOrigin(''); setFilterDestination(''); setFilterStage(''); setFilterDate('') }
 
   return (
     <div className="mx-auto max-w-[1200px] p-6">
@@ -82,19 +118,30 @@ export default function BookingList({ bookings, activityLog }: BookingListProps)
         <span className="ml-2 text-label text-fg-muted">
           {filtered.length} booking{filtered.length !== 1 ? 's' : ''}{hasFilters ? ' (filtered)' : ''} · {activeRole} view
         </span>
+        <Button
+          variant="primary"
+          className="ml-auto"
+          icon={<RefreshCw size={14} aria-hidden="true" />}
+          isPending={loading}
+          onClick={loadBookings}
+        >
+          Refresh
+        </Button>
       </div>
 
       {/* Filters */}
       <div className={cn(CARD, 'mb-4 px-5 py-4')}>
-        {/* Six columns only where the date field also fits next to its clear button */}
-        <div className="grid grid-cols-3 gap-3 min-[1440px]:grid-cols-6">
+        <div className="grid grid-cols-4 gap-3 min-[1440px]:grid-cols-7">
           <Field label="Customer">
             {ids => <Input {...ids} value={filterCustomer} onChange={e => setFilterCustomer(e.target.value)} placeholder="Search..." />}
           </Field>
           <Field label="Status">
             {ids => <Select {...ids} value={filterStatus} onChange={setFilterStatus} options={STATUS_FILTER_OPTIONS} />}
           </Field>
-          <Field label="Shipping Line">
+          <Field label="Stage">
+            {ids => <Select {...ids} value={filterStage} onChange={setFilterStage} options={STAGE_FILTER_OPTIONS} />}
+          </Field>
+          <Field label="Liner">
             {ids => <Input {...ids} value={filterLiner} onChange={e => setFilterLiner(e.target.value)} placeholder="Search..." />}
           </Field>
           <Field label="Origin">
@@ -117,8 +164,7 @@ export default function BookingList({ bookings, activityLog }: BookingListProps)
           </Field>
         </div>
         {hasFilters && (
-          <Button variant="ghost" size="sm" className="mt-2.5 -ml-2.5"
-            onClick={() => { setFilterCustomer(''); setFilterStatus(''); setFilterLiner(''); setFilterOrigin(''); setFilterDestination(''); setFilterDate('') }}>
+          <Button variant="ghost" size="sm" className="mt-2.5 -ml-2.5" onClick={clearFilters}>
             Clear all filters
           </Button>
         )}
@@ -131,78 +177,84 @@ export default function BookingList({ bookings, activityLog }: BookingListProps)
             <tr>
               <th className={TH}>Booking ID</th>
               <th className={TH}>Customer</th>
+              <th className={TH}>Liner</th>
               <th className={TH}>Route</th>
-              <th className={TH}>Container</th>
-              <th className={TH}>Shipping Line</th>
+              <th className={TH}>Containers</th>
               <th className={TH}>Vessel / Voyage</th>
               <th className={TH}>Status</th>
-              <th className={TH}>SI/BL Cutoff</th>
+              <th className={TH}>Stage</th>
+              <th className={TH}>INTTRA</th>
               <th className={TH}>Created</th>
               <th className={cn(TH, 'w-[50px]')}><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody>
-            {filtered.length === 0 && (
+            {loading && rows.length === 0 ? (
               <tr>
-                <td colSpan={10} className="p-0">
+                <td colSpan={11} className="p-0">
+                  <LoadingState label="Loading bookings..." />
+                </td>
+              </tr>
+            ) : error && rows.length === 0 ? (
+              <tr>
+                <td colSpan={11} className="p-0">
+                  <EmptyState title={error} />
+                </td>
+              </tr>
+            ) : filtered.length === 0 ? (
+              <tr>
+                <td colSpan={11} className="p-0">
                   <EmptyState title={`No bookings found${hasFilters ? ' matching your filters' : ''}.`} />
                 </td>
               </tr>
+            ) : (
+              pagination.pageItems.map(b => {
+                const statusLabel = bookingStatusLabel(b.status)
+                return (
+                  <tr key={b.booking_id} className="is-clickable border-0 border-b border-line-soft hover:bg-surface-hover"
+                    onClick={() => setViewing(b)}>
+                    <td className={cn(TD, 'font-mono text-label text-fg-muted')}>BKG-{b.booking_id}</td>
+                    <td className={cn(TD, 'font-semibold text-fg')}>{b.client_name}</td>
+                    <td className={TD}>{b.liner_name || <span className="text-fg-muted">-</span>}</td>
+                    <td className={cn(TD, 'whitespace-nowrap')}>
+                      <span>{b.origin}</span>
+                      <span className="mx-1 text-fg-muted">→</span>
+                      <span>{b.destination}</span>
+                    </td>
+                    <td className={cn(TD, 'text-label')}>{containerSummary(b.containers)}</td>
+                    <td className={cn(TD, 'text-label')}>
+                      {b.vessel ? (
+                        <>{b.vessel}{b.voyage ? ` / ${b.voyage}` : ''}</>
+                      ) : (
+                        <span className="text-fg-muted">TBD</span>
+                      )}
+                    </td>
+                    <td className={TD}>
+                      <Badge tone={STATUS_TONE[statusLabel] ?? 'neutral'}>{statusLabel}</Badge>
+                    </td>
+                    <td className={cn(TD, 'text-label')}>{stageLabel(b.stage)}</td>
+                    <td className={TD}>
+                      {b.is_inttra_booking ? (
+                        <Badge tone="info">{b.inttra_reference_number || 'INTTRA'}</Badge>
+                      ) : (
+                        <span className="text-fg-muted">-</span>
+                      )}
+                    </td>
+                    <td className={cn(TD, 'text-label text-fg-muted')}>{b.created_at.slice(0, 10)}</td>
+                    <td className={TD}>
+                      <Tooltip content="View details">
+                        <Button size="sm" variant="ghost" className="w-7 px-0 text-fg-muted" icon={<Eye size={14} aria-hidden="true" />}
+                          aria-label={`View details for BKG-${b.booking_id}`}
+                          onClick={e => { e.stopPropagation(); setViewing(b) }} />
+                      </Tooltip>
+                    </td>
+                  </tr>
+                )
+              })
             )}
-            {filtered.map(b => {
-              const siblCutoff = b.si_cutoff_date || b.bl_cutoff_date
-              const cutoffDays = siblCutoff ? daysUntil(siblCutoff) : null
-              return (
-                // Mouse shortcut for the row; keyboard users open the same view with the row's View details button.
-                <tr key={b.id} className="is-clickable border-0 border-b border-line-soft hover:bg-surface-hover"
-                  onClick={() => setViewing(b)}>
-                  <td className={cn(TD, 'font-mono text-label text-fg-muted')}>{b.id}</td>
-                  <td className={cn(TD, 'font-semibold text-fg')}>
-                    {b.customer_name}
-                    {b.is_urgent && <Badge tone="danger" className="ml-1.5">URGENT</Badge>}
-                  </td>
-                  <td className={cn(TD, 'whitespace-nowrap')}>
-                    <span>{b.origin}</span>
-                    <span className="mx-1 text-fg-muted">→</span>
-                    <span>{b.destination}</span>
-                  </td>
-                  <td className={TD}>{b.quantity}x {b.container_type}</td>
-                  <td className={TD}>{b.shipping_line || <span className="text-fg-muted">-</span>}</td>
-                  <td className={cn(TD, 'text-label')}>
-                    {b.vessel_name ? (
-                      <>{b.vessel_name}{b.voyage_number ? ` / ${b.voyage_number}` : ''}</>
-                    ) : (
-                      <span className="text-fg-muted">TBD</span>
-                    )}
-                  </td>
-                  <td className={TD}>
-                    <Badge tone={STATUS_TONE[b.status] ?? 'neutral'}>{b.status === 'Released' ? 'Release Order Sent to Customer' : b.status}</Badge>
-                  </td>
-                  <td className={cn(TD, 'text-label')}>
-                    {siblCutoff ? (
-                      <span className={cutoffDays !== null && cutoffDays < 0 ? 'text-danger' : cutoffDays !== null && cutoffDays <= 2 ? 'text-warning' : 'text-fg'}>
-                        {siblCutoff}
-                        {cutoffDays !== null && (
-                          <span className="ml-1 text-fg-muted">
-                            ({cutoffDays < 0 ? `${Math.abs(cutoffDays)}d over` : `${cutoffDays}d`})
-                          </span>
-                        )}
-                      </span>
-                    ) : <span className="text-fg-muted">-</span>}
-                  </td>
-                  <td className={cn(TD, 'text-label text-fg-muted')}>{b.created_at.slice(0, 10)}</td>
-                  <td className={TD}>
-                    <Tooltip content="View details">
-                      <Button size="sm" variant="ghost" className="w-7 px-0 text-fg-muted" icon={<Eye size={14} aria-hidden="true" />}
-                        aria-label={`View details for ${b.id}`}
-                        onClick={e => { e.stopPropagation(); setViewing(b) }} />
-                    </Tooltip>
-                  </td>
-                </tr>
-              )
-            })}
           </tbody>
         </table>
+        <Pagination pagination={pagination} label="Bookings" loadedCount={rows.length} />
       </div>
 
       <InttraBookings />
@@ -212,82 +264,82 @@ export default function BookingList({ bookings, activityLog }: BookingListProps)
         <Modal isOpen onClose={() => setViewing(null)} title="Booking Details"
           footer={<Button onClick={() => setViewing(null)}>Close</Button>}>
           <div className="flex items-center gap-2">
-            <span className="font-mono text-label text-fg-muted">{viewing.id}</span>
-            <Badge tone={STATUS_TONE[viewing.status] ?? 'neutral'}>{viewing.status}</Badge>
+            <span className="font-mono text-label text-fg-muted">BKG-{viewing.booking_id}</span>
+            <Badge tone={STATUS_TONE[bookingStatusLabel(viewing.status)] ?? 'neutral'}>{bookingStatusLabel(viewing.status)}</Badge>
+            {viewing.stage && <Badge tone="info">{stageLabel(viewing.stage)}</Badge>}
           </div>
+
+          {viewing.failure_reason && (
+            <div className="rounded-card border border-danger-line bg-danger-bg px-3 py-2 text-control text-danger">
+              <strong>Failure reason:</strong> {viewing.failure_reason}
+            </div>
+          )}
 
           {/* Details grid */}
           <div className="grid grid-cols-2 gap-x-6 gap-y-3.5 text-control">
-            <Detail label="Customer"><span className="font-semibold">{viewing.customer_name}</span></Detail>
+            <Detail label="Customer"><span className="font-semibold">{viewing.client_name}</span></Detail>
             <Detail label="Route">{viewing.origin} → {viewing.destination}</Detail>
-            <Detail label="Shipping Line">{viewing.shipping_line || '-'}</Detail>
-            <Detail label="Container">{viewing.quantity}x {viewing.container_type}</Detail>
-            <Detail label="Vessel">{viewing.vessel_name || 'TBD'}</Detail>
-            <Detail label="Voyage">{viewing.voyage_number || 'TBD'}</Detail>
-            <Detail label="Delivery Type">{viewing.delivery_type || '-'}</Detail>
-            <Detail label="Quote Ref"><span className="font-mono text-label">{viewing.quote_id || '-'}</span></Detail>
-            <Detail label="Booked By">{empName(viewing.booked_by)}</Detail>
-            <Detail label="Confirmed By">{empName(viewing.confirmed_by)}</Detail>
-            <Detail label="Created">{viewing.created_at}</Detail>
-            <Detail label="Confirmed At">{viewing.confirmed_at || '-'}</Detail>
+            <Detail label="Liner">{viewing.liner_name || '-'}</Detail>
+            <Detail label="Containers">{containerSummary(viewing.containers)}</Detail>
+            <Detail label="Vessel">{viewing.vessel || 'TBD'}</Detail>
+            <Detail label="Voyage">{viewing.voyage || 'TBD'}</Detail>
+            <Detail label="ETD">{viewing.vessel_etd?.slice(0, 10) || '-'}</Detail>
+            <Detail label="Created">{viewing.created_at.slice(0, 10)}</Detail>
           </div>
 
-          {/* Cutoff dates */}
-          {(viewing.si_cutoff_date || viewing.bl_cutoff_date || viewing.vgm_cutoff_date || viewing.filing_cutoff_date) && (
+          {/* INTTRA */}
+          {viewing.is_inttra_booking && (
             <div>
-              <h3 className={SECTION_HEAD}>Cutoff Dates</h3>
-              <div className="flex flex-wrap gap-2.5">
-                {(viewing.si_cutoff_date || viewing.bl_cutoff_date) && (
-                  <div className={cn(CUTOFF_CHIP, 'border-info-line bg-info-bg')}>
-                    <span className="text-label font-semibold text-fg-muted">SI/BL</span> <strong>{viewing.si_cutoff_date || viewing.bl_cutoff_date}</strong>
-                  </div>
-                )}
-                {viewing.vgm_cutoff_date && (
-                  <div className={cn(CUTOFF_CHIP, 'border-warning-line bg-warning-bg')}>
-                    <span className="text-label font-semibold text-fg-muted">VGM</span> <strong>{viewing.vgm_cutoff_date}</strong>
-                  </div>
-                )}
-                {viewing.filing_cutoff_date && (
-                  <div className={cn(CUTOFF_CHIP, 'border-orange-line bg-orange-bg')}>
-                    <span className="text-label font-semibold text-fg-muted">Filing</span> <strong>{viewing.filing_cutoff_date}</strong>
-                  </div>
-                )}
+              <h3 className={SECTION_HEAD}>INTTRA Booking</h3>
+              <Detail label="Reference Number">
+                <span className="font-mono">{viewing.inttra_reference_number || '-'}</span>
+              </Detail>
+            </div>
+          )}
+
+          {/* Container breakdown */}
+          {viewing.containers.length > 0 && (
+            <div>
+              <h3 className={SECTION_HEAD}>Containers</h3>
+              <div className="flex flex-col gap-1.5">
+                {viewing.containers.map(c => {
+                  const commodity = c.com_id != null
+                    ? viewing.commodities.find(cm => cm.com_id === c.com_id)
+                    : undefined
+                  return (
+                    <div key={c.cont_id} className="rounded-card bg-canvas px-3 py-2 text-control">
+                      <span className="font-semibold">{c.qty}x {c.container_type}</span>
+                      <span className="mx-1.5 text-fg-muted">→</span>
+                      <span>{c.destination}</span>
+                      {commodity?.name && <span className="ml-2 text-fg-muted">({commodity.name})</span>}
+                    </div>
+                  )
+                })}
               </div>
             </div>
           )}
 
-          {/* Progress flags */}
-          <div>
-            <h3 className={SECTION_HEAD}>Progress</h3>
-            <div className="flex flex-wrap gap-2">
-              {[
-                { label: 'Release Order', done: viewing.release_order_attached },
-                { label: 'SI Requested', done: viewing.si_requested },
-                { label: 'SI Submitted', done: viewing.si_submitted },
-                { label: 'Pre-Advice Sent', done: viewing.pre_advice_sent },
-                { label: 'SI Generated', done: viewing.liner_bl_instruction_generated },
-                { label: 'BL Approved', done: viewing.bl_status === 'approved' },
-                { label: 'Master BL', done: viewing.master_bl_recorded },
-                { label: 'House BL', done: viewing.house_bl_created },
-              ].map(f => (
-                <Badge key={f.label} tone={f.done ? 'success' : 'neutral'}>
-                  {f.done ? '✓ ' : ''}{f.label}
-                </Badge>
-              ))}
-            </div>
-          </div>
-
-          {/* Notes */}
-          {viewing.notes && (
+          {/* Commodities */}
+          {viewing.commodities.length > 0 && (
             <div>
-              <h3 className={SECTION_HEAD}>Notes</h3>
-              <div className="rounded-card bg-canvas px-3.5 py-2.5 text-control leading-normal text-fg-label">{viewing.notes}</div>
+              <h3 className={SECTION_HEAD}>Commodities</h3>
+              <div className="flex flex-col gap-1.5">
+                {viewing.commodities.map(c => (
+                  <div key={c.com_id} className="rounded-card bg-canvas px-3 py-2 text-control">
+                    <span className="font-semibold">{c.name || 'Unnamed'}</span>
+                    {c.com_type && <span className="ml-2 text-fg-muted">{c.com_type}</span>}
+                    {c.hs_code && <span className="ml-2 font-mono text-label text-fg-muted">HS {c.hs_code}</span>}
+                    {c.weight && <span className="ml-2 text-fg-muted">{c.weight} kg</span>}
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
           {/* Recent activity */}
           {(() => {
-            const entries = activityLog.filter(a => a.ref_id === viewing.id).slice(0, 5)
+            const refId = `BKG-${viewing.booking_id}`
+            const entries = activityLog.filter(a => a.ref_id === refId).slice(0, 5)
             if (!entries.length) return null
             return (
               <div>
@@ -296,8 +348,7 @@ export default function BookingList({ bookings, activityLog }: BookingListProps)
                   {entries.map(a => (
                     <div key={a.id} className="rounded-card bg-canvas px-3 py-2 text-control">
                       <div className="mb-0.5 flex justify-between">
-                        <span className="text-label font-semibold text-fg-label">{empName(a.actor_id)}</span>
-                        <span className="text-label text-fg-muted">{a.timestamp}</span>
+                        <span className="text-label font-semibold text-fg-label">{a.timestamp}</span>
                       </div>
                       <div className="leading-snug text-fg-label">{a.action}</div>
                     </div>

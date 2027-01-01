@@ -147,7 +147,7 @@ describe('InlineStepForms record-cutoff', () => {
     expect(screen.getByRole('textbox', { name: 'Cutoff Schedule' })).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'Notes (optional)' })).toBeInTheDocument()
     expect(screen.getByRole('group', { name: 'SI/BL Cutoff Date' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Record Cutoff & Push/ })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /Record Cutoff & Send/ })).toBeEnabled()
   })
 
   it('the Paste / Upload toggle shows the mode and switches it', async () => {
@@ -1158,8 +1158,9 @@ describe('InlineStepForms prepare-quotation (ported changes)', () => {
         {...({
           selectedItem: pqItem, actionModal: pqItem, handleAction: () => {}, handleModalSubmit: () => {},
           selectedRateOptionIds: new Set([1, 2]), setSelectedRateOptionIds: () => {}, bestRateOptionId: 1, setBestRateOptionId: () => {},
-          optionOverrides: { 1: { margin: 10, isPercentage: true, remark: '' }, 2: { margin: 5, isPercentage: false, remark: '' } },
-          setOptionOverrides: () => {}, quotationContent: '', setQuotationContent: () => {}, quoteCopied: false, setQuoteCopied: () => {},
+          optionOverrides: { 1: { margin: 10, isPercentage: true, remark: '', enabledSurchargeIds: [], additionalCharges: [] }, 2: { margin: 5, isPercentage: false, remark: '', enabledSurchargeIds: [], additionalCharges: [] } },
+          setOptionOverrides: () => {}, globalAdditionalCharges: [], setGlobalAdditionalCharges: () => {},
+          quotationContent: '', setQuotationContent: () => {}, quoteCopied: false, setQuoteCopied: () => {},
           formNote: '', setFormNote: () => {}, linerList: [], activeEmployee: { id: 1, name: 'Tester' },
           ...props,
         } as unknown as InlineStepFormsProps)}
@@ -1184,10 +1185,10 @@ describe('InlineStepForms prepare-quotation (ported changes)', () => {
     expect(pct).toHaveValue(110)
     fireEvent.change(pct, { target: { value: '150' } })
     expect(pct).toHaveValue(150)
-    expect(setOptionOverrides.mock.calls.at(-1)![0]({})).toEqual({ 1: { margin: 50, isPercentage: true, remark: '' } })
+    expect(setOptionOverrides.mock.calls.at(-1)![0]({})).toEqual({ 1: { margin: 50, isPercentage: true, remark: '', enabledSurchargeIds: [], additionalCharges: [] } })
     const flat = screen.getAllByRole('spinbutton', { name: /^Final amount/ })[1]
     fireEvent.change(flat, { target: { value: '230' } })
-    expect(setOptionOverrides.mock.calls.at(-1)![0]({})).toEqual({ 2: { margin: 30, isPercentage: false, remark: '' } })
+    expect(setOptionOverrides.mock.calls.at(-1)![0]({})).toEqual({ 2: { margin: 30, isPercentage: false, remark: '', enabledSurchargeIds: [], additionalCharges: [] } })
   })
 
   it('Save Quotation needs a selected option that is listed', () => {

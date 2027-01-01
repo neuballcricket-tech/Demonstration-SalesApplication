@@ -34,7 +34,7 @@ function setup(over: Partial<UseWorkspaceActionsParams> = {}) {
     customers: [], inquiries: [], linerList: [{ lin_id: 1, name: 'Maersk', scac: 'MAEU', is_on_intra: true, has_portal: false }],
     clientList: [], activeRole: 'Procurement', activeEmployee: { id: 1, name: 'Tester' }, roleSteps: [],
     selectedItem: null, actionModal: null, formNote: '', linerBooked: '', procBookingTab: 'manual', inttraField: () => '',
-    selectedRateOptionIds: new Set(), optionOverrides: {}, bestRateOptionId: null,
+    selectedRateOptionIds: new Set(), optionOverrides: {}, bestRateOptionId: null, globalAdditionalCharges: [],
     ...over,
   }
   const p = new Proxy(values, {
@@ -262,7 +262,7 @@ describe('handleModalSubmit prepare-quotation', () => {
     const { handleModalSubmit } = setup({
       actionModal: item('prepare-quotation', { inquiry, rateRequest }),
       selectedRateOptionIds: new Set([1, 2]),
-      optionOverrides: { 1: { margin: 0.1 + 0.2, isPercentage: false, remark: '' }, 2: { margin: 7.5, isPercentage: true, remark: '' } },
+      optionOverrides: { 1: { margin: 0.1 + 0.2, isPercentage: false, remark: '', enabledSurchargeIds: [], additionalCharges: [] }, 2: { margin: 7.5, isPercentage: true, remark: '', enabledSurchargeIds: [], additionalCharges: [] } },
     })
     await handleModalSubmit()
     const options = vi.mocked(apiCreateQuotation).mock.calls[0][0].options!

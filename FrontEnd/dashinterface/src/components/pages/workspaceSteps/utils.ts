@@ -89,7 +89,8 @@ export function buildRateSection(
   bestId: number | null,
   liners: LinerRecord[],
   fallbackCtx: ActivityEntry | null,
-  overrides?: Record<number, { margin: number; isPercentage: boolean }>,
+  overrides?: Record<number, QuotationOptionOverride>,
+  globalChargesTotal = 0,
 ): string {
   if (!rr || rr.options.length === 0) {
     // Fallback: parse activity log notes
@@ -118,7 +119,12 @@ export function buildRateSection(
     let finalAmt: number | undefined
     if (ovr) {
       const baseRate = opt.rate!.rate ?? 0
-      finalAmt = ovr.isPercentage ? baseRate * (1 + ovr.margin / 100) : baseRate + ovr.margin
+      const surchargeTotal = (opt.rate!.surcharges ?? [])
+        .filter(s => (ovr.enabledSurchargeIds ?? []).includes(s.sur_id))
+        .reduce((sum, s) => sum + parseFloat(s.amt), 0)
+      const perOptionAdditional = (ovr.additionalCharges ?? []).reduce((s, c) => s + c.amount, 0)
+      const subtotal = baseRate + surchargeTotal + perOptionAdditional + globalChargesTotal
+      finalAmt = ovr.isPercentage ? subtotal * (1 + ovr.margin / 100) : subtotal + ovr.margin
     }
     const isBest = opt.option_id === bestId
     const r = optionToRow(opt, isBest, liners, finalAmt, ovr)

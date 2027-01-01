@@ -4,7 +4,7 @@ import { ChevronRight } from "lucide-react"
 import type { Booking, LinerRecord, ReleaseOrderFields } from "../../../types"
 import type { QuotationOptionRow, UnsentQuotation, HsCodeRecord, PackageTypeRecord } from "../../../api"
 import type { CompletedRateRequest, BackendValidationResult } from "../../../types"
-import type { WorkspaceItem, BlContainerRow, MblContainerRow, QuotationOptionOverride } from "./types"
+import type { WorkspaceItem, BlContainerRow, MblContainerRow, QuotationOptionOverride, AdditionalCharge } from "./types"
 import { buildRateSection } from "./utils"
 import { Button } from "../../ui"
 import { renderSendKycStep } from "./steps/SendKyc"
@@ -67,6 +67,7 @@ export interface InlineStepFormsProps {
   selectedRateOptionIds: Set<number>; setSelectedRateOptionIds: React.Dispatch<React.SetStateAction<Set<number>>>
   bestRateOptionId: number | null; setBestRateOptionId: (v: number | null) => void
   optionOverrides: Record<number, QuotationOptionOverride>; setOptionOverrides: React.Dispatch<React.SetStateAction<Record<number, QuotationOptionOverride>>>
+  globalAdditionalCharges: AdditionalCharge[]; setGlobalAdditionalCharges: React.Dispatch<React.SetStateAction<AdditionalCharge[]>>
   quotationContent: string; setQuotationContent: React.Dispatch<React.SetStateAction<string>>
   quoteCopied: boolean; setQuoteCopied: (v: boolean) => void
   cutoffLiner: string; setCutoffLiner: (v: string) => void
@@ -183,12 +184,15 @@ export default function InlineStepForms(props: InlineStepFormsProps) {
   const {
     selectedItem, actionModal, handleAction,
     selectedRateOptionIds, bestRateOptionId, linerList, optionOverrides, setQuotationContent, setQuoteCopied,
+    globalAdditionalCharges,
   } = props
   // PDF download state for send-to-customer step
   const [pdfDownloading, setPdfDownloading] = React.useState(false)
   const [pdfDownloaded, setPdfDownloaded] = React.useState(false)
   // Prepare Quotation: the Final amount being typed (shown as typed until the field loses focus)
   const [finalAmountDraft, setFinalAmountDraft] = React.useState<{ optionId: number; value: string } | null>(null)
+  // Prepare Quotation: which option rows have expanded surcharge/additional-charges panels
+  const [expandedOptionIds, setExpandedOptionIds] = React.useState<Set<number>>(new Set())
 
   // Auto-initialise state when send-to-customer is auto-selected (no card click yet)
   React.useEffect(() => {
@@ -204,7 +208,8 @@ export default function InlineStepForms(props: InlineStepFormsProps) {
     if (!rr) return
 
     const selectedArr = Array.from(selectedRateOptionIds)
-    const rateSection = buildRateSection(rr, selectedArr, bestRateOptionId, linerList, actionModal.previousContext, optionOverrides)
+    const globalChargesTotal = globalAdditionalCharges.reduce((s, c) => s + c.amount, 0)
+    const rateSection = buildRateSection(rr, selectedArr, bestRateOptionId, linerList, actionModal.previousContext, optionOverrides, globalChargesTotal)
 
     setQuotationContent(prev => {
       // Splice the updated RATE OPTIONS block into the existing quotation text
@@ -222,9 +227,9 @@ export default function InlineStepForms(props: InlineStepFormsProps) {
       return prev.slice(0, sectionStart) + rateSection + '\n\n' + prev.slice(sectionEnd)
     })
     setQuoteCopied(false)
-  }, [selectedRateOptionIds, bestRateOptionId, optionOverrides]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedRateOptionIds, bestRateOptionId, optionOverrides, globalAdditionalCharges]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const stepCtx: StepContext = { ...props, pdfDownloading, setPdfDownloading, pdfDownloaded, setPdfDownloaded, finalAmountDraft, setFinalAmountDraft }
+  const stepCtx: StepContext = { ...props, pdfDownloading, setPdfDownloading, pdfDownloaded, setPdfDownloaded, finalAmountDraft, setFinalAmountDraft, expandedOptionIds, setExpandedOptionIds }
 
   return (
     <>

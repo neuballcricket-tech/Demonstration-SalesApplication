@@ -77,6 +77,22 @@ beforeEach(() => {
 })
 
 describe('InquiryList filters', () => {
+  it('paginates the full dataset and resets to page one when filtering', async () => {
+    const inquiries = Array.from({ length: 30 }, (_, index) => ({
+      ...INQUIRIES[0], id: String(index + 1), inq_id: index + 1,
+      customer_name: index < 3 ? 'First customer' : 'Other customer',
+    }))
+    const { user } = renderList({ inquiries })
+    expect(rowNames()).toHaveLength(25)
+    const pagination = screen.getByRole('navigation', { name: 'Inquiries pagination' })
+    await user.click(within(pagination).getByRole('button', { name: 'Next page' }))
+    expect(rowNames()).toHaveLength(5)
+    expect(within(pagination).getByText('Showing 26?30 of 30 results')).toBeInTheDocument()
+    await user.type(screen.getByPlaceholderText(/search customer/i), 'First customer')
+    expect(rowNames()).toEqual(['First customer', 'First customer', 'First customer'])
+    expect(within(pagination).getByText('Showing 1?3 of 3 results')).toBeInTheDocument()
+  })
+
   it('filters rows with the shared Select, Input and DatePicker controls, and "All" can be picked again', async () => {
     const { user } = renderList()
     expect(screen.getByText('Showing 3 of 3')).toBeInTheDocument()

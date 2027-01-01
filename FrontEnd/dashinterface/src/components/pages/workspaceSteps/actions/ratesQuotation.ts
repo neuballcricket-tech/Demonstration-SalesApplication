@@ -20,7 +20,7 @@ export function advanceWorkflowAction(p: UseWorkspaceActionsParams, item: Worksp
   onLogActivity({
     actor_role: activeRole,
     actor_id: activeEmployee.id,
-    action: `Completed ${WORKFLOW_STAGES.find(s => s.id === inquiry.workflow_stage)?.label}. Pushed to ${stageRoleLabel(nextStageObj)}.`,
+    action: `Completed ${WORKFLOW_STAGES.find(s => s.id === inquiry.workflow_stage)?.label}. Sent to ${stageRoleLabel(nextStageObj)}.`,
     ref_type: 'inquiry',
     ref_id: inquiry.id,
     customer_name: inquiry.customer_name,
@@ -44,14 +44,14 @@ export function advanceWorkflowAction(p: UseWorkspaceActionsParams, item: Worksp
   const nextRole = nextStageObj.roles[0]
   const crossDept = activeRole !== 'Admin' && nextRole !== activeRole &&
                     !(csOrSales(activeRole) && csOrSales(nextRole))
-  onFlash(`${inquiry.id} pushed to ${ROLE_LABELS[nextRole]}`,
+  onFlash(`${inquiry.id} sent to ${ROLE_LABELS[nextRole]}`,
     !crossDept && destStep ? { label: `Go to ${destStep.label}`, onClick: () => setActiveStep(destStep.key) } : undefined)
 }
 
 export function prepareQuotationAction(p: UseWorkspaceActionsParams, item: WorkspaceItem) {
   const {
     customers, linerList, activeEmployee, setActionModal, setFormNote, setQuotationContent, setQuoteCopied,
-    setSelectedRateOptionIds, setBestRateOptionId, setOptionOverrides,
+    setSelectedRateOptionIds, setBestRateOptionId, setOptionOverrides, setGlobalAdditionalCharges,
   } = p
   // Pre-fill quotation document from saved rate request data (fetched from backend)
   const { inquiry: qInq, container: qCont, rateRequest: rr } = item.sourceData as {
@@ -80,6 +80,8 @@ export function prepareQuotationAction(p: UseWorkspaceActionsParams, item: Works
         margin: defaultMargin,
         isPercentage: true,
         remark: opt.rate.note ?? opt.rate.special_remark ?? '',
+        enabledSurchargeIds: [],
+        additionalCharges: [],
       }
     }
   }
@@ -133,6 +135,7 @@ CLSynergy (Pvt) Ltd`
   )
   setQuoteCopied(false)
   setFormNote('')
+  setGlobalAdditionalCharges([])
   setActionModal(item)
 }
 

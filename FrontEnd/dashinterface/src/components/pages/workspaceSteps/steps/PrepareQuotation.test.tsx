@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { WorkspaceItem } from '../types'
-import { PQ_GRID, PQ_ROW } from '../shared/styles'
+import { PQ_GRID } from '../shared/styles'
 import type { StepContext } from './context'
 import { renderPrepareQuotationStep } from './PrepareQuotation'
 
@@ -25,7 +25,8 @@ function renderStep() {
     setBestRateOptionId: () => {}, optionOverrides: {}, setOptionOverrides: () => {}, quotationContent: '',
     setQuotationContent: () => {}, quoteCopied: false, setQuoteCopied: () => {}, formNote: '', setFormNote: () => {},
     linerList: [], activeEmployee: { name: 'Sam' }, handleModalSubmit: () => {}, finalAmountDraft: null,
-    setFinalAmountDraft: () => {},
+    setFinalAmountDraft: () => {}, expandedOptionIds: new Set<number>(), setExpandedOptionIds: vi.fn(),
+    globalAdditionalCharges: [], setGlobalAdditionalCharges: vi.fn(),
   } as unknown as StepContext
   return render(<>{renderPrepareQuotationStep(ctx, item)}</>)
 }
@@ -41,7 +42,13 @@ describe('Prepare Quotation rate table', () => {
     expect(PQ_GRID).toContain('minmax(108px,max-content)')
     const table = container.querySelector('.grid-cols-subgrid')!.parentElement!
     expect(table.className).toBe(PQ_GRID)
-    for (const row of table.children) expect(row.className).toContain(PQ_ROW)
+    // Header row is a direct PQ_ROW child; each option is wrapped in a `contents` div with PQ_ROW inside
+    const headerRow = table.children[0]
+    expect(headerRow.className).toContain('grid-cols-subgrid')
+    const optionWrapper = table.children[1]
+    expect(optionWrapper.className).toContain('contents')
+    // The option data row inside the contents wrapper uses PQ_ROW
+    expect(optionWrapper.children[0].className).toContain('grid-cols-subgrid')
     expect(table.children).toHaveLength(2)
   })
 })

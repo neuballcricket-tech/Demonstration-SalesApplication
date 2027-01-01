@@ -252,7 +252,7 @@ export default function ModalStepForms(props: ModalStepFormsProps) {
         {kycSending ? <><Loader2 size={14} aria-hidden="true" className="animate-spin" /> Sending...</> :
          quotationSending ? <><Loader2 size={14} aria-hidden="true" className="animate-spin" /> Sending...</> :
          actionModal.actionKind === 'verify-kyc' && formDecision === 'reject' ? 'Flag & Return to CS' :
-         actionModal.actionKind === 'verify-kyc' ? <>{ic(ShieldCheck)} Verify &amp; Push</> :
+         actionModal.actionKind === 'verify-kyc' ? <>{ic(ShieldCheck)} Verify &amp; Send</> :
          actionModal.actionKind === 'send-to-customer' && sendMethod === 'email' ? <>{ic(Mail)} Send via Email</> :
          actionModal.actionKind === 'send-to-customer' && sendMethod === 'whatsapp' ? <>{ic(MessageCircle)} Confirm WhatsApp Sent</> :
          actionModal.actionKind === 'booking-request' ? <>{ic(Ship)} Create Booking &amp; Send to Procurement</> :
@@ -269,7 +269,7 @@ export default function ModalStepForms(props: ModalStepFormsProps) {
          actionModal.actionKind === 'generate-si' && !siIsNvocc ? <>{ic(Check)} Confirm SI Submitted</> :
          actionModal.actionKind === 'create-hbl' ? <>{ic(FileText)} Create House BL</> :
          actionModal.actionKind === 'create-bl' ? <>{ic(FileText)} Record Master BL</> :
-         <>Confirm &amp; Push {ic(ChevronRight)}</>}
+         <>Confirm &amp; Send {ic(ChevronRight)}</>}
       </Button>
     </>
   }

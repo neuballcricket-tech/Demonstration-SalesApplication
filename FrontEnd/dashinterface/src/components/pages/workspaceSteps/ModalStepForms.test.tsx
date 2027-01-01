@@ -77,7 +77,7 @@ describe('ModalStepForms', () => {
     expect(props.setFormDecision).toHaveBeenLastCalledWith('reject')
     await user.keyboard('{Enter}')
     expect(props.setFormDecision).toHaveBeenCalledTimes(2)
-    expect(screen.getByRole('button', { name: /Verify & Push/ })).toHaveClass('ui-button--primary')
+    expect(screen.getByRole('button', { name: /Verify & Send/ })).toHaveClass('ui-button--primary')
     // Document checklist exposes the status as text, not only colour
     expect(screen.getByText('VAT Certificate').parentElement).toHaveTextContent('(missing)')
     expect(screen.getByText('BR Form').parentElement).toHaveTextContent('(submitted)')
@@ -120,7 +120,7 @@ describe('ModalStepForms', () => {
   it('confirm-booking: context notes, vessel setter and disabled rule', async () => {
     const { props, user } = setup('confirm-booking', {}, { previousContext: ctx as never })
     expect(screen.getByText('Prefers Hapag-Lloyd')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Confirm & Push/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Confirm & Send/ })).toBeDisabled()
     await user.type(screen.getByRole('textbox', { name: 'Vessel Name' }), 'M')
     expect(props.setFormVessel).toHaveBeenLastCalledWith('M')
   })

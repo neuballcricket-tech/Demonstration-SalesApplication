@@ -7,4 +7,6 @@ export type StepContext = InlineStepFormsProps & {
   pdfDownloaded: boolean; setPdfDownloaded: React.Dispatch<React.SetStateAction<boolean>>
   finalAmountDraft: { optionId: number; value: string } | null
   setFinalAmountDraft: React.Dispatch<React.SetStateAction<{ optionId: number; value: string } | null>>
+  expandedOptionIds: Set<number>
+  setExpandedOptionIds: React.Dispatch<React.SetStateAction<Set<number>>>
 }

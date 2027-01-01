@@ -1,3 +1,5 @@
+import { usePagination } from '../../hooks/usePagination'
+import Pagination from '../shared/Pagination'
 import { useMemo, useState, useRef, useEffect, type ReactNode } from 'react'
 import { Eye, CheckCircle2, MessageSquarePlus, X, Edit3, Send, Trash2, Check, ListChecks, Loader2 } from 'lucide-react'
 import {
@@ -238,6 +240,10 @@ export default function InquiryList({ inquiries, followups, customers, quotes, l
     return rows
   }, [isProcurement, filtered])
 
+  const paginationKey = JSON.stringify([customerFilter, statusFilter, employeeFilter, sbuFilter, priorityFilter, dateFilter, isProcurement])
+  const inquiryPagination = usePagination(filtered, paginationKey)
+  const procurementPagination = usePagination(procRows, paginationKey)
+
   // Auto-focus the follow-up textarea when opened via the follow-up button
   useEffect(() => {
     if (followupFocused && viewing && followupRef.current) {
@@ -463,7 +469,7 @@ export default function InquiryList({ inquiries, followups, customers, quotes, l
             <tbody>
               {isProcurement ? (
                 <>
-                  {procRows.map((row) => {
+                  {procurementPagination.pageItems.map((row) => {
                     const i = row.inquiry
                     const c = row.container
                     const isPending = i.status === 'pending'
@@ -516,7 +522,7 @@ export default function InquiryList({ inquiries, followups, customers, quotes, l
                 </>
               ) : (
                 <>
-              {filtered.map(i => {
+              {inquiryPagination.pageItems.map(i => {
                 const isPending = i.status === 'pending'
                 return (
                   <tr key={i.id} className="border-0 border-b border-line-soft">
@@ -609,6 +615,7 @@ export default function InquiryList({ inquiries, followups, customers, quotes, l
             </tbody>
           </table>
         </div>
+        {isProcurement ? <Pagination pagination={procurementPagination} label="Inquiry container lines" loadedCount={inquiries.length} /> : <Pagination pagination={inquiryPagination} label="Inquiries" loadedCount={inquiries.length} />}
       </div>
 
       {/* View modal */}
